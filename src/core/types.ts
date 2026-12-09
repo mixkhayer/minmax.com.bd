@@ -1,0 +1,946 @@
+export type SyncStatus = 'synced' | 'pending' | 'offline';
+export type Language = 'en' | 'bn';
+export type ThemeMode = 'dark' | 'light';
+export type CurrencyCode = 'BDT' | 'USD' | 'EUR' | 'GBP' | 'AED';
+export type DimensionUnit = 'mm' | 'in';
+export type WeightUnit = 'kg' | 'lb';
+
+export type RoleLevel =
+  | 'MD'
+  | 'DIRECTOR'
+  | 'DEPT_HEAD'
+  | 'SECTION_LEAD'
+  | 'STAFF'
+  | 'INTERNAL_AUDIT'
+  | 'EXTERNAL_AUDITOR'
+  | 'IT_ADMIN';
+
+export type RequestType =
+  | 'leave'
+  | 'advance'
+  | 'purchase_requisition'
+  | 'expense_claim'
+  | 'tool_material'
+  | 'overtime'
+  | 'transfer'
+  | 'resignation'
+  | 'complaint'
+  | 'suggestion'
+  | 'travel'
+  | 'training'
+  | 'id_card';
+
+export type ApprovalActionType = 'submitted' | 'approved' | 'rejected' | 'returned' | 'escalated' | 'commented';
+export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'returned' | 'cancelled';
+export type StepStatus = 'waiting' | 'pending' | 'approved' | 'rejected' | 'returned' | 'skipped';
+export type ApprovalMode = 'sequential' | 'parallel';
+
+export type ModuleId =
+  | 'home'
+  | 'org-chart'
+  | 'employees'
+  | 'requests'
+  | 'audit-log'
+  | 'notifications'
+  | 'settings'
+  | 'brand-kit'
+  | 'brand-test'
+  | 'finance'
+  | 'supply-chain'
+  | 'production'
+  | 'quality'
+  | 'sales'
+  | 'hr'
+  | 'admin'
+  | 'documents'
+  | 'website-cms'
+  | 'location-tracker';
+
+export interface BaseEntity {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  syncStatus: SyncStatus;
+}
+
+export interface CompanyEntity extends BaseEntity {
+  code: string;
+  nameEn: string;
+  nameBn: string;
+  legalName: string;
+  sector: string;
+  websiteUrl: string;
+  hqAddress: string;
+  factoryAddress: string;
+  isPrimary: boolean;
+  seeded: boolean;
+  active: boolean;
+}
+
+export interface InterCompanyTransaction extends BaseEntity {
+  fromCompanyId: string;
+  toCompanyId: string;
+  referenceNumber: string;
+  description: string;
+  amountBdt: number;
+  eliminatedInConsolidation: boolean;
+  transactionDate: string;
+}
+
+export interface DocumentTemplateConfig {
+  id:
+    | 'quotation'
+    | 'proforma_invoice'
+    | 'commercial_invoice'
+    | 'sales_order'
+    | 'purchase_order'
+    | 'grn'
+    | 'delivery_challan'
+    | 'packing_list'
+    | 'payslip'
+    | 'experience_letter'
+    | 'appointment_letter'
+    | 'approval_print'
+    | 'audit_pack_cover';
+  title: string;
+  headerSubtitle: string;
+  footerText: string;
+}
+
+export interface BrandKitConfig {
+  logoFullLightUrl: string;
+  logoFullDarkUrl: string;
+  logoIconUrl: string;
+  logoNeedsUploadNotice: boolean;
+  colors: {
+    primary: string;
+    secondary: string;
+    accent: string;
+    neutral: string;
+    success: string;
+    warning: string;
+    danger: string;
+  };
+  documentHeaderText: string;
+  documentFooterText: string;
+  templates: DocumentTemplateConfig[];
+}
+
+export interface CompanyProfileConfig {
+  brandName: string;
+  brandNameBn: string;
+  platformTitle: string;
+  mainLegalEntity: string;
+  alternateLegalName: string;
+  taglineEn: string;
+  taglineBn: string;
+  positioningEn: string;
+  positioningBn: string;
+  summaryEn: string;
+  summaryBn: string;
+  completedProjects: string;
+  projectsDiscrepancyNote: string;
+  yearsExperience: string;
+  isoCertification: string;
+  countriesServed: string;
+  hqAddress: string;
+  factoryAddress: string;
+  hotline: string;
+  whatsappNumber: string;
+  emails: {
+    info: string;
+    hr: string;
+    accounts: string;
+  };
+  socialUrls: {
+    facebook: string;
+    linkedin: string;
+    youtube: string;
+    website: string;
+  };
+  dateFormat: 'DD-MM-YYYY';
+  timezone: 'Asia/Dhaka';
+  primaryKeywords: string[];
+}
+
+export interface Department extends BaseEntity {
+  companyId: string;
+  code: string;
+  nameEn: string;
+  nameBn: string;
+  headEmployeeId: string | null;
+  costCenterCode: string;
+  annualBudgetBdt: number;
+  descriptionEn: string;
+}
+
+export interface SubDepartment extends BaseEntity {
+  companyId: string;
+  departmentId: string;
+  code: string;
+  nameEn: string;
+  nameBn: string;
+  leadEmployeeId: string | null;
+}
+
+export interface Employee extends BaseEntity {
+  companyId: string;
+  employeeCode: string;
+  nameEn: string;
+  nameBn: string;
+  email: string;
+  phone: string;
+  departmentId: string;
+  subDepartmentId: string | null;
+  positionTitleEn: string;
+  positionTitleBn: string;
+  role: RoleLevel;
+  supervisorId: string | null;
+  joinDate: string;
+  status: 'active' | 'on_leave' | 'suspended' | 'exited';
+  onLeave: boolean;
+  delegateEmployeeId: string | null;
+  leaveBalanceDays: number;
+  salaryBdt: number;
+  bankAccountMasked: string;
+  nidMasked: string;
+  location: string;
+  kpiScore: number;
+  accessExpiresAt?: string | null;
+  isVacant?: boolean;
+  showOnWebsite?: boolean;
+}
+
+export interface ApprovalRuleStage {
+  stageOrder: number;
+  approverType: 'DIRECT_SUPERVISOR' | 'DEPT_HEAD' | 'ACCOUNTS_HEAD' | 'HR_HEAD' | 'MD';
+  mode: ApprovalMode;
+  slaHours: number;
+}
+
+export interface ApprovalRule extends BaseEntity {
+  companyId: string;
+  requestType: RequestType;
+  labelEn: string;
+  labelBn: string;
+  minAmountBdt: number;
+  maxAmountBdt: number | null;
+  stages: ApprovalRuleStage[];
+  active: boolean;
+}
+
+export interface ApprovalStep {
+  id: string;
+  stageOrder: number;
+  mode: ApprovalMode;
+  roleLabel: string;
+  assignedApproverId: string;
+  delegatedFromId: string | null;
+  status: StepStatus;
+  slaDeadline: string;
+  actedById: string | null;
+  actedAt: string | null;
+  comment: string | null;
+}
+
+export interface ApprovalTimelineEvent {
+  id: string;
+  timestamp: string;
+  actorId: string;
+  actorName: string;
+  actorRole: RoleLevel;
+  action: ApprovalActionType;
+  comment: string;
+}
+
+export interface ApprovalRequest extends BaseEntity {
+  companyId: string;
+  requestNumber: string;
+  type: RequestType;
+  title: string;
+  description: string;
+  requesterId: string;
+  departmentId: string;
+  amount: number;
+  currency: CurrencyCode;
+  amountBdt: number;
+  priority: 'normal' | 'high' | 'urgent';
+  status: RequestStatus;
+  currentStageOrder: number;
+  steps: ApprovalStep[];
+  timeline: ApprovalTimelineEvent[];
+  attachmentNames: string[];
+  escalatedCount: number;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  sequence: number;
+  timestamp: string;
+  actorId: string;
+  actorName: string;
+  actorRole: RoleLevel;
+  action:
+    | 'CREATE'
+    | 'UPDATE'
+    | 'APPROVE'
+    | 'REJECT'
+    | 'RETURN'
+    | 'ESCALATE'
+    | 'LOGIN'
+    | 'ROLE_SWITCH'
+    | 'ORG_RESTRUCTURE'
+    | 'EXPORT'
+    | 'BACKUP_IMPORT'
+    | 'POLICY_CHANGE'
+    | 'CLIENT_SHOWCASE'
+    | 'BRAND_UPDATE'
+    | 'CMS_PUBLISH'
+    | 'QR_SCAN';
+  entityType: string;
+  entityId: string;
+  summary: string;
+  ipAddress: string;
+  deviceInfo: string;
+  oldValue: unknown;
+  newValue: unknown;
+  previousHash: string;
+  hash: string;
+}
+
+export interface NotificationItem extends BaseEntity {
+  recipientId: string;
+  titleEn: string;
+  titleBn: string;
+  bodyEn: string;
+  bodyBn: string;
+  category: 'approval' | 'escalation' | 'announcement' | 'security' | 'sla_alert';
+  read: boolean;
+  linkModule: ModuleId;
+  linkEntityId?: string;
+}
+
+export interface Announcement extends BaseEntity {
+  companyId: string;
+  titleEn: string;
+  titleBn: string;
+  bodyEn: string;
+  bodyBn: string;
+  authorId: string;
+  pinned: boolean;
+}
+
+export interface ExchangeRate {
+  currency: CurrencyCode;
+  rateToBdt: number;
+  effectiveDate: string;
+}
+
+export interface ProductCategoryNode {
+  id: string;
+  slug: string;
+  parentId: string | null;
+  nameEn: string;
+  nameBn: string;
+  order: number;
+}
+
+export interface ProductSpecRow {
+  parameter: string;
+  value: string;
+  unit?: string;
+  verificationStatus: 'verified' | 'Placeholder – verify';
+}
+
+export interface ProductItem extends BaseEntity {
+  companyId: string;
+  sku: string;
+  slug: string;
+  categorySlug: string;
+  categoryPath: string[];
+  nameEn: string;
+  nameBn: string;
+  shortDescEn: string;
+  shortDescBn: string;
+  featured: boolean;
+  isPlaceholder: boolean;
+  publishedToWeb: boolean;
+  imageUrl: string | null;
+  imageAlt: string;
+  specs: ProductSpecRow[];
+  applications: string[];
+  prosCons: { pros: string[]; cons: string[] };
+  selectionGuidance: string;
+  seoTitle: string;
+  seoDescription: string;
+}
+
+export type ClientPermissionMethod = 'email' | 'signed_form' | 'contract_clause' | 'verbal_confirmed';
+export type ClientLogoStatus = 'draft' | 'pending_review' | 'published' | 'taken_down' | 'expired';
+
+export interface LogoVariantSizes {
+  w160: string;
+  w320: string;
+  w640: string;
+}
+
+export interface ClientLogoVariants {
+  webp?: LogoVariantSizes;
+  avif?: LogoVariantSizes;
+  grayscaleUrl?: string;
+  trimmed?: boolean;
+  sharpnessScore?: number;
+  originalMime?: string;
+  processedAt?: string;
+}
+
+export interface ClientShowcaseRecord extends BaseEntity {
+  companyId: string;
+  customerCode: string;
+  internalAccountName: string;
+  displayName: string;
+  showOnWebsite: boolean;
+  status: ClientLogoStatus;
+  isSampleDemo: boolean;
+  logoDataUrl: string | null;
+  logoFormat: 'png' | 'jpg' | 'webp' | 'svg' | null;
+  logoWidth: number | null;
+  logoHeight: number | null;
+  logoSha256: string | null;
+  logoContrastWarning: string | null;
+  logoVariants?: ClientLogoVariants | null;
+  websiteUrl: string;
+  country: string;
+  industry: string;
+  projectType: string;
+  firstProjectYear: number;
+  featured: boolean;
+  displayOrder: number;
+  confidentialNda: boolean;
+  linkedCaseStudyId: string | null;
+  testimonial: {
+    quoteEn: string;
+    quoteBn: string;
+    authorName: string;
+    authorRole: string;
+  } | null;
+  permission: {
+    granted: boolean;
+    method: ClientPermissionMethod | null;
+    grantedBy: string;
+    grantedDate: string;
+    attachmentRef: string;
+    expiryDate: string | null;
+  };
+  clickCount: number;
+  takedownReason: string | null;
+}
+
+export interface CrmLead extends BaseEntity {
+  companyId: string;
+  leadNumber: string;
+  source:
+    | 'website_quote'
+    | 'configurator'
+    | 'layout_planner'
+    | 'site_survey'
+    | 'dealer_inquiry'
+    | 'contact'
+    | 'consultation';
+  name: string;
+  companyName: string;
+  email: string;
+  phone: string;
+  country: string;
+  productInterest: string;
+  estimatedValueBdt: number | null;
+  configSummary: string;
+  notes: string;
+  status: 'new' | 'qualified' | 'quoted' | 'won' | 'lost';
+  assignedToId: string | null;
+  consentGiven: boolean;
+}
+
+export type QuoteStage =
+  | 'Received'
+  | 'Engineering'
+  | 'Quoted'
+  | 'Order'
+  | 'Production'
+  | 'Delivery'
+  | 'Installation';
+
+export interface QuoteTrackingRecord extends BaseEntity {
+  companyId: string;
+  quoteNumber: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  projectTitle: string;
+  currentStage: QuoteStage;
+  estimatedDispatchDate: string;
+  lastUpdatedNote: string;
+  totalAmountBdt: number;
+}
+
+export interface CaseStudyItem extends BaseEntity {
+  slug: string;
+  titleEn: string;
+  titleBn: string;
+  industry: string;
+  location: string;
+  storageGainMetric: string;
+  durationDays: string;
+  summaryEn: string;
+  summaryBn: string;
+  publishedToWeb: boolean;
+  isPlaceholder: boolean;
+}
+
+export interface CertificateItem extends BaseEntity {
+  code: string;
+  titleEn: string;
+  titleBn: string;
+  issuer: string;
+  validUntil: string;
+  status: 'verified' | 'Placeholder – verify';
+  publishedToWeb: boolean;
+}
+
+export interface BlogArticle extends BaseEntity {
+  slug: string;
+  titleEn: string;
+  titleBn: string;
+  excerptEn: string;
+  excerptBn: string;
+  bodyEn: string;
+  authorName: string;
+  publishedAt: string;
+  publishedToWeb: boolean;
+  seoTitle: string;
+  seoDescription: string;
+}
+
+export type CareerFieldType = 'text' | 'textarea' | 'number' | 'select' | 'url' | 'date';
+
+export interface CareerCustomField {
+  id: string;
+  labelEn: string;
+  labelBn: string;
+  type: CareerFieldType;
+  placeholder: string;
+  required: boolean;
+  enabled: boolean;
+  options?: string[];
+}
+
+export interface CareerDocumentSlot {
+  id: string;
+  labelEn: string;
+  labelBn: string;
+  description: string;
+  required: boolean;
+  enabled: boolean;
+  acceptedExtensions: string;
+}
+
+export interface CareerFormConfig {
+  recipientEmail: string;
+  headlineEn: string;
+  headlineBn: string;
+  subtextEn: string;
+  subtextBn: string;
+  allowGeneralApplication: boolean;
+  allowExtraCandidateUploads: boolean;
+  maxExtraUploads: number;
+  maxFileSizeMb: number;
+  customFields: CareerCustomField[];
+  documentSlots: CareerDocumentSlot[];
+}
+
+export interface CareerAttachment {
+  id: string;
+  slotId: string;
+  label: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataUrl: string;
+}
+
+export interface JobOpening extends BaseEntity {
+  departmentId: string;
+  titleEn: string;
+  titleBn: string;
+  location: string;
+  employmentType: string;
+  experienceRequired: string;
+  requirements?: string[];
+  salaryRange?: string;
+  vacancies?: number;
+  deadline?: string;
+  publishedToWeb: boolean;
+}
+
+export interface JobApplicant extends BaseEntity {
+  jobId: string;
+  jobTitleSnapshot?: string;
+  recipientEmail?: string;
+  applicantName: string;
+  email: string;
+  phone: string;
+  experienceYears: number;
+  coverNote: string;
+  customAnswers?: Record<string, string>;
+  attachments?: CareerAttachment[];
+  requirementChecklistMet?: boolean;
+  reviewNotes?: string;
+  status: 'applied' | 'shortlisted' | 'interview' | 'hired' | 'rejected';
+}
+
+export interface FaqEntry {
+  id: string;
+  questionEn: string;
+  questionBn: string;
+  answerEn: string;
+  answerBn: string;
+  order: number;
+  published: boolean;
+}
+
+export interface NewsUpdateItem extends BaseEntity {
+  slug: string;
+  titleEn: string;
+  titleBn: string;
+  category: 'Factory Milestone' | 'Project Handover' | 'Trade Fair' | 'Corporate Notice';
+  summaryEn: string;
+  summaryBn: string;
+  bodyEn: string;
+  bodyBn: string;
+  publishedAt: string;
+  featured: boolean;
+  publishedToWeb: boolean;
+}
+
+export interface StorageSolutionItem extends BaseEntity {
+  slug: string;
+  titleEn: string;
+  titleBn: string;
+  summaryEn: string;
+  summaryBn: string;
+  idealForEn: string;
+  idealForBn: string;
+  loadRangeLabel: string;
+  spaceGainLabel: string;
+  linkedProductSlug: string;
+  order: number;
+  publishedToWeb: boolean;
+}
+
+export interface IndustrySectorItem extends BaseEntity {
+  slug: string;
+  nameEn: string;
+  nameBn: string;
+  detailEn: string;
+  detailBn: string;
+  recommendedSystems: string;
+  loadProfile: string;
+  order: number;
+  publishedToWeb: boolean;
+}
+
+export interface ManufacturingStageItem {
+  id: string;
+  step: string;
+  nameEn: string;
+  nameBn: string;
+  detailEn: string;
+  detailBn: string;
+  qcCheckpoint: string;
+  order: number;
+  publishedToWeb: boolean;
+}
+
+export interface BrochureAsset extends BaseEntity {
+  code: string;
+  titleEn: string;
+  titleBn: string;
+  category: 'Corporate Profile' | 'Product Catalog' | 'Engineering Spec' | 'Safety & QC';
+  summaryEn: string;
+  summaryBn: string;
+  version: string;
+  fileSizeLabel: string;
+  fileDataUrl: string | null;
+  fileName: string | null;
+  downloadCount: number;
+  publishedToWeb: boolean;
+}
+
+export type ComplaintSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type ComplaintStatus = 'open' | 'investigating' | 'action_in_progress' | 'resolved' | 'closed';
+
+export interface CustomerComplaint extends BaseEntity {
+  ticketNumber: string;
+  customerName: string;
+  companyName: string;
+  email: string;
+  phone: string;
+  orderOrQuoteRef: string;
+  category: string;
+  severity: ComplaintSeverity;
+  subject: string;
+  description: string;
+  status: ComplaintStatus;
+  assignedDepartment: string;
+  resolutionNote: string;
+  resolvedAt: string | null;
+}
+
+export interface SiteSettings {
+  clientPublishMode: 'marketing_review_first' | 'auto_publish_with_permission';
+  showTeamOnWebsite: boolean;
+  showSampleClientsInTrial: boolean;
+  showFactoryLiveSection: boolean;
+  analyticsConversionCount: number;
+  newsletterSubscribersCount: number;
+  monthlyCapacityTons?: string;
+  factoryFloorAreaSqft?: string;
+  cncLinesCount?: string;
+  powderCoatingSpec?: string;
+  aboutMissionEn?: string;
+  aboutMissionBn?: string;
+  aboutVisionEn?: string;
+  aboutVisionBn?: string;
+  engineeringStandardsEn?: string;
+  engineeringStandardsBn?: string;
+  qualityPolicyEn?: string;
+  qualityPolicyBn?: string;
+  complaintSlaHours?: number;
+  consultationSlots?: string[];
+  showNewsSection?: boolean;
+  showBrochuresPage?: boolean;
+  showConsultationBooking?: boolean;
+  showComplaintsPortal?: boolean;
+}
+
+export interface UserLocationRecord {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeNameEn: string;
+  employeeNameBn: string;
+  employeeRole: RoleLevel;
+  companyId: string;
+  departmentId: string;
+  departmentNameEn: string;
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number | null;
+  trackingMode: 'gps_auto' | 'manual_checkin';
+  note: string;
+  deviceInfo: string;
+  capturedAt: string;
+}
+
+export type RackComponentCategory =
+  | 'Upright Frame'
+  | 'Box Beam'
+  | 'Step Beam'
+  | 'Diagonal Brace'
+  | 'Base Plate'
+  | 'Wire Mesh Deck'
+  | 'Guard Rail'
+  | 'Mezzanine Decking';
+
+export type RackInventoryStatus = 'in_stock' | 'low_stock' | 'dispatched' | 'qc_hold' | 'consumed';
+
+export interface RackComponentItem extends BaseEntity {
+  companyId: string;
+  sku: string;
+  qrCodeId: string;
+  nameEn: string;
+  nameBn: string;
+  category: RackComponentCategory;
+  warehouseZone: string;
+  binLocation: string;
+  heatBatchNumber: string;
+  stockQty: number;
+  reorderLevel: number;
+  unit: 'pcs' | 'sets' | 'kg';
+  status: RackInventoryStatus;
+  lastScannedAt: string | null;
+  lastScannedBy: string | null;
+}
+
+export type ProductionStage =
+  | 'Queued'
+  | 'Cutting'
+  | 'Bending'
+  | 'Welding'
+  | 'Powder Coating'
+  | 'Assembly'
+  | 'QC Passed'
+  | 'Completed';
+
+export interface ProductionWorkOrder extends BaseEntity {
+  companyId: string;
+  workOrderNo: string;
+  qrCodeId: string;
+  componentSku: string;
+  componentName: string;
+  quoteNumber: string;
+  targetQty: number;
+  completedQty: number;
+  scrapQty: number;
+  stage: ProductionStage;
+  workCenter: string;
+  assignedLeadId: string | null;
+  dueDate: string;
+  lastScannedAt: string | null;
+  lastScannedBy: string | null;
+}
+
+export interface QrScanEvent {
+  id: string;
+  module: 'supply-chain' | 'production';
+  qrCodeId: string;
+  targetId: string;
+  sku: string;
+  actionSummary: string;
+  previousState: string;
+  nextState: string;
+  actorId: string;
+  actorName: string;
+  deviceInfo: string;
+  scannedAt: string;
+}
+
+export type VendorMaterialCategory =
+  | 'Steel Coil & Sections'
+  | 'Coatings & Consumables'
+  | 'Fasteners & Mesh';
+
+export interface VendorReliabilityRecord extends BaseEntity {
+  companyId: string;
+  vendorCode: string;
+  vendorName: string;
+  materialCategory: VendorMaterialCategory;
+  location: string;
+  totalDeliveries: number;
+  onTimeDeliveries: number;
+  totalUnitsSupplied: number;
+  defectiveUnits: number;
+  onTimeDeliveryPct: number;
+  defectRatePct: number;
+  avgLeadTimeDays: number;
+  lastDeliveryAt: string;
+}
+
+export interface ErpDatabaseState {
+  version: string;
+  lastUpdated: string;
+  companies: CompanyEntity[];
+  interCompanyTransactions: InterCompanyTransaction[];
+  companyProfile: CompanyProfileConfig;
+  brandKit: BrandKitConfig;
+  siteSettings: SiteSettings;
+  departments: Department[];
+  subDepartments: SubDepartment[];
+  employees: Employee[];
+  approvalRules: ApprovalRule[];
+  requests: ApprovalRequest[];
+  auditLogs: AuditLogEntry[];
+  notifications: NotificationItem[];
+  announcements: Announcement[];
+  exchangeRates: ExchangeRate[];
+  productCategories: ProductCategoryNode[];
+  products: ProductItem[];
+  clients: ClientShowcaseRecord[];
+  leads: CrmLead[];
+  quoteTrackers: QuoteTrackingRecord[];
+  caseStudies: CaseStudyItem[];
+  certificates: CertificateItem[];
+  blogArticles: BlogArticle[];
+  jobOpenings: JobOpening[];
+  jobApplicants: JobApplicant[];
+  careerFormConfig?: CareerFormConfig;
+  faqs: FaqEntry[];
+  userLocations?: UserLocationRecord[];
+  rackComponents?: RackComponentItem[];
+  productionOrders?: ProductionWorkOrder[];
+  qrScanEvents?: QrScanEvent[];
+  vendorReliabilities?: VendorReliabilityRecord[];
+  newsUpdates?: NewsUpdateItem[];
+  storageSolutions?: StorageSolutionItem[];
+  industrySectors?: IndustrySectorItem[];
+  manufacturingStages?: ManufacturingStageItem[];
+  brochures?: BrochureAsset[];
+  customerComplaints?: CustomerComplaint[];
+}
+
+export interface PublicSitePayload {
+  environment: string;
+  companyProfile: CompanyProfileConfig;
+  brandKit: BrandKitConfig;
+  companies: CompanyEntity[];
+  siteSettings: SiteSettings;
+  categories: ProductCategoryNode[];
+  products: ProductItem[];
+  clients: Array<
+    Pick<
+      ClientShowcaseRecord,
+      | 'id'
+      | 'displayName'
+      | 'logoDataUrl'
+      | 'logoFormat'
+      | 'logoVariants'
+      | 'websiteUrl'
+      | 'country'
+      | 'industry'
+      | 'projectType'
+      | 'firstProjectYear'
+      | 'featured'
+      | 'isSampleDemo'
+      | 'linkedCaseStudyId'
+      | 'testimonial'
+    >
+  >;
+  caseStudies: CaseStudyItem[];
+  certificates: CertificateItem[];
+  blogArticles: BlogArticle[];
+  newsUpdates?: NewsUpdateItem[];
+  storageSolutions?: StorageSolutionItem[];
+  industrySectors?: IndustrySectorItem[];
+  manufacturingStages?: ManufacturingStageItem[];
+  brochures?: BrochureAsset[];
+  jobOpenings: JobOpening[];
+  careerFormConfig?: CareerFormConfig;
+  faqs: FaqEntry[];
+  teamSpotlight: Array<{
+    id: string;
+    nameEn: string;
+    nameBn: string;
+    positionTitleEn: string;
+    positionTitleBn: string;
+    email: string;
+    departmentNameEn: string;
+    role?: RoleLevel;
+    location?: string;
+  }>;
+  factoryLiveStats: {
+    monthlyCapacityTons: string;
+    factoryFloorAreaSqft?: string;
+    cncLinesCount?: string;
+    powderCoatingSpec?: string;
+    activeDepartments: number;
+    completedProjects: string;
+    countriesServed: string;
+  };
+}
+
+export interface UserSession {
+  token: string;
+  employeeId: string;
+  issuedAt: string;
+  expiresAt: string;
+}

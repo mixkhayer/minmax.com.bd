@@ -1,0 +1,3148 @@
+import 'dotenv/config';
+import express, { NextFunction, Request, Response } from 'express';
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { createServer as createViteServer } from 'vite';
+import { GoogleGenAI, Type } from '@google/genai';
+import { generateSeedState } from './src/core/seedData';
+import {
+  canViewEmployee,
+  canViewRequest,
+  filterByCompanyScope,
+  getRoleCapabilitiesForEmployee,
+  ROLE_MATRIX,
+  sanitizeEmployeeForViewer,
+  wouldCreateSupervisorCycle,
+} from './src/core/rbac';
+import {
+  canViewTrackedLocations,
+  getLatestLocationsPerEmployee,
+  recordUserLocation,
+  shouldTrackEmployeeLocation,
+} from './src/core/locationTracking';
+import {
+  createApprovalRequest,
+  escalateOverdueRequests,
+  processApprovalAction,
+} from './src/core/approvalEngine';
+import { appendAuditLog, verifyAuditChain } from './src/core/auditTrail';
+import { convertToBdt } from './src/core/currency';
+import {
+  canClientBeVisibleOnPublicSite,
+  evaluateClientReadiness,
+  inspectLogoUpload,
+  isPermissionExpired,
+  isPermissionExpiringWithinDays,
+} from './src/core/logoPipeline';
+import {
+  extractDataUrlMimeAndBuffer,
+  processClientLogoBuffer,
+} from './src/server/logoProcessor';
+import { sanitizeCareerFormConfig, validateCareerSubmission } from './src/core/careerValidation';
+import { DEFAULT_BRAND_KIT, DEFAULT_CAREER_FORM_CONFIG, LEGACY_301_REDIRECTS } from './src/config/company';
+import {
+  applyProductionScan,
+  applySupplyChainScan,
+  parseQrPayloadString,
+} from './src/core/qrInventory';
+import {
+  SLA_ON_TIME_THRESHOLD_PCT,
+  buildVendorThresholdNotifications,
+  reconcileAllVendorSlaAlerts,
+  recordVendorDeliveryInspection,
+  selectProcurementManagers,
+} from './src/core/supplierReliability';
+import {
+  buildComplaintTicketNumber,
+  validateConsultationSubmissionInput,
+  validateCustomerComplaintInput,
+} from './src/core/publicPortal';
+import {
+  createSeedBrochures,
+  createSeedCustomerComplaints,
+  createSeedIndustrySectors,
+  createSeedManufacturingStages,
+  createSeedNewsUpdates,
+  createSeedStorageSolutions,
+  DEFAULT_SITE_SETTINGS_EXTENSION,
+} from './src/core/publicPortalSeeds';
+import {
+  ApprovalRule,
+  BlogArticle,
+  BrandKitConfig,
+  BrochureAsset,
+  CareerFormConfig,
+  CaseStudyItem,
+  CertificateItem,
+  ClientShowcaseRecord,
+  CompanyProfileConfig,
+  ComplaintSeverity,
+  ComplaintStatus,
+  CrmLead,
+  CurrencyCode,
+  CustomerComplaint,
+  Department,
+  Employee,
+  ErpDatabaseState,
+  FaqEntry,
+  IndustrySectorItem,
+  JobApplicant,
+  JobOpening,
+  ManufacturingStageItem,
+  NewsUpdateItem,
+  ProductItem,
+  ProductionStage,
+  ProductionWorkOrder,
+  PublicSitePayload,
+  QuoteStage,
+  QuoteTrackingRecord,
+  RackComponentCategory,
+  RackComponentItem,
+  RackInventoryStatus,
+  SiteSettings,
+  StorageSolutionItem,
+  SubDepartment,
+} from './src/core/types';
+
+const PORT = Number(process.env.PORT ?? 3000);
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DB_FILE = path.join(DATA_DIR, 'erp-state.json');
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'ApexDemo@2026';
+const rawAppEnv = (process.env.VITE_APP_ENV || process.env.ENVIRONMENT || 'trial').trim().toLowerCase();
+const APP_ENV: 'trial' | 'production' = rawAppEnv === 'production' ? 'production' : 'trial';
+const BASE_URL = process.env.APP_URL && process.env.APP_URL !== 'MY_APP_URL' ? process.env.APP_URL.replace(/\/$/, '') : 'https://minmax.com.bd';
+
+interface SessionRecord {
+  token: string;
+  employeeId: string;
+  issuedAt: string;
+  expiresAt: string;
+}
+
+const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
+const sessions = new Map<string, SessionRecord>();
+const publicRateLimit = new Map<string, { count: number; resetAt: number }>();
+
+function loadSessions(): void {
+  try {
+    if (!fs.existsSync(SESSIONS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf-8')) as SessionRecord[];
+    const now = Date.now();
+    for (const s of raw) {
+      if (s && s.token && new Date(s.expiresAt).getTime() > now) {
+        sessions.set(s.token, s);
+      }
+    }
+  } catch {
+    // ignore corrupt sessions file
+  }
+}
+
+function saveSessions(): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const now = Date.now();
+    const active = Array.from(sessions.values()).filter((s) => new Date(s.expiresAt).getTime() > now);
+    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(active, null, 2), 'utf-8');
+  } catch {
+    // ignore
+  }
+}
+
+loadSessions();
+
+function checkRateLimit(key: string, maxPerMin = 15): boolean {
+  const now = Date.now();
+  const entry = publicRateLimit.get(key);
+  if (!entry || entry.resetAt < now) {
+    publicRateLimit.set(key, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (entry.count >= maxPerMin) return false;
+  entry.count += 1;
+  return true;
+}
+
+function loadOrSeedDb(): ErpDatabaseState {
+  try {
+    if (fs.existsSync(DB_FILE)) {
+      const raw = fs.readFileSync(DB_FILE, 'utf-8');
+      const parsed = JSON.parse(raw) as ErpDatabaseState;
+      if (parsed && Array.isArray(parsed.employees) && Array.isArray(parsed.companies) && parsed.employees.length > 0) {
+        // Auto-migrate legacy placeholder SVG paths & off-brand indigo defaults to official MinMax oval logo & palette
+        if (
+          parsed.brandKit &&
+          (parsed.brandKit.logoFullDarkUrl === '/brand/logo-full-dark.svg' ||
+            parsed.brandKit.logoIconUrl === '/brand/logo-icon.svg' ||
+            parsed.brandKit.colors?.primary?.toUpperCase() === '#4F46E5' ||
+            parsed.brandKit.colors?.accent?.toUpperCase() === '#C2410C')
+        ) {
+          parsed.brandKit = {
+            ...parsed.brandKit,
+            logoFullLightUrl: DEFAULT_BRAND_KIT.logoFullLightUrl,
+            logoFullDarkUrl: DEFAULT_BRAND_KIT.logoFullDarkUrl,
+            logoIconUrl: DEFAULT_BRAND_KIT.logoIconUrl,
+            logoNeedsUploadNotice: false,
+            colors: { ...DEFAULT_BRAND_KIT.colors },
+          };
+          saveDb(parsed);
+        }
+        let migrated = false;
+        if (!Array.isArray(parsed.userLocations)) {
+          parsed.userLocations = [];
+          migrated = true;
+        }
+        if (!parsed.careerFormConfig) {
+          parsed.careerFormConfig = DEFAULT_CAREER_FORM_CONFIG;
+          migrated = true;
+        }
+        if (parsed.companyProfile && parsed.companyProfile.whatsappNumber === '8801955576980') {
+          parsed.companyProfile.whatsappNumber = '8801713001300';
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.rackComponents) || parsed.rackComponents.length === 0) {
+          const seedDefaults = generateSeedState();
+          parsed.rackComponents = seedDefaults.rackComponents || [];
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.productionOrders) || parsed.productionOrders.length === 0) {
+          const seedDefaults = generateSeedState();
+          parsed.productionOrders = seedDefaults.productionOrders || [];
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.qrScanEvents)) {
+          const seedDefaults = generateSeedState();
+          parsed.qrScanEvents = seedDefaults.qrScanEvents || [];
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.vendorReliabilities) || parsed.vendorReliabilities.length === 0) {
+          const seedDefaults = generateSeedState();
+          parsed.vendorReliabilities = seedDefaults.vendorReliabilities || [];
+          migrated = true;
+        }
+        if (Array.isArray(parsed.vendorReliabilities) && Array.isArray(parsed.employees)) {
+          const initialSlaAlerts = reconcileAllVendorSlaAlerts({
+            vendors: parsed.vendorReliabilities,
+            employees: parsed.employees,
+            existingNotifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+            forceNotifyUnread: false,
+          });
+          if (initialSlaAlerts.length > 0) {
+            parsed.notifications = [
+              ...initialSlaAlerts,
+              ...(Array.isArray(parsed.notifications) ? parsed.notifications : []),
+            ];
+            migrated = true;
+          }
+        }
+        if (Array.isArray(parsed.jobOpenings)) {
+          const seedReqs = generateSeedState().jobOpenings;
+          parsed.jobOpenings = parsed.jobOpenings.map((job) => {
+            if (!Array.isArray(job.requirements) || job.requirements.length === 0) {
+              const seedMatch = seedReqs.find((s) => s.id === job.id);
+              if (seedMatch) {
+                migrated = true;
+                return { ...seedMatch, ...job, requirements: seedMatch.requirements, salaryRange: job.salaryRange || seedMatch.salaryRange, vacancies: job.vacancies ?? seedMatch.vacancies, deadline: job.deadline || seedMatch.deadline };
+              }
+            }
+            return job;
+          });
+        }
+        const nowSeed = new Date().toISOString();
+        if (parsed.siteSettings) {
+          for (const [k, v] of Object.entries(DEFAULT_SITE_SETTINGS_EXTENSION)) {
+            if ((parsed.siteSettings as any)[k] === undefined) {
+              (parsed.siteSettings as any)[k] = v;
+              migrated = true;
+            }
+          }
+          if (!parsed.siteSettings.showTeamOnWebsite) {
+            parsed.siteSettings.showTeamOnWebsite = true;
+            migrated = true;
+          }
+        }
+        if (!Array.isArray(parsed.newsUpdates) || parsed.newsUpdates.length === 0) {
+          parsed.newsUpdates = createSeedNewsUpdates(nowSeed);
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.storageSolutions) || parsed.storageSolutions.length === 0) {
+          parsed.storageSolutions = createSeedStorageSolutions(nowSeed);
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.industrySectors) || parsed.industrySectors.length === 0) {
+          parsed.industrySectors = createSeedIndustrySectors(nowSeed);
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.manufacturingStages) || parsed.manufacturingStages.length === 0) {
+          parsed.manufacturingStages = createSeedManufacturingStages();
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.brochures) || parsed.brochures.length === 0) {
+          parsed.brochures = createSeedBrochures(nowSeed);
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.customerComplaints) || parsed.customerComplaints.length === 0) {
+          parsed.customerComplaints = createSeedCustomerComplaints(nowSeed);
+          migrated = true;
+        }
+        if (migrated) saveDb(parsed);
+        return parsed;
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load persisted DB file, regenerating seed state:', (err as Error).message);
+  }
+  const seeded = generateSeedState();
+  saveDb(seeded);
+  return seeded;
+}
+
+function saveDb(state: ErpDatabaseState): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    state.lastUpdated = new Date().toISOString();
+    fs.writeFileSync(DB_FILE, JSON.stringify(state, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Failed to persist ERP state:', (err as Error).message);
+  }
+}
+
+let db: ErpDatabaseState = loadOrSeedDb();
+
+function enforceClientPermissionExpirations(): void {
+  const nowIso = new Date().toISOString();
+  let changed = false;
+  db.clients = db.clients.map((cli) => {
+    if (cli.status === 'published' && (cli.confidentialNda || isPermissionExpired(cli, nowIso))) {
+      changed = true;
+      return {
+        ...cli,
+        status: cli.confidentialNda ? 'taken_down' : 'expired',
+        takedownReason: cli.confidentialNda
+          ? 'Auto-unpublished due to Confidential/NDA restriction.'
+          : 'Auto-unpublished upon permission expiry date.',
+        updatedAt: nowIso,
+      };
+    }
+    return cli;
+  });
+  if (changed) saveDb(db);
+}
+
+function computeWebsiteHealth() {
+  const nowIso = new Date().toISOString();
+  const staleProducts = db.products.filter((p) => p.isPlaceholder).length;
+  const missingProductImages = db.products.filter((p) => !p.imageUrl).length;
+  const missingAltCount = db.products.filter((p) => !p.imageAlt || p.imageAlt.trim().length < 10).length;
+  const expiringClientLogos = db.clients.filter((c) => isPermissionExpiringWithinDays(c, 30, nowIso)).length;
+  const publishedClients = db.clients.filter((c) => canClientBeVisibleOnPublicSite(c, db.siteSettings, APP_ENV, nowIso)).length;
+  const unverifiedCertificates = db.certificates.filter((c) => c.status !== 'verified').length;
+  const openComplaints = (db.customerComplaints || []).filter(
+    (cmp) => cmp.status !== 'resolved' && cmp.status !== 'closed'
+  ).length;
+  const publishedBrochures = (db.brochures || []).filter((b) => b.publishedToWeb).length;
+
+  return {
+    staleProducts,
+    missingProductImages,
+    missingAltCount,
+    expiringClientLogos,
+    publishedClients,
+    unverifiedCertificates,
+    openComplaints,
+    publishedBrochures,
+    totalLeads: db.leads.length,
+    totalConversions: db.siteSettings.analyticsConversionCount,
+    logoNeedsUploadNotice: db.brandKit.logoNeedsUploadNotice,
+  };
+}
+
+function buildPublicPayload(): PublicSitePayload {
+  enforceClientPermissionExpirations();
+  const nowIso = new Date().toISOString();
+
+  const publishedClients = db.clients
+    .filter((c) => canClientBeVisibleOnPublicSite(c, db.siteSettings, APP_ENV, nowIso))
+    .sort((a, b) => a.displayOrder - b.displayOrder)
+    .map((c) => ({
+      id: c.id,
+      displayName: c.displayName,
+      logoDataUrl: c.logoDataUrl,
+      logoFormat: c.logoFormat,
+      logoVariants: c.logoVariants ?? null,
+      websiteUrl: c.websiteUrl,
+      country: c.country,
+      industry: c.industry,
+      projectType: c.projectType,
+      firstProjectYear: c.firstProjectYear,
+      featured: c.featured,
+      isSampleDemo: c.isSampleDemo,
+      linkedCaseStudyId: c.linkedCaseStudyId,
+      testimonial: c.testimonial,
+    }));
+
+  const teamSpotlight = db.siteSettings.showTeamOnWebsite
+    ? db.employees
+        .filter((e) => e.showOnWebsite && !e.isVacant)
+        .map((e) => ({
+          id: e.id,
+          nameEn: e.nameEn,
+          nameBn: e.nameBn,
+          positionTitleEn: e.positionTitleEn,
+          positionTitleBn: e.positionTitleBn,
+          email: e.email,
+          departmentNameEn: db.departments.find((d) => d.id === e.departmentId)?.nameEn ?? '',
+          role: e.role,
+          location: e.location,
+        }))
+    : [];
+
+  return {
+    environment: APP_ENV,
+    companyProfile: db.companyProfile,
+    brandKit: db.brandKit,
+    companies: db.companies.filter((c) => c.active),
+    siteSettings: db.siteSettings,
+    categories: db.productCategories,
+    products: db.products.filter((p) => p.publishedToWeb),
+    clients: publishedClients,
+    caseStudies: db.caseStudies.filter((cs) => cs.publishedToWeb),
+    certificates: db.certificates.filter((cert) => cert.publishedToWeb),
+    blogArticles: db.blogArticles.filter((b) => b.publishedToWeb),
+    newsUpdates: (db.newsUpdates || []).filter((n) => n.publishedToWeb),
+    storageSolutions: (db.storageSolutions || [])
+      .filter((s) => s.publishedToWeb)
+      .sort((a, b) => a.order - b.order),
+    industrySectors: (db.industrySectors || [])
+      .filter((ind) => ind.publishedToWeb)
+      .sort((a, b) => a.order - b.order),
+    manufacturingStages: (db.manufacturingStages || [])
+      .filter((st) => st.publishedToWeb)
+      .sort((a, b) => a.order - b.order),
+    brochures: (db.brochures || []).filter((b) => b.publishedToWeb),
+    jobOpenings: db.jobOpenings.filter((j) => j.publishedToWeb),
+    careerFormConfig: db.careerFormConfig || DEFAULT_CAREER_FORM_CONFIG,
+    faqs: db.faqs.filter((f) => f.published).sort((a, b) => a.order - b.order),
+    teamSpotlight,
+    factoryLiveStats: {
+      monthlyCapacityTons: db.siteSettings.monthlyCapacityTons || '420+ Tons / mo',
+      factoryFloorAreaSqft: db.siteSettings.factoryFloorAreaSqft || '48,000 sq. ft. (Hotapara, Gazipur)',
+      cncLinesCount: db.siteSettings.cncLinesCount || '4 Roll-Forming & CNC Press Brake Lines',
+      powderCoatingSpec: db.siteSettings.powderCoatingSpec || '7-Tank Chemical Pre-Treatment · 65–85 µm Epoxy-Polyester',
+      activeDepartments: db.departments.length,
+      completedProjects: db.companyProfile.completedProjects,
+      countriesServed: db.companyProfile.countriesServed,
+    },
+  };
+}
+
+interface AuthedRequest extends Request {
+  viewer?: Employee;
+  sessionToken?: string;
+}
+
+function authMiddleware(req: AuthedRequest, res: Response, next: NextFunction): void {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  const token = header.slice(7).trim();
+  const sess = sessions.get(token);
+  if (!sess) {
+    res.status(401).json({ error: 'Invalid or expired session token.' });
+    return;
+  }
+  if (new Date(sess.expiresAt).getTime() < Date.now()) {
+    sessions.delete(token);
+    res.status(401).json({ error: 'Session expired. Please sign in again.' });
+    return;
+  }
+  const emp = db.employees.find((e) => e.id === sess.employeeId);
+  if (!emp) {
+    res.status(401).json({ error: 'Account no longer exists.' });
+    return;
+  }
+  req.viewer = emp;
+  req.sessionToken = token;
+  next();
+}
+
+function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', consolidatedMode = false) {
+  enforceClientPermissionExpirations();
+  const caps = getRoleCapabilitiesForEmployee(viewer);
+  const effectiveConsolidated = Boolean(consolidatedMode && caps.canViewConsolidatedGroup);
+
+  const scopedDepartments = filterByCompanyScope(db.departments, activeCompanyId, effectiveConsolidated, viewer);
+  const scopedSubDepartments = filterByCompanyScope(db.subDepartments, activeCompanyId, effectiveConsolidated, viewer);
+  const scopedEmployees = filterByCompanyScope(db.employees, activeCompanyId, effectiveConsolidated, viewer);
+  const scopedRequests = filterByCompanyScope(db.requests, activeCompanyId, effectiveConsolidated, viewer);
+
+  const visibleEmployees = scopedEmployees
+    .filter((target) => canViewEmployee(viewer, target, db.employees))
+    .map((target) => sanitizeEmployeeForViewer(viewer, target));
+
+  const orgNodes = scopedEmployees.map((e) => ({
+    id: e.id,
+    companyId: e.companyId,
+    employeeCode: e.employeeCode,
+    nameEn: e.nameEn,
+    nameBn: e.nameBn,
+    departmentId: e.departmentId,
+    subDepartmentId: e.subDepartmentId,
+    positionTitleEn: e.positionTitleEn,
+    positionTitleBn: e.positionTitleBn,
+    role: e.role,
+    supervisorId: e.supervisorId,
+    onLeave: e.onLeave,
+    delegateEmployeeId: e.delegateEmployeeId,
+    status: e.status,
+    isVacant: Boolean(e.isVacant),
+    showOnWebsite: Boolean(e.showOnWebsite),
+  }));
+
+  const visibleRequests = scopedRequests.filter((r) => canViewRequest(viewer, r, db.employees));
+  const myNotifications = db.notifications.filter((n) => n.recipientId === viewer.id);
+  const rawAuditLogs = caps.canViewAuditLog
+    ? db.auditLogs
+    : caps.canManageClientShowcase
+    ? db.auditLogs.filter((l) => l.action === 'CLIENT_SHOWCASE' || l.entityType === 'ClientShowcase')
+    : [];
+  const visibleAuditLogs = canViewTrackedLocations(viewer)
+    ? rawAuditLogs
+    : rawAuditLogs.filter((l) => l.entityType !== 'UserLocation');
+  const allUserLocations = Array.isArray(db.userLocations) ? db.userLocations : [];
+
+  return {
+    viewer: sanitizeEmployeeForViewer(viewer, viewer),
+    roleCapabilities: caps,
+    activeCompanyId,
+    consolidatedMode: effectiveConsolidated,
+    companies: db.companies,
+    interCompanyTransactions: effectiveConsolidated ? db.interCompanyTransactions : [],
+    companyProfile: db.companyProfile,
+    brandKit: db.brandKit,
+    siteSettings: db.siteSettings,
+    departments: scopedDepartments,
+    subDepartments: scopedSubDepartments,
+    employees: visibleEmployees,
+    orgNodes,
+    approvalRules: db.approvalRules,
+    requests: visibleRequests,
+    auditLogs: visibleAuditLogs,
+    notifications: myNotifications,
+    announcements: db.announcements,
+    exchangeRates: db.exchangeRates,
+    productCategories: db.productCategories,
+    products: db.products,
+    clients: caps.canManageClientShowcase || caps.canViewAllRequests ? db.clients : [],
+    leads: caps.canManageClientShowcase || caps.canViewAllRequests ? db.leads : [],
+    quoteTrackers: db.quoteTrackers,
+    caseStudies: db.caseStudies,
+    certificates: db.certificates,
+    blogArticles: db.blogArticles,
+    newsUpdates: Array.isArray(db.newsUpdates) ? db.newsUpdates : [],
+    storageSolutions: Array.isArray(db.storageSolutions) ? db.storageSolutions : [],
+    industrySectors: Array.isArray(db.industrySectors) ? db.industrySectors : [],
+    manufacturingStages: Array.isArray(db.manufacturingStages) ? db.manufacturingStages : [],
+    brochures: Array.isArray(db.brochures) ? db.brochures : [],
+    customerComplaints:
+      caps.canManageWebsiteCms ||
+      caps.canManageClientShowcase ||
+      caps.canViewAllRequests ||
+      viewer.departmentId === 'dept-qc'
+        ? Array.isArray(db.customerComplaints)
+          ? db.customerComplaints
+          : []
+        : [],
+    jobOpenings: db.jobOpenings,
+    jobApplicants: caps.canManageWebsiteCms || viewer.departmentId === 'dept-hr' ? db.jobApplicants : [],
+    careerFormConfig: db.careerFormConfig || DEFAULT_CAREER_FORM_CONFIG,
+    faqs: db.faqs,
+    userLocations: canViewTrackedLocations(viewer) ? getLatestLocationsPerEmployee(allUserLocations) : [],
+    userLocationHistoryCount: canViewTrackedLocations(viewer) ? allUserLocations.length : 0,
+    rackComponents: Array.isArray(db.rackComponents) ? db.rackComponents : [],
+    productionOrders: Array.isArray(db.productionOrders) ? db.productionOrders : [],
+    qrScanEvents: Array.isArray(db.qrScanEvents) ? db.qrScanEvents : [],
+    vendorReliabilities: Array.isArray(db.vendorReliabilities) ? db.vendorReliabilities : [],
+    websiteHealth: computeWebsiteHealth(),
+    environment: APP_ENV,
+  };
+}
+
+function createSessionForEmployee(emp: Employee): SessionRecord {
+  const token = crypto.randomBytes(24).toString('hex');
+  const now = new Date();
+  const expires = new Date(now.getTime() + 8 * 3600 * 1000);
+  const record: SessionRecord = {
+    token,
+    employeeId: emp.id,
+    issuedAt: now.toISOString(),
+    expiresAt: expires.toISOString(),
+  };
+  sessions.set(token, record);
+  saveSessions();
+  return record;
+}
+
+function injectRouteSeoIntoHtml(html: string, reqPath: string): string {
+  const cleanPath = reqPath === '/' ? '/' : reqPath.replace(/\/+$/, '');
+  const matchedProduct = cleanPath.startsWith('/products/')
+    ? db.products.find((p) => p.slug === cleanPath.replace('/products/', '') && p.publishedToWeb)
+    : undefined;
+
+  const routeMetaMap: Record<string, { title: string; desc: string }> = {
+    '/': {
+      title: `${db.companyProfile.platformTitle} | Leading Warehouse Rack Manufacturer in Bangladesh`,
+      desc: `${db.companyProfile.summaryEn} ${db.companyProfile.yearsExperience} years, ${db.companyProfile.completedProjects} projects, ${db.companyProfile.isoCertification}.`,
+    },
+    '/products': {
+      title: `Warehouse Racks, Industrial & Lab Furniture Catalog | ${db.companyProfile.brandName}`,
+      desc: 'Explore Selective Pallet Racks, Double-Deep, Drive-In, Mezzanine Platforms, Longspan Shelving, Industrial & Lab Furniture, and Guard Rails.',
+    },
+    '/configurator': {
+      title: `Interactive Rack Configurator & Instant BOM Estimator | ${db.companyProfile.brandName}`,
+      desc: 'Configure pallet rack bays, beam levels, and load capacities with live engineering diagrams, BOM breakdown, and price range estimates.',
+    },
+    '/layout-planner': {
+      title: `Warehouse Layout Planner & Space ROI Calculator | ${db.companyProfile.brandName}`,
+      desc: 'Calculate pallet positions, forklift aisle widths, storage capacity gain, and payback months for your warehouse.',
+    },
+    '/quote-tracker': {
+      title: `Customer Quote & Production Order Tracker | ${db.companyProfile.brandName}`,
+      desc: 'Track your MinMax Rack Industry quotation and Gazipur factory production milestones in real time.',
+    },
+    '/clients': {
+      title: `Clients & Industrial Partners | ${db.companyProfile.brandName}`,
+      desc: `Trusted across logistics, garments, pharmaceuticals, and manufacturing — ${db.companyProfile.completedProjects} completed projects.`,
+    },
+    '/factory': {
+      title: `Gazipur Manufacturing Plant & ISO 9001:2015 QC | ${db.companyProfile.brandName}`,
+      desc: `Inside our Hotapara, Gazipur fabrication plant: CNC punching, roll forming, powder coating, and ${db.companyProfile.isoCertification}.`,
+    },
+    '/about': {
+      title: `About Us | ${db.companyProfile.brandName}`,
+      desc: db.companyProfile.summaryEn,
+    },
+    '/company': {
+      title: `Our Company & Group Concerns | ${db.companyProfile.brandName}`,
+      desc: `Explore ${db.companyProfile.mainLegalEntity} and all MinMax Family sister concerns across Bangladesh.`,
+    },
+    '/leadership': {
+      title: `Executive Leadership | ${db.companyProfile.brandName}`,
+      desc: 'Meet the Managing Director and operational leaders guiding MinMax Family.',
+    },
+    '/team': {
+      title: `Leadership & Engineering Team | ${db.companyProfile.brandName}`,
+      desc: 'Explore MinMax Family functional department heads and factory engineering leadership.',
+    },
+    '/news': {
+      title: `News & Updates | ${db.companyProfile.brandName}`,
+      desc: 'Latest Gazipur plant expansions, project handovers, and trade summit highlights.',
+    },
+    '/solutions': {
+      title: `Storage Solutions | ${db.companyProfile.brandName}`,
+      desc: 'Selective pallet systems, mezzanine platforms, cold-chain drive-in lanes, and industrial shelving.',
+    },
+    '/industries': {
+      title: `Industries We Serve | ${db.companyProfile.brandName}`,
+      desc: 'Racking and industrial systems for RMG, pharmaceuticals, 3PL logistics, cold chain, and archives.',
+    },
+    '/process': {
+      title: `Manufacturing Process | ${db.companyProfile.brandName}`,
+      desc: '6-stage fabrication workflow from CRCA steel slitting and roll forming to 7-tank powder coating.',
+    },
+    '/engineering': {
+      title: `Engineering & Design | ${db.companyProfile.brandName}`,
+      desc: 'Beam deflection sizing (L/200), upright load design, and structural warehouse engineering.',
+    },
+    '/projects': {
+      title: `Projects Portfolio | ${db.companyProfile.brandName}`,
+      desc: `Explore ${db.companyProfile.completedProjects} delivered racking and storage installations.`,
+    },
+    '/case-studies': {
+      title: `Engineering Case Studies | ${db.companyProfile.brandName}`,
+      desc: 'Measured warehouse volume gains, cold-chain installations, and turnaround case studies.',
+    },
+    '/quality': {
+      title: `Quality Assurance & Certifications | ${db.companyProfile.brandName}`,
+      desc: `${db.companyProfile.isoCertification} inspection standards, DFT micron checks, and published QC certificates.`,
+    },
+    '/blog': {
+      title: `Blog & Engineering Insights | ${db.companyProfile.brandName}`,
+      desc: 'Warehouse safety, deflection limits, and pallet rack engineering guides from MinMax Family.',
+    },
+    '/brochures': {
+      title: `Download Brochure & Technical Packs | ${db.companyProfile.brandName}`,
+      desc: 'Download corporate profiles, pallet rack specification catalogs, and QC safety checklists.',
+    },
+    '/consultation': {
+      title: `Book a Consultation | ${db.companyProfile.brandName}`,
+      desc: 'Schedule an online or on-site warehouse engineering consultation with MinMax Family.',
+    },
+    '/complaints': {
+      title: `Customer Complaints & Resolution Desk | ${db.companyProfile.brandName}`,
+      desc: 'Lodge a service or quality ticket and track real-time QC resolution status.',
+    },
+    '/contact': {
+      title: `Contact Uttara HQ & Gazipur Factory | Request a Site Survey | ${db.companyProfile.brandName}`,
+      desc: `Reach ${db.companyProfile.mainLegalEntity} at ${db.companyProfile.hotline} or ${db.companyProfile.emails.info}. Book an engineering warehouse site survey.`,
+    },
+  };
+
+  const meta = matchedProduct
+    ? { title: matchedProduct.seoTitle, desc: matchedProduct.seoDescription }
+    : routeMetaMap[cleanPath] || {
+        title: `${db.companyProfile.brandName} — ${db.companyProfile.taglineEn}`,
+        desc: db.companyProfile.summaryEn,
+      };
+
+  const canonical = `${BASE_URL}${cleanPath}`;
+  const orgJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': ['Organization', 'LocalBusiness'],
+    name: db.companyProfile.mainLegalEntity,
+    alternateName: db.companyProfile.brandName,
+    url: BASE_URL,
+    telephone: db.companyProfile.hotline,
+    email: db.companyProfile.emails.info,
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: db.companyProfile.hqAddress,
+      addressLocality: 'Uttara, Dhaka',
+      postalCode: '1230',
+      addressCountry: 'BD',
+    },
+    sameAs: [
+      db.companyProfile.socialUrls.facebook,
+      db.companyProfile.socialUrls.linkedin,
+      db.companyProfile.socialUrls.youtube,
+    ],
+  };
+
+  const faqJsonLd =
+    cleanPath === '/'
+      ? {
+          '@context': 'https://schema.org',
+          '@type': 'FAQPage',
+          mainEntity: db.faqs
+            .filter((f) => f.published)
+            .map((f) => ({
+              '@type': 'Question',
+              name: f.questionEn,
+              acceptedAnswer: { '@type': 'Answer', text: f.answerEn },
+            })),
+        }
+      : null;
+
+  const headInject = `
+    <link rel="canonical" href="${canonical}" />
+    <link rel="alternate" hreflang="en" href="${canonical}" />
+    <link rel="alternate" hreflang="bn" href="${canonical}?lang=bn" />
+    <link rel="alternate" hreflang="x-default" href="${canonical}" />
+    <script type="application/ld+json">${JSON.stringify(orgJsonLd)}</script>
+    ${faqJsonLd ? `<script type="application/ld+json">${JSON.stringify(faqJsonLd)}</script>` : ''}
+  `;
+
+  const crawlerFallbackHtml = `
+    <div id="root"><noscript>
+      <main>
+        <h1>${meta.title}</h1>
+        <p>${meta.desc}</p>
+        <p>HQ: ${db.companyProfile.hqAddress} | Factory: ${db.companyProfile.factoryAddress} | Hotline: ${db.companyProfile.hotline}</p>
+      </main>
+    </noscript></div>`;
+
+  return html
+    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${meta.title}</title>`)
+    .replace(/<meta name="description"[^>]*>/i, `<meta name="description" content="${meta.desc.replace(/"/g, '&quot;')}" />`)
+    .replace(/<meta property="og:title"[^>]*>/i, `<meta property="og:title" content="${meta.title.replace(/"/g, '&quot;')}" />`)
+    .replace(/<meta property="og:description"[^>]*>/i, `<meta property="og:description" content="${meta.desc.replace(/"/g, '&quot;')}" />`)
+    .replace('</head>', `${headInject}\n</head>`)
+    .replace('<div id="root"></div>', crawlerFallbackHtml);
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '16mb' }));
+
+  // Security headers
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // 301 Redirect Map from legacy minmax.com.bd URLs
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    const reqPath = req.path;
+    for (const rule of LEGACY_301_REDIRECTS) {
+      if (rule.matchPrefix) {
+        if (reqPath.startsWith(rule.from)) {
+          const tail = reqPath.slice(rule.from.length);
+          res.redirect(301, `${rule.to}${tail}`);
+          return;
+        }
+      } else if (reqPath === rule.from) {
+        res.redirect(301, rule.to);
+        return;
+      }
+    }
+    next();
+  });
+
+  // robots.txt & dynamic sitemap.xml
+  app.get('/robots.txt', (_req, res) => {
+    res.type('text/plain').send(
+      `User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /api\nSitemap: ${BASE_URL}/sitemap.xml\n`
+    );
+  });
+
+  app.get('/sitemap.xml', (_req, res) => {
+    const staticRoutes = [
+      '/',
+      '/about',
+      '/company',
+      '/leadership',
+      '/team',
+      '/career',
+      '/news',
+      '/contact',
+      '/products',
+      '/solutions',
+      '/industries',
+      '/factory',
+      '/process',
+      '/engineering',
+      '/configurator',
+      '/layout-planner',
+      '/quote-tracker',
+      '/clients',
+      '/projects',
+      '/case-studies',
+      '/quality',
+      '/blog',
+      '/brochures',
+      '/consultation',
+      '/complaints',
+      '/service',
+      '/gallery',
+      '/dealer-inquiry',
+      '/privacy-policy',
+      '/terms',
+    ];
+    const productRoutes = db.products.filter((p) => p.publishedToWeb).map((p) => `/products/${p.slug}`);
+    const allUrls = [...staticRoutes, ...productRoutes];
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${allUrls
+      .map((u) => `  <url><loc>${BASE_URL}${u}</loc><lastmod>${db.lastUpdated.slice(0, 10)}</lastmod></url>`)
+      .join('\n')}\n</urlset>`;
+    res.type('application/xml').send(xml);
+  });
+
+  // Health check
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      status: 'ok',
+      version: db.version,
+      environment: APP_ENV,
+      companiesCount: db.companies.length,
+      employeesCount: db.employees.length,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Public Website APIs
+  app.get('/api/public/site-data', (_req, res) => {
+    res.json(buildPublicPayload());
+  });
+
+  app.get('/api/public/quote-status', (req, res) => {
+    const quoteNumber = String(req.query.quoteNumber || '').trim().toUpperCase();
+    const contact = String(req.query.contact || '').trim().toLowerCase();
+    if (!quoteNumber || !contact) {
+      res.status(400).json({ error: 'Quote number and email or phone are required.' });
+      return;
+    }
+    const found = db.quoteTrackers.find(
+      (q) =>
+        q.quoteNumber.toUpperCase() === quoteNumber &&
+        (q.customerEmail.toLowerCase() === contact ||
+          q.customerPhone.replace(/\D/g, '').endsWith(contact.replace(/\D/g, '').slice(-7)))
+    );
+    if (!found) {
+      res.status(404).json({ error: 'No matching quote found for that quote number and contact.' });
+      return;
+    }
+    res.json({
+      quote: {
+        quoteNumber: found.quoteNumber,
+        projectTitle: found.projectTitle,
+        currentStage: found.currentStage,
+        estimatedDispatchDate: found.estimatedDispatchDate,
+        lastUpdatedNote: found.lastUpdatedNote,
+        updatedAt: found.updatedAt,
+      },
+    });
+  });
+
+  app.post('/api/public/leads', (req, res) => {
+    if (!checkRateLimit(`lead:${req.ip}`, 12)) {
+      res.status(429).json({ error: 'Too many submissions. Please wait a minute and try again.' });
+      return;
+    }
+    const body = req.body as Partial<CrmLead> & {
+      website_hp?: string;
+      preferredDate?: string;
+      preferredSlot?: string;
+      consultationType?: string;
+      warehouseAreaSqft?: string;
+    };
+    // Honeypot bot trap
+    if (body.website_hp && body.website_hp.trim() !== '') {
+      res.status(200).json({ ok: true, leadNumber: 'SPAM-IGNORED' });
+      return;
+    }
+    if (body.source === 'consultation') {
+      const consultCheck = validateConsultationSubmissionInput({
+        name: body.name,
+        companyName: body.companyName,
+        email: body.email,
+        phone: body.phone,
+        preferredDate: body.preferredDate,
+        preferredSlot: body.preferredSlot,
+        consultationType: body.consultationType,
+        warehouseAreaSqft: body.warehouseAreaSqft,
+        notes: body.notes,
+        consentGiven: body.consentGiven,
+        website_hp: body.website_hp,
+      });
+      if (!consultCheck.ok) {
+        res.status(400).json({ error: consultCheck.error || 'Invalid consultation booking details.' });
+        return;
+      }
+    } else {
+      if (!body.name?.trim() || !body.phone?.trim() || !body.email?.trim()) {
+        res.status(400).json({ error: 'Name, email, and phone number are required.' });
+        return;
+      }
+      if (!body.consentGiven) {
+        res.status(400).json({ error: 'Privacy consent checkbox is required.' });
+        return;
+      }
+    }
+    const now = new Date().toISOString();
+    const leadNum = `LD-2026-${501 + db.leads.length}`;
+    const newLead: CrmLead = {
+      id: `lead-${Date.now()}`,
+      companyId: 'comp-rack',
+      leadNumber: leadNum,
+      source: body.source || 'website_quote',
+      name: String(body.name || '').trim().slice(0, 120),
+      companyName: String(body.companyName || '').trim().slice(0, 140),
+      email: String(body.email || '').trim().slice(0, 120),
+      phone: String(body.phone || '').trim().slice(0, 40),
+      country: String(body.country || 'Bangladesh').trim().slice(0, 80),
+      productInterest: String(body.productInterest || 'Warehouse Racking').trim().slice(0, 200),
+      estimatedValueBdt: body.estimatedValueBdt ? Number(body.estimatedValueBdt) : null,
+      configSummary: String(body.configSummary || '').trim().slice(0, 500),
+      notes: String(body.notes || '').trim().slice(0, 1000),
+      status: 'new',
+      assignedToId: db.departments.find((d) => d.id === 'dept-sales')?.headEmployeeId ?? null,
+      consentGiven: true,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    db.leads = [newLead, ...db.leads];
+    db.siteSettings.analyticsConversionCount += 1;
+    saveDb(db);
+    res.status(201).json({ ok: true, leadNumber: leadNum });
+  });
+
+  app.post('/api/public/careers/apply', (req, res) => {
+    if (!checkRateLimit(`career:${req.ip}`, 8)) {
+      res.status(429).json({ error: 'Too many submissions. Please wait a minute.' });
+      return;
+    }
+    const body = req.body as Record<string, unknown> & { website_hp?: string };
+    if (body.website_hp && String(body.website_hp).trim() !== '') {
+      res.json({ ok: true, applicationId: 'SPAM-IGNORED' });
+      return;
+    }
+    const config = db.careerFormConfig || DEFAULT_CAREER_FORM_CONFIG;
+    const validation = validateCareerSubmission(body as any, config, db.jobOpenings);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error || 'Invalid career application payload.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const applicationId = `APP-${Date.now()}`;
+    const applicantName = String(body.applicantName || '').trim().slice(0, 120);
+    db.jobApplicants.unshift({
+      id: applicationId,
+      jobId: String(body.jobId),
+      jobTitleSnapshot: validation.resolvedJobTitle,
+      recipientEmail: config.recipientEmail,
+      applicantName,
+      email: String(body.email || '').trim().slice(0, 120),
+      phone: String(body.phone || '').trim().slice(0, 40),
+      experienceYears: Number(body.experienceYears || 0),
+      coverNote: String(body.coverNote || '').trim().slice(0, 1500),
+      customAnswers: validation.sanitizedCustomAnswers,
+      attachments: validation.sanitizedAttachments,
+      requirementChecklistMet: Boolean(body.requirementChecklistMet),
+      status: 'applied',
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    });
+
+    // Notify HR Lead & MD of incoming CV application
+    const hrLead = db.employees.find((e) => e.departmentId === 'dept-hr' && e.role === 'DEPT_HEAD');
+    const md = db.employees.find((e) => e.role === 'MD');
+    const notifyIds = Array.from(new Set([hrLead?.id, md?.id].filter(Boolean) as string[]));
+    for (const rid of notifyIds) {
+      db.notifications.unshift({
+        id: `notif-${Date.now()}-${rid}`,
+        recipientId: rid,
+        titleEn: `New CV Application: ${applicantName}`,
+        titleBn: `নতুন সিভি আবেদন: ${applicantName}`,
+        bodyEn: `${validation.resolvedJobTitle} (${validation.sanitizedAttachments.length} doc(s)) → ${config.recipientEmail}`,
+        bodyBn: `${validation.resolvedJobTitle} (${validation.sanitizedAttachments.length} টি নথি) → ${config.recipientEmail}`,
+        category: 'announcement',
+        read: false,
+        linkModule: 'hr',
+        linkEntityId: applicationId,
+        createdAt: now,
+        updatedAt: now,
+        syncStatus: 'synced',
+      });
+    }
+    db.siteSettings.analyticsConversionCount += 1;
+    saveDb(db);
+    res.status(201).json({ ok: true, applicationId, recipientEmail: config.recipientEmail });
+  });
+
+  app.post('/api/public/client-click', (req, res) => {
+    const { clientId } = req.body as { clientId?: string };
+    db.clients = db.clients.map((c) => (c.id === clientId ? { ...c, clickCount: c.clickCount + 1 } : c));
+    saveDb(db);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/public/complaints', (req, res) => {
+    if (!checkRateLimit(`complaint:${req.ip}`, 10)) {
+      res.status(429).json({ error: 'Too many complaint submissions. Please wait a minute.' });
+      return;
+    }
+    const body = req.body as {
+      customerName?: string;
+      companyName?: string;
+      email?: string;
+      phone?: string;
+      orderOrQuoteRef?: string;
+      category?: string;
+      severity?: ComplaintSeverity;
+      subject?: string;
+      description?: string;
+      consentGiven?: boolean;
+      website_hp?: string;
+    };
+    const validation = validateCustomerComplaintInput(body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error || 'Invalid complaint submission.' });
+      return;
+    }
+    if (validation.isHoneypot) {
+      res.status(200).json({ ok: true, ticketNumber: 'SPAM-IGNORED' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const list = Array.isArray(db.customerComplaints) ? db.customerComplaints : [];
+    const ticketNumber = buildComplaintTicketNumber(list.length, 2026);
+    const created: CustomerComplaint = {
+      id: `cmp-${Date.now()}`,
+      ticketNumber,
+      customerName: String(body.customerName || '').trim().slice(0, 120),
+      companyName: String(body.companyName || '').trim().slice(0, 140),
+      email: String(body.email || '').trim().slice(0, 120),
+      phone: String(body.phone || '').trim().slice(0, 40),
+      orderOrQuoteRef: String(body.orderOrQuoteRef || '').trim().slice(0, 80),
+      category: String(body.category || 'Product Quality / Installation').trim().slice(0, 80),
+      severity: (body.severity || 'medium') as ComplaintSeverity,
+      subject: String(body.subject || '').trim().slice(0, 160),
+      description: String(body.description || '').trim().slice(0, 1500),
+      status: 'open',
+      assignedDepartment: 'Quality Control (QC/QA)',
+      resolutionNote: 'Logged via Customer Complaints Portal. Assigned to Quality Control & Field Service.',
+      resolvedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    db.customerComplaints = [created, ...list];
+
+    const recipientIds = Array.from(
+      new Set(
+        db.employees
+          .filter(
+            (e) =>
+              e.role === 'MD' ||
+              e.departmentId === 'dept-qc' ||
+              (e.departmentId === 'dept-sales' && e.role === 'DEPT_HEAD')
+          )
+          .map((e) => e.id)
+      )
+    );
+    for (const rid of recipientIds) {
+      db.notifications.unshift({
+        id: `notif-${Date.now()}-${rid}`,
+        recipientId: rid,
+        titleEn: `Customer Complaint: ${ticketNumber}`,
+        titleBn: `গ্রাহক অভিযোগ: ${ticketNumber}`,
+        bodyEn: `${created.customerName} (${created.companyName || 'Direct'}) — ${created.subject}`,
+        bodyBn: `${created.customerName} — ${created.subject}`,
+        category: 'sla_alert',
+        read: false,
+        linkModule: 'website-cms',
+        linkEntityId: created.id,
+        createdAt: now,
+        updatedAt: now,
+        syncStatus: 'synced',
+      });
+    }
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: 'public-portal',
+      actorName: created.customerName,
+      actorRole: 'STAFF',
+      action: 'CREATE',
+      entityType: 'CustomerComplaint',
+      entityId: created.id,
+      summary: `Public customer complaint ${ticketNumber} lodged (${created.severity}): ${created.subject}`,
+    });
+    saveDb(db);
+    res.status(201).json({ ok: true, ticketNumber, complaint: created });
+  });
+
+  app.get('/api/public/complaint-status', (req, res) => {
+    const ticketNumber = String(req.query.ticketNumber || '').trim().toUpperCase();
+    const contact = String(req.query.contact || '').trim().toLowerCase();
+    if (!ticketNumber || !contact) {
+      res.status(400).json({ error: 'Ticket number and email or phone are required.' });
+      return;
+    }
+    const digitsOnly = contact.replace(/\D/g, '');
+    const found = (db.customerComplaints || []).find(
+      (c) =>
+        c.ticketNumber.toUpperCase() === ticketNumber &&
+        (c.email.toLowerCase() === contact ||
+          (digitsOnly.length >= 6 && c.phone.replace(/\D/g, '').endsWith(digitsOnly.slice(-7))))
+    );
+    if (!found) {
+      res.status(404).json({ error: 'No matching complaint ticket found for that number and contact.' });
+      return;
+    }
+    res.json({
+      complaint: {
+        ticketNumber: found.ticketNumber,
+        subject: found.subject,
+        category: found.category,
+        severity: found.severity,
+        status: found.status,
+        assignedDepartment: found.assignedDepartment,
+        resolutionNote: found.resolutionNote,
+        resolvedAt: found.resolvedAt,
+        updatedAt: found.updatedAt,
+      },
+    });
+  });
+
+  app.post('/api/public/brochure-download', (req, res) => {
+    const { brochureId } = req.body as { brochureId?: string };
+    const list = Array.isArray(db.brochures) ? db.brochures : [];
+    const target = list.find((b) => b.id === brochureId);
+    if (target) {
+      db.brochures = list.map((b) =>
+        b.id === brochureId ? { ...b, downloadCount: (b.downloadCount || 0) + 1 } : b
+      );
+      db.siteSettings.analyticsConversionCount += 1;
+      saveDb(db);
+    }
+    res.json({ ok: true, downloadCount: target ? target.downloadCount + 1 : 0 });
+  });
+
+  // Google Maps Geocoding Server Proxy (avoids CORS & hides REST queries cleanly)
+  const geocodeCache = new Map<string, { lat: number; lng: number; formattedAddress: string; placeId?: string; cachedAt: number }>();
+  app.get('/api/maps/geocode', async (req, res) => {
+    const rawAddress = String(req.query.address || '').trim();
+    if (!rawAddress || rawAddress.length > 240) {
+      res.status(400).json({ error: 'Valid address query (1-240 characters) is required.' });
+      return;
+    }
+
+    const cacheKey = rawAddress.toLowerCase();
+    const cached = geocodeCache.get(cacheKey);
+    if (cached && Date.now() - cached.cachedAt < 24 * 3600 * 1000) {
+      res.json({ ok: true, ...cached });
+      return;
+    }
+
+    const mapsKey = process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY || '';
+    if (!mapsKey) {
+      res.status(503).json({ error: 'Google Maps API key is not configured on the server.' });
+      return;
+    }
+
+    try {
+      const qs = new URLSearchParams({ address: rawAddress, key: mapsKey });
+      const apiRes = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${qs.toString()}`);
+      if (apiRes.status === 429) {
+        res.status(429).json({ quotaExceeded: true, error: 'Google Maps geocoding quota exceeded.' });
+        return;
+      }
+      const data = (await apiRes.json()) as {
+        status?: string;
+        error_message?: string;
+        results?: Array<{
+          formatted_address?: string;
+          place_id?: string;
+          geometry?: { location?: { lat?: number; lng?: number } };
+        }>;
+      };
+      if (data.status === 'OVER_QUERY_LIMIT' || data.status === 'OVER_DAILY_LIMIT') {
+        res.status(429).json({ quotaExceeded: true, error: data.error_message || 'Google Maps geocoding quota exceeded.' });
+        return;
+      }
+      if (data.status !== 'OK' || !data.results?.[0]?.geometry?.location) {
+        res.status(404).json({ error: data.error_message || `Unable to geocode address (${data.status || 'UNKNOWN'}).` });
+        return;
+      }
+      const top = data.results[0];
+      const lat = top.geometry!.location!.lat!;
+      const lng = top.geometry!.location!.lng!;
+      const entry = {
+        lat,
+        lng,
+        formattedAddress: top.formatted_address || rawAddress,
+        placeId: top.place_id,
+        cachedAt: Date.now(),
+      };
+      geocodeCache.set(cacheKey, entry);
+      res.json({ ok: true, ...entry });
+    } catch (err) {
+      res.status(502).json({ error: `Geocoding request failed: ${(err as Error).message}` });
+    }
+  });
+
+  // Auth endpoints
+  app.get('/api/auth/demo-accounts', (_req, res) => {
+    const pickRoles = [
+      db.employees.find((e) => e.role === 'MD'),
+      db.employees.find((e) => e.departmentId === 'dept-scm' && e.role === 'DEPT_HEAD'),
+      db.employees.find((e) => e.role === 'INTERNAL_AUDIT'),
+      db.employees.find((e) => e.departmentId === 'dept-sales' && e.role === 'DEPT_HEAD'),
+      db.employees.find((e) => e.departmentId === 'dept-accounts' && e.role === 'DEPT_HEAD'),
+      db.employees.find((e) => e.departmentId === 'dept-prod' && e.role === 'DEPT_HEAD'),
+      db.employees.find((e) => e.departmentId === 'dept-mnt' && e.role === 'SECTION_LEAD'),
+      db.employees.find((e) => e.subDepartmentId === 'sub-prd-wld' && e.role === 'STAFF'),
+      db.employees.find((e) => e.role === 'IT_ADMIN'),
+      db.employees.find((e) => e.role === 'EXTERNAL_AUDITOR'),
+    ].filter((e): e is Employee => Boolean(e));
+
+    res.json({
+      environment: APP_ENV,
+      accounts: pickRoles.map((e) => ({
+        id: e.id,
+        email: e.email,
+        nameEn: e.nameEn,
+        nameBn: e.nameBn,
+        role: e.role,
+        positionTitleEn: e.positionTitleEn,
+        departmentId: e.departmentId,
+      })),
+    });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const { email, password } = req.body as { email?: string; password?: string };
+    if (!email || !password) {
+      res.status(400).json({ error: 'Email and password are required.' });
+      return;
+    }
+    const emp = db.employees.find((e) => e.email.toLowerCase() === email.trim().toLowerCase());
+    if (!emp || password !== DEMO_PASSWORD) {
+      res.status(401).json({ error: 'Invalid credentials.' });
+      return;
+    }
+    const session = createSessionForEmployee(emp);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: emp.id,
+      actorName: emp.nameEn,
+      actorRole: emp.role,
+      action: 'LOGIN',
+      entityType: 'Session',
+      entityId: emp.id,
+      summary: `${emp.nameEn} (${emp.role}) authenticated via MinMax ERP.`,
+      ipAddress: req.ip || '127.0.0.1',
+      deviceInfo: String(req.headers['user-agent'] || 'Web Browser').slice(0, 64),
+    });
+    saveDb(db);
+    res.json({ session, bootstrap: buildScopedBootstrap(emp) });
+  });
+
+  app.post('/api/auth/switch-role', (req, res) => {
+    if (APP_ENV !== 'trial') {
+      res.status(403).json({ error: 'Role switching is disabled in production.' });
+      return;
+    }
+    const { employeeId } = req.body as { employeeId?: string };
+    const emp = db.employees.find((e) => e.id === employeeId);
+    if (!emp) {
+      res.status(404).json({ error: 'Employee not found.' });
+      return;
+    }
+    const session = createSessionForEmployee(emp);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: emp.id,
+      actorName: emp.nameEn,
+      actorRole: emp.role,
+      action: 'ROLE_SWITCH',
+      entityType: 'Session',
+      entityId: emp.id,
+      summary: `Trial workspace switched persona to ${emp.nameEn} (${emp.role}).`,
+      ipAddress: req.ip || '127.0.0.1',
+      deviceInfo: String(req.headers['user-agent'] || 'Web Browser').slice(0, 64),
+    });
+    saveDb(db);
+    res.json({ session, bootstrap: buildScopedBootstrap(emp) });
+  });
+
+  app.post('/api/auth/logout', (req: Request, res) => {
+    const header = req.headers.authorization;
+    if (header && header.startsWith('Bearer ')) {
+      const token = header.slice(7).trim();
+      if (sessions.delete(token)) {
+        saveSessions();
+      }
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/bootstrap', authMiddleware, (req: AuthedRequest, res) => {
+    const companyId = String(req.query.companyId || 'comp-rack');
+    const consolidated = req.query.consolidated === 'true';
+    res.json(buildScopedBootstrap(req.viewer!, companyId, consolidated));
+  });
+
+  // BrandKit & Company Profile Admin
+  app.post('/api/company-profile', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canEditBrandKit) {
+      res.status(403).json({ error: 'Only MD or IT Admin can modify Company Profile.' });
+      return;
+    }
+    const incoming = req.body as Partial<CompanyProfileConfig>;
+    const oldVal = { ...db.companyProfile };
+    db.companyProfile = { ...db.companyProfile, ...incoming };
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'BRAND_UPDATE',
+      entityType: 'CompanyProfile',
+      entityId: 'company-profile',
+      summary: `${viewer.nameEn} updated MinMax Family company profile.`,
+      oldValue: oldVal,
+      newValue: db.companyProfile,
+    });
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/brand-kit', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canEditBrandKit) {
+      res.status(403).json({ error: 'Only MD or IT Admin can modify BrandKit.' });
+      return;
+    }
+    const incoming = req.body as Partial<BrandKitConfig>;
+    db.brandKit = {
+      ...db.brandKit,
+      ...incoming,
+      colors: { ...db.brandKit.colors, ...(incoming.colors || {}) },
+      templates: incoming.templates || db.brandKit.templates,
+    };
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'BRAND_UPDATE',
+      entityType: 'BrandKit',
+      entityId: 'brand-kit',
+      summary: `${viewer.nameEn} updated BrandKit palette & document headers/footers.`,
+      newValue: { colors: db.brandKit.colors },
+    });
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/brand-kit/upload-logo', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canEditBrandKit) {
+      res.status(403).json({ error: 'Only MD or IT Admin can upload BrandKit logos.' });
+      return;
+    }
+    const { variant, base64Data, filename } = req.body as {
+      variant: 'light' | 'dark' | 'icon';
+      base64Data: string;
+      filename: string;
+    };
+    if (!base64Data) {
+      res.status(400).json({ error: 'Missing file data.' });
+      return;
+    }
+    const cleanB64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+    const buffer = Buffer.from(cleanB64, 'base64');
+    const check = inspectLogoUpload(buffer, filename || 'brand.png');
+    if (!check.ok || !check.sanitizedDataUrl) {
+      res.status(400).json({ error: check.error || 'Logo validation failed.' });
+      return;
+    }
+    if (variant === 'light') db.brandKit.logoFullLightUrl = check.sanitizedDataUrl;
+    else if (variant === 'dark') db.brandKit.logoFullDarkUrl = check.sanitizedDataUrl;
+    else db.brandKit.logoIconUrl = check.sanitizedDataUrl;
+    db.brandKit.logoNeedsUploadNotice = false;
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'BRAND_UPDATE',
+      entityType: 'BrandKitLogo',
+      entityId: variant,
+      summary: `Uploaded verified ${variant} brand logo (${check.format}, SHA-256 ${check.sha256?.slice(0, 12)}).`,
+    });
+    saveDb(db);
+    res.json({ warnings: check.warnings, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Client Showcase Pipeline (Server-Side Validation, Sharp Variant Generation & Permission Enforcement)
+  app.post('/api/clients/upload-logo', authMiddleware, async (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageClientShowcase) {
+      res.status(403).json({ error: 'Sales, Marketing, MD, or IT Admin permission required to upload client logos.' });
+      return;
+    }
+    const { clientId, base64Data, filename, mimeType } = req.body as {
+      clientId?: string;
+      base64Data?: string;
+      filename?: string;
+      mimeType?: string;
+    };
+    if (!base64Data) {
+      res.status(400).json({ error: 'No logo payload provided.' });
+      return;
+    }
+
+    const { declaredMime, buffer } = extractDataUrlMimeAndBuffer(base64Data);
+    const check = await processClientLogoBuffer(
+      buffer,
+      filename || 'client-logo',
+      mimeType || declaredMime
+    );
+    if (!check.ok || !check.sanitizedDataUrl) {
+      res.status(400).json({ error: check.error || 'Invalid logo file.' });
+      return;
+    }
+
+    const dup = db.clients.find((c) => c.logoSha256 === check.sha256 && c.id !== clientId);
+    const warnings = [...check.warnings];
+    if (dup) {
+      warnings.push(`Duplicate logo hash matches existing record "${dup.displayName}".`);
+    }
+
+    if (clientId) {
+      const target = db.clients.find((c) => c.id === clientId);
+      const nowIso = new Date().toISOString();
+      db.clients = db.clients.map((c) =>
+        c.id === clientId
+          ? {
+              ...c,
+              logoDataUrl: check.sanitizedDataUrl!,
+              logoFormat: check.format ?? null,
+              logoWidth: check.width ?? null,
+              logoHeight: check.height ?? null,
+              logoSha256: check.sha256 ?? null,
+              logoContrastWarning: warnings[0] ?? null,
+              logoVariants: check.variants ?? null,
+              updatedAt: nowIso,
+            }
+          : c
+      );
+      if (target) {
+        db.auditLogs = appendAuditLog(db.auditLogs, {
+          actorId: viewer.id,
+          actorName: viewer.nameEn,
+          actorRole: viewer.role,
+          action: 'CLIENT_SHOWCASE',
+          entityType: 'ClientShowcase',
+          entityId: target.id,
+          summary: `Uploaded & processed logo for "${target.displayName}" (${check.format?.toUpperCase()} · WebP/AVIF 160/320/640 + grayscale).`,
+          newValue: {
+            format: check.format,
+            width: check.width,
+            height: check.height,
+            sharpnessScore: check.variants?.sharpnessScore,
+            trimmed: check.variants?.trimmed,
+          },
+        });
+      }
+      saveDb(db);
+    }
+
+    res.json({
+      ok: true,
+      format: check.format,
+      width: check.width,
+      height: check.height,
+      sha256: check.sha256,
+      warnings,
+      sanitizedDataUrl: check.sanitizedDataUrl,
+      variants: check.variants,
+      bootstrap: buildScopedBootstrap(viewer),
+    });
+  });
+
+  app.post('/api/clients/batch-process-logos', authMiddleware, async (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageClientShowcase) {
+      res.status(403).json({ error: 'Sales, Marketing, MD, or IT Admin permission required for batch logo processing.' });
+      return;
+    }
+    const { clientIds } = req.body as { clientIds?: string[] };
+    if (!Array.isArray(clientIds) || clientIds.length === 0) {
+      res.status(400).json({ error: 'Select at least one client entry to batch process.' });
+      return;
+    }
+    if (clientIds.length > 50) {
+      res.status(400).json({ error: 'Maximum 50 client entries can be batch processed at once.' });
+      return;
+    }
+
+    const uniqueIds = Array.from(new Set(clientIds.map((id) => String(id))));
+    const nowIso = new Date().toISOString();
+
+    const outcomes = await Promise.all(
+      uniqueIds.map(async (id) => {
+        const client = db.clients.find((c) => c.id === id);
+        if (!client) {
+          return { clientId: id, displayName: id, ok: false, error: 'Client record not found.' };
+        }
+        if (!client.logoDataUrl) {
+          return {
+            clientId: id,
+            displayName: client.displayName,
+            ok: false,
+            error: 'No logo asset uploaded yet.',
+          };
+        }
+        const { declaredMime, buffer } = extractDataUrlMimeAndBuffer(client.logoDataUrl);
+        const processed = await processClientLogoBuffer(
+          buffer,
+          `${client.customerCode || client.id}.${client.logoFormat || 'png'}`,
+          declaredMime
+        );
+        if (!processed.ok || !processed.sanitizedDataUrl) {
+          return {
+            clientId: id,
+            displayName: client.displayName,
+            ok: false,
+            error: processed.error || 'Processing failed.',
+          };
+        }
+        return {
+          clientId: id,
+          displayName: client.displayName,
+          ok: true,
+          processed,
+        };
+      })
+    );
+
+    const successMap = new Map(
+      outcomes
+        .filter((o): o is typeof o & { ok: true; processed: NonNullable<typeof o['processed']> } => o.ok)
+        .map((o) => [o.clientId, o.processed])
+    );
+
+    if (successMap.size > 0) {
+      db.clients = db.clients.map((c) => {
+        const resItem = successMap.get(c.id);
+        if (!resItem) return c;
+        return {
+          ...c,
+          logoDataUrl: resItem.sanitizedDataUrl!,
+          logoFormat: resItem.format ?? c.logoFormat,
+          logoWidth: resItem.width ?? c.logoWidth,
+          logoHeight: resItem.height ?? c.logoHeight,
+          logoSha256: resItem.sha256 ?? c.logoSha256,
+          logoContrastWarning: resItem.warnings[0] ?? null,
+          logoVariants: resItem.variants ?? null,
+          updatedAt: nowIso,
+        };
+      });
+    }
+
+    const processedCount = successMap.size;
+    const failedCount = outcomes.length - processedCount;
+    const processedNames = outcomes.filter((o) => o.ok).map((o) => o.displayName);
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CLIENT_SHOWCASE',
+      entityType: 'ClientShowcase',
+      entityId: uniqueIds.join(','),
+      summary: `Batch logo pipeline processed ${processedCount} client(s) (${failedCount} skipped/failed): WebP & AVIF (160/320/640px) + grayscale.`,
+      newValue: {
+        processedCount,
+        failedCount,
+        processedClients: processedNames,
+      },
+    });
+
+    saveDb(db);
+    res.json({
+      ok: true,
+      processedCount,
+      failedCount,
+      results: outcomes.map((o) => ({
+        clientId: o.clientId,
+        displayName: o.displayName,
+        ok: o.ok,
+        error: 'error' in o ? o.error : undefined,
+        sharpnessScore: 'processed' in o ? o.processed?.variants?.sharpnessScore : undefined,
+      })),
+      bootstrap: buildScopedBootstrap(viewer),
+    });
+  });
+
+  app.post('/api/clients', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageClientShowcase) {
+      res.status(403).json({ error: 'Sales/Marketing/Admin permission required.' });
+      return;
+    }
+    const incoming = req.body as ClientShowcaseRecord;
+    if (!incoming || !incoming.displayName?.trim()) {
+      res.status(400).json({ error: 'Display name is required.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const record: ClientShowcaseRecord = {
+      ...incoming,
+      id: incoming.id || `cli-${Date.now()}`,
+      companyId: incoming.companyId || 'comp-rack',
+      createdAt: incoming.createdAt || now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+
+    // Enforce NDA & Permission gate before allowing published status
+    if (record.status === 'published') {
+      const readiness = evaluateClientReadiness(record, now);
+      if (!readiness.eligibleToPublish) {
+        res.status(400).json({ error: readiness.reasons.join(' ') });
+        return;
+      }
+      if (db.siteSettings.clientPublishMode === 'marketing_review_first' && viewer.departmentId !== 'dept-sales' && viewer.role !== 'MD' && viewer.role !== 'IT_ADMIN') {
+        record.status = 'pending_review';
+      }
+    }
+
+    const exists = db.clients.some((c) => c.id === record.id);
+    db.clients = exists ? db.clients.map((c) => (c.id === record.id ? record : c)) : [record, ...db.clients];
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CLIENT_SHOWCASE',
+      entityType: 'ClientShowcase',
+      entityId: record.id,
+      summary: `${exists ? 'Updated' : 'Created'} client showcase "${record.displayName}" (${record.status}).`,
+      newValue: { status: record.status, permissionGranted: record.permission.granted, nda: record.confidentialNda },
+    });
+    saveDb(db);
+    res.json({ client: record, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/clients/:id/takedown', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageClientShowcase) {
+      res.status(403).json({ error: 'Not authorized for client takedown.' });
+      return;
+    }
+    const { reason } = req.body as { reason?: string };
+    if (!reason?.trim()) {
+      res.status(400).json({ error: 'Audit reason is mandatory for logo takedown.' });
+      return;
+    }
+    const target = db.clients.find((c) => c.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Client record not found.' });
+      return;
+    }
+    db.clients = db.clients.map((c) =>
+      c.id === target.id
+        ? {
+            ...c,
+            status: 'taken_down',
+            showOnWebsite: false,
+            takedownReason: reason.trim(),
+            updatedAt: new Date().toISOString(),
+          }
+        : c
+    );
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CLIENT_SHOWCASE',
+      entityType: 'ClientShowcase',
+      entityId: target.id,
+      summary: `1-Click Takedown executed for "${target.displayName}": ${reason.trim()}`,
+    });
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/clients/bulk', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageClientShowcase) {
+      res.status(403).json({ error: 'Not authorized.' });
+      return;
+    }
+    const { reorderIds, bulkRows } = req.body as {
+      reorderIds?: string[];
+      bulkRows?: Array<{ internalAccountName: string; displayName: string; country: string; industry: string; projectType: string }>;
+    };
+    const now = new Date().toISOString();
+    if (Array.isArray(reorderIds)) {
+      db.clients = db.clients.map((c) => {
+        const idx = reorderIds.indexOf(c.id);
+        return idx >= 0 ? { ...c, displayOrder: idx + 1, updatedAt: now } : c;
+      });
+    }
+    if (Array.isArray(bulkRows)) {
+      const created: ClientShowcaseRecord[] = bulkRows
+        .filter((r) => r.displayName?.trim())
+        .map((r, i) => ({
+          id: `cli-bulk-${Date.now()}-${i}`,
+          companyId: 'comp-rack',
+          customerCode: `BULK-${100 + db.clients.length + i}`,
+          internalAccountName: r.internalAccountName || r.displayName,
+          displayName: r.displayName.trim(),
+          showOnWebsite: false,
+          status: 'draft',
+          isSampleDemo: false,
+          logoDataUrl: null,
+          logoFormat: null,
+          logoWidth: null,
+          logoHeight: null,
+          logoSha256: null,
+          logoContrastWarning: null,
+          websiteUrl: '',
+          country: r.country || 'Bangladesh',
+          industry: r.industry || 'Logistics',
+          projectType: r.projectType || 'Selective Pallet Rack',
+          firstProjectYear: 2026,
+          featured: false,
+          displayOrder: db.clients.length + i + 1,
+          confidentialNda: false,
+          linkedCaseStudyId: null,
+          testimonial: null,
+          permission: { granted: false, method: null, grantedBy: '', grantedDate: '', attachmentRef: '', expiryDate: null },
+          clickCount: 0,
+          takedownReason: null,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+        }));
+      db.clients = [...db.clients, ...created];
+    }
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // CRM Leads & Quote Trackers
+  app.post('/api/crm/leads/:id/status', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageClientShowcase) {
+      res.status(403).json({ error: 'Not authorized.' });
+      return;
+    }
+    const { status } = req.body as { status: CrmLead['status'] };
+    db.leads = db.leads.map((l) => (l.id === req.params.id ? { ...l, status, updatedAt: new Date().toISOString() } : l));
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/quotes', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageClientShowcase) {
+      res.status(403).json({ error: 'Not authorized.' });
+      return;
+    }
+    const body = req.body as Partial<QuoteTrackingRecord>;
+    const now = new Date().toISOString();
+    if (body.id) {
+      db.quoteTrackers = db.quoteTrackers.map((q) =>
+        q.id === body.id ? { ...q, ...body, updatedAt: now } : q
+      );
+    } else if (body.quoteNumber && body.customerEmail) {
+      db.quoteTrackers.unshift({
+        id: `qt-${Date.now()}`,
+        companyId: 'comp-rack',
+        quoteNumber: body.quoteNumber.trim().toUpperCase(),
+        customerName: body.customerName || 'Client',
+        customerEmail: body.customerEmail.trim(),
+        customerPhone: body.customerPhone || '',
+        projectTitle: body.projectTitle || 'Custom Racking Order',
+        currentStage: (body.currentStage as QuoteStage) || 'Received',
+        estimatedDispatchDate: body.estimatedDispatchDate || '2026-12-30',
+        lastUpdatedNote: body.lastUpdatedNote || 'Quote logged in ERP.',
+        totalAmountBdt: Number(body.totalAmountBdt || 0),
+        createdAt: now,
+        updatedAt: now,
+        syncStatus: 'synced',
+      });
+    }
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Products & Website CMS routes
+  app.post('/api/products', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Website CMS / Engineering / Marketing role required.' });
+      return;
+    }
+    const item = req.body as ProductItem;
+    const now = new Date().toISOString();
+    const exists = db.products.some((p) => p.id === item.id);
+    db.products = exists
+      ? db.products.map((p) => (p.id === item.id ? { ...item, updatedAt: now } : p))
+      : [{ ...item, id: item.id || `prod-${Date.now()}`, createdAt: now, updatedAt: now, syncStatus: 'synced' }, ...db.products];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CMS_PUBLISH',
+      entityType: 'Product',
+      entityId: item.id,
+      summary: `${viewer.nameEn} saved catalog product "${item.nameEn}" (published: ${item.publishedToWeb}).`,
+    });
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/settings', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Not authorized to update website settings.' });
+      return;
+    }
+    db.siteSettings = { ...db.siteSettings, ...(req.body as Partial<SiteSettings>) };
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/faq', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Not authorized.' });
+      return;
+    }
+    const faq = req.body as FaqEntry;
+    const exists = db.faqs.some((f) => f.id === faq.id);
+    db.faqs = exists ? db.faqs.map((f) => (f.id === faq.id ? faq : f)) : [...db.faqs, { ...faq, id: `faq-${Date.now()}` }];
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/article', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Not authorized.' });
+      return;
+    }
+    const article = req.body as BlogArticle;
+    const now = new Date().toISOString();
+    const exists = db.blogArticles.some((b) => b.id === article.id);
+    db.blogArticles = exists
+      ? db.blogArticles.map((b) => (b.id === article.id ? { ...article, updatedAt: now } : b))
+      : [{ ...article, id: `blog-${Date.now()}`, createdAt: now, updatedAt: now, syncStatus: 'synced' }, ...db.blogArticles];
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/case-study', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Not authorized.' });
+      return;
+    }
+    const cs = req.body as CaseStudyItem;
+    const now = new Date().toISOString();
+    const exists = db.caseStudies.some((c) => c.id === cs.id);
+    db.caseStudies = exists
+      ? db.caseStudies.map((c) => (c.id === cs.id ? { ...cs, updatedAt: now } : c))
+      : [{ ...cs, id: `cs-${Date.now()}`, createdAt: now, updatedAt: now, syncStatus: 'synced' }, ...db.caseStudies];
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/certificate', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Not authorized.' });
+      return;
+    }
+    const cert = req.body as CertificateItem;
+    const now = new Date().toISOString();
+    const exists = db.certificates.some((c) => c.id === cert.id);
+    db.certificates = exists
+      ? db.certificates.map((c) => (c.id === cert.id ? { ...cert, updatedAt: now } : c))
+      : [{ ...cert, id: `cert-${Date.now()}`, createdAt: now, updatedAt: now, syncStatus: 'synced' }, ...db.certificates];
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/company-profile', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const caps = getRoleCapabilitiesForEmployee(viewer);
+    if (!caps.canManageWebsiteCms && !caps.canEditBrandKit) {
+      res.status(403).json({ error: 'Website CMS or Admin permission required to update company profile.' });
+      return;
+    }
+    const incoming = req.body as Partial<CompanyProfileConfig>;
+    db.companyProfile = { ...db.companyProfile, ...incoming };
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CMS_PUBLISH',
+      entityType: 'CompanyProfile',
+      entityId: 'company-profile',
+      summary: `${viewer.nameEn} updated public company profile metadata from Website CMS.`,
+    });
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/news', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Website CMS permission required.' });
+      return;
+    }
+    const item = req.body as NewsUpdateItem;
+    const now = new Date().toISOString();
+    const list = Array.isArray(db.newsUpdates) ? db.newsUpdates : [];
+    const exists = list.some((n) => n.id === item.id);
+    const saved: NewsUpdateItem = exists
+      ? { ...item, updatedAt: now }
+      : {
+          ...item,
+          id: item.id || `news-${Date.now()}`,
+          slug: item.slug || `news-${Date.now()}`,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+        };
+    db.newsUpdates = exists ? list.map((n) => (n.id === item.id ? saved : n)) : [saved, ...list];
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/solution', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Website CMS permission required.' });
+      return;
+    }
+    const item = req.body as StorageSolutionItem;
+    const now = new Date().toISOString();
+    const list = Array.isArray(db.storageSolutions) ? db.storageSolutions : [];
+    const exists = list.some((s) => s.id === item.id);
+    const saved: StorageSolutionItem = exists
+      ? { ...item, updatedAt: now }
+      : {
+          ...item,
+          id: item.id || `sol-${Date.now()}`,
+          slug: item.slug || `solution-${Date.now()}`,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+        };
+    db.storageSolutions = exists ? list.map((s) => (s.id === item.id ? saved : s)) : [...list, saved];
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/industry', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Website CMS permission required.' });
+      return;
+    }
+    const item = req.body as IndustrySectorItem;
+    const now = new Date().toISOString();
+    const list = Array.isArray(db.industrySectors) ? db.industrySectors : [];
+    const exists = list.some((s) => s.id === item.id);
+    const saved: IndustrySectorItem = exists
+      ? { ...item, updatedAt: now }
+      : {
+          ...item,
+          id: item.id || `ind-${Date.now()}`,
+          slug: item.slug || `industry-${Date.now()}`,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+        };
+    db.industrySectors = exists ? list.map((s) => (s.id === item.id ? saved : s)) : [...list, saved];
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/process-stage', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Website CMS permission required.' });
+      return;
+    }
+    const item = req.body as ManufacturingStageItem;
+    const list = Array.isArray(db.manufacturingStages) ? db.manufacturingStages : [];
+    const exists = list.some((s) => s.id === item.id);
+    const saved: ManufacturingStageItem = exists
+      ? item
+      : { ...item, id: item.id || `mfg-${Date.now()}` };
+    db.manufacturingStages = exists ? list.map((s) => (s.id === item.id ? saved : s)) : [...list, saved];
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/brochure', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Website CMS permission required.' });
+      return;
+    }
+    const item = req.body as BrochureAsset;
+    const now = new Date().toISOString();
+    const list = Array.isArray(db.brochures) ? db.brochures : [];
+    const exists = list.some((b) => b.id === item.id);
+    const saved: BrochureAsset = exists
+      ? { ...item, updatedAt: now }
+      : {
+          ...item,
+          id: item.id || `bro-${Date.now()}`,
+          downloadCount: Number(item.downloadCount || 0),
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+        };
+    db.brochures = exists ? list.map((b) => (b.id === item.id ? saved : b)) : [saved, ...list];
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/complaints/:id/update', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const caps = getRoleCapabilitiesForEmployee(viewer);
+    if (!caps.canManageWebsiteCms && !caps.canManageClientShowcase && viewer.departmentId !== 'dept-qc' && viewer.role !== 'MD' && viewer.role !== 'IT_ADMIN') {
+      res.status(403).json({ error: 'QC, Sales, or Website CMS permission required to resolve complaints.' });
+      return;
+    }
+    const body = req.body as {
+      status?: ComplaintStatus;
+      assignedDepartment?: string;
+      resolutionNote?: string;
+    };
+    const list = Array.isArray(db.customerComplaints) ? db.customerComplaints : [];
+    const target = list.find((c) => c.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Complaint ticket not found.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const nextStatus = body.status || target.status;
+    const updatedTicket: CustomerComplaint = {
+      ...target,
+      status: nextStatus,
+      assignedDepartment: body.assignedDepartment?.trim() || target.assignedDepartment,
+      resolutionNote: typeof body.resolutionNote === 'string' ? body.resolutionNote.trim() : target.resolutionNote,
+      resolvedAt: nextStatus === 'resolved' || nextStatus === 'closed' ? target.resolvedAt || now : null,
+      updatedAt: now,
+    };
+    db.customerComplaints = list.map((c) => (c.id === target.id ? updatedTicket : c));
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'CustomerComplaint',
+      entityId: target.id,
+      summary: `${viewer.nameEn} updated complaint ${target.ticketNumber} status to ${nextStatus}.`,
+    });
+    saveDb(db);
+    res.json({ complaint: updatedTicket, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/job', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms && viewer.departmentId !== 'dept-hr') {
+      res.status(403).json({ error: 'HR or Website CMS permission required.' });
+      return;
+    }
+    const job = req.body as JobOpening;
+    const now = new Date().toISOString();
+    const exists = db.jobOpenings.some((j) => j.id === job.id);
+    db.jobOpenings = exists
+      ? db.jobOpenings.map((j) => (j.id === job.id ? { ...job, updatedAt: now } : j))
+      : [{ ...job, id: `job-${Date.now()}`, createdAt: now, updatedAt: now, syncStatus: 'synced' }, ...db.jobOpenings];
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cms/career-form', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (
+      !getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms &&
+      viewer.departmentId !== 'dept-hr' &&
+      viewer.role !== 'MD' &&
+      viewer.role !== 'DIRECTOR' &&
+      viewer.role !== 'IT_ADMIN'
+    ) {
+      res.status(403).json({ error: 'HR or Website CMS permission required to update Careers form schema.' });
+      return;
+    }
+    const incoming = req.body as Partial<CareerFormConfig>;
+    db.careerFormConfig = sanitizeCareerFormConfig(
+      incoming,
+      db.careerFormConfig || DEFAULT_CAREER_FORM_CONFIG
+    );
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CMS_PUBLISH',
+      entityType: 'CareerFormConfig',
+      entityId: 'career-form',
+      summary: `${viewer.nameEn} updated Careers form schema (${db.careerFormConfig.customFields.length} boxes, ${db.careerFormConfig.documentSlots.length} document slots).`,
+    });
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/hr/applicants/:id/status', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (
+      !getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms &&
+      viewer.departmentId !== 'dept-hr' &&
+      viewer.role !== 'MD' &&
+      viewer.role !== 'DIRECTOR' &&
+      viewer.role !== 'IT_ADMIN'
+    ) {
+      res.status(403).json({ error: 'HR permission required to review job applicants.' });
+      return;
+    }
+    const { status, reviewNotes } = req.body as { status?: JobApplicant['status']; reviewNotes?: string };
+    const allowed: JobApplicant['status'][] = ['applied', 'shortlisted', 'interview', 'hired', 'rejected'];
+    if (!status || !allowed.includes(status)) {
+      res.status(400).json({ error: 'Valid applicant status is required.' });
+      return;
+    }
+    const target = db.jobApplicants.find((a) => a.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Applicant record not found.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.jobApplicants = db.jobApplicants.map((a) =>
+      a.id === target.id
+        ? {
+            ...a,
+            status,
+            reviewNotes: typeof reviewNotes === 'string' ? reviewNotes.trim().slice(0, 500) : a.reviewNotes,
+            updatedAt: now,
+          }
+        : a
+    );
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'JobApplicant',
+      entityId: target.id,
+      summary: `${viewer.nameEn} updated applicant "${target.applicantName}" status to ${status}.`,
+    });
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Server-side Gemini AI Content Assistant (always saves/returns Draft, never exposes key)
+  app.post('/api/ai/content-draft', authMiddleware, async (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Website CMS role required for AI content drafting.' });
+      return;
+    }
+    if (!checkRateLimit(`ai:${viewer.id}`, 20)) {
+      res.status(429).json({ error: 'AI rate limit reached (20 requests/min).' });
+      return;
+    }
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({ error: 'GEMINI_API_KEY is not configured in environment secrets.' });
+      return;
+    }
+    const { topic, targetType } = req.body as { topic?: string; targetType?: 'product_seo' | 'blog_draft' | 'alt_text' };
+    if (!topic?.trim()) {
+      res.status(400).json({ error: 'Topic or product name is required.' });
+      return;
+    }
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Create a bilingual English & Bangla technical marketing DRAFT for MinMax Rack Industry Ltd. (Bangladesh). Task: ${targetType || 'product_seo'}. Subject: ${topic.trim()}. Never invent certifications or client names; mark any unverified metric as "Placeholder – verify".`,
+        config: {
+          systemInstruction: 'You are a concise industrial rack engineering technical writer for MinMax Family. Return strict JSON matching the schema.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              titleEn: { type: Type.STRING },
+              titleBn: { type: Type.STRING },
+              summaryEn: { type: Type.STRING },
+              summaryBn: { type: Type.STRING },
+              seoMetaDescription: { type: Type.STRING },
+              altTextSuggestion: { type: Type.STRING },
+            },
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      res.json({ draft: parsed, status: 'draft' });
+    } catch (err) {
+      res.status(502).json({ error: `Gemini generation failed: ${(err as Error).message}` });
+    }
+  });
+
+  // Org Chart / Employee Management (existing + MD assignment / Show on Website toggle)
+  app.post('/api/org/assign-md', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!ROLE_MATRIX[viewer.role].canEditOrgChart) {
+      res.status(403).json({ error: 'Only MD or IT Admin can assign the Managing Director node.' });
+      return;
+    }
+    const { nameEn, nameBn, email } = req.body as { nameEn?: string; nameBn?: string; email?: string };
+    if (!nameEn?.trim()) {
+      res.status(400).json({ error: 'Full name is required.' });
+      return;
+    }
+    const md = db.employees.find((e) => e.role === 'MD');
+    if (md) {
+      md.nameEn = nameEn.trim();
+      md.nameBn = (nameBn || nameEn).trim();
+      if (email?.trim()) md.email = email.trim();
+      md.isVacant = false;
+      md.updatedAt = new Date().toISOString();
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: 'ORG_RESTRUCTURE',
+        entityType: 'Employee',
+        entityId: md.id,
+        summary: `Assigned Managing Director node to ${md.nameEn}.`,
+      });
+      saveDb(db);
+    }
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/org/toggle-website-visibility', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!ROLE_MATRIX[viewer.role].canEditOrgChart && !getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Not authorized.' });
+      return;
+    }
+    const { employeeId, showOnWebsite } = req.body as { employeeId: string; showOnWebsite: boolean };
+    db.employees = db.employees.map((e) => (e.id === employeeId ? { ...e, showOnWebsite: Boolean(showOnWebsite) } : e));
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/org/departments', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!ROLE_MATRIX[viewer.role].canEditOrgChart) {
+      res.status(403).json({ error: 'Only Managing Director or IT Admin can modify the Org Chart.' });
+      return;
+    }
+    const { companyId, code, nameEn, nameBn, costCenterCode, annualBudgetBdt, headEmployeeId, descriptionEn } = req.body;
+    if (!code || !nameEn) {
+      res.status(400).json({ error: 'Department code and English name are required.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const newDept: Department = {
+      id: `dept-${Date.now()}`,
+      companyId: companyId || 'comp-rack',
+      code: String(code).toUpperCase().trim(),
+      nameEn: String(nameEn).trim(),
+      nameBn: String(nameBn || nameEn).trim(),
+      headEmployeeId: headEmployeeId || null,
+      costCenterCode: String(costCenterCode || `CC-${Math.floor(100 + Math.random() * 899)}`),
+      annualBudgetBdt: Number(annualBudgetBdt || 5000000),
+      descriptionEn: String(descriptionEn || 'New operational department.'),
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    db.departments = [...db.departments, newDept];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'ORG_RESTRUCTURE',
+      entityType: 'Department',
+      entityId: newDept.id,
+      summary: `Created department ${newDept.nameEn} (${newDept.code})`,
+      newValue: newDept,
+    });
+    saveDb(db);
+    res.status(201).json({ department: newDept, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/org/sub-departments', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!ROLE_MATRIX[viewer.role].canEditOrgChart) {
+      res.status(403).json({ error: 'Only Managing Director or IT Admin can create sub-departments.' });
+      return;
+    }
+    const { companyId, departmentId, code, nameEn, nameBn, leadEmployeeId } = req.body;
+    if (!departmentId || !code || !nameEn) {
+      res.status(400).json({ error: 'Department, code, and name are required.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const sub: SubDepartment = {
+      id: `sub-${Date.now()}`,
+      companyId: companyId || 'comp-rack',
+      departmentId,
+      code: String(code).toUpperCase().trim(),
+      nameEn: String(nameEn).trim(),
+      nameBn: String(nameBn || nameEn).trim(),
+      leadEmployeeId: leadEmployeeId || null,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    db.subDepartments = [...db.subDepartments, sub];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'ORG_RESTRUCTURE',
+      entityType: 'SubDepartment',
+      entityId: sub.id,
+      summary: `Created sub-department ${sub.nameEn} (${sub.code})`,
+      newValue: sub,
+    });
+    saveDb(db);
+    res.status(201).json({ subDepartment: sub, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/org/reassign-supervisor', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!ROLE_MATRIX[viewer.role].canEditOrgChart) {
+      res.status(403).json({ error: 'Only Managing Director or IT Admin can modify reporting lines.' });
+      return;
+    }
+    const { employeeId, newSupervisorId, newDepartmentId, newSubDepartmentId } = req.body as {
+      employeeId?: string;
+      newSupervisorId?: string | null;
+      newDepartmentId?: string;
+      newSubDepartmentId?: string | null;
+    };
+    const emp = db.employees.find((e) => e.id === employeeId);
+    if (!emp) {
+      res.status(404).json({ error: 'Employee not found.' });
+      return;
+    }
+    if (emp.role === 'MD' && newSupervisorId) {
+      res.status(400).json({ error: 'Managing Director sits at the top of the tree and cannot have a supervisor.' });
+      return;
+    }
+    if (wouldCreateSupervisorCycle(emp.id, newSupervisorId ?? null, db.employees)) {
+      res.status(400).json({ error: 'Invalid reporting line: would create a circular hierarchy loop.' });
+      return;
+    }
+    const oldVal = { supervisorId: emp.supervisorId, departmentId: emp.departmentId, subDepartmentId: emp.subDepartmentId };
+    emp.supervisorId = newSupervisorId ?? emp.supervisorId;
+    if (newDepartmentId) emp.departmentId = newDepartmentId;
+    if (newSubDepartmentId !== undefined) emp.subDepartmentId = newSubDepartmentId;
+    emp.updatedAt = new Date().toISOString();
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'ORG_RESTRUCTURE',
+      entityType: 'Employee',
+      entityId: emp.id,
+      summary: `Updated reporting line for ${emp.nameEn} (${emp.employeeCode})`,
+      oldValue: oldVal,
+      newValue: { supervisorId: emp.supervisorId, departmentId: emp.departmentId, subDepartmentId: emp.subDepartmentId },
+    });
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/org/toggle-leave', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const { employeeId, onLeave, delegateEmployeeId } = req.body as {
+      employeeId: string;
+      onLeave: boolean;
+      delegateEmployeeId: string | null;
+    };
+    if (viewer.id !== employeeId && !ROLE_MATRIX[viewer.role].canEditOrgChart) {
+      res.status(403).json({ error: 'Not authorized to change leave delegation.' });
+      return;
+    }
+    const target = db.employees.find((e) => e.id === employeeId);
+    if (!target) {
+      res.status(404).json({ error: 'Employee not found.' });
+      return;
+    }
+    if (onLeave && delegateEmployeeId === target.id) {
+      res.status(400).json({ error: 'Employee cannot delegate approvals to themselves.' });
+      return;
+    }
+    target.onLeave = Boolean(onLeave);
+    target.status = target.onLeave ? 'on_leave' : 'active';
+    target.delegateEmployeeId = target.onLeave ? delegateEmployeeId : null;
+    target.updatedAt = new Date().toISOString();
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'EmployeeDelegation',
+      entityId: target.id,
+      summary: `${target.nameEn} leave delegation set to ${target.onLeave ? 'ON' : 'OFF'}`,
+    });
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/requests', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only auditor role cannot submit operational requests.' });
+      return;
+    }
+    try {
+      const { type, title, description, amount, currency, priority, attachmentNames } = req.body as {
+        type: any;
+        title: string;
+        description: string;
+        amount: number;
+        currency: CurrencyCode;
+        priority: 'normal' | 'high' | 'urgent';
+        attachmentNames: string[];
+      };
+      const numericAmount = Number(amount || 0);
+      const curr: CurrencyCode = currency || 'BDT';
+      const amountBdt = convertToBdt(numericAmount, curr, db.exchangeRates);
+      const created = createApprovalRequest(
+        {
+          type,
+          title,
+          description: description || '',
+          requesterId: viewer.id,
+          amount: numericAmount,
+          currency: curr,
+          amountBdt,
+          priority: priority || 'normal',
+          attachmentNames: Array.isArray(attachmentNames) ? attachmentNames : [],
+        },
+        db.requests,
+        db.approvalRules,
+        db.employees,
+        db.departments
+      );
+      const newReq = { ...created, companyId: viewer.companyId };
+      db.requests = [newReq, ...db.requests];
+
+      const now = new Date().toISOString();
+      for (const step of newReq.steps.filter((s) => s.status === 'pending')) {
+        db.notifications.unshift({
+          id: `notif-${Date.now()}-${step.assignedApproverId}`,
+          recipientId: step.assignedApproverId,
+          titleEn: `Approval Needed: ${newReq.requestNumber}`,
+          titleBn: `অনুমোদন প্রয়োজন: ${newReq.requestNumber}`,
+          bodyEn: `${viewer.nameEn} submitted "${newReq.title}"`,
+          bodyBn: `${viewer.nameBn} "${newReq.title}" দাখিল করেছেন`,
+          category: 'approval',
+          read: false,
+          linkModule: 'requests',
+          linkEntityId: newReq.id,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+        });
+      }
+
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: 'CREATE',
+        entityType: 'ApprovalRequest',
+        entityId: newReq.id,
+        summary: `Submitted ${newReq.requestNumber}: ${newReq.title}`,
+      });
+      saveDb(db);
+      res.status(201).json({ request: newReq, bootstrap: buildScopedBootstrap(viewer) });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/requests/:id/action', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const { id } = req.params;
+    const { action, comment } = req.body as { action: 'approve' | 'reject' | 'return' | 'comment'; comment: string };
+    const existing = db.requests.find((r) => r.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Request not found.' });
+      return;
+    }
+    try {
+      const updated = processApprovalAction(existing, viewer, action, comment || '', db.employees);
+      db.requests = db.requests.map((r) => (r.id === id ? updated : r));
+      const auditActionMap = { approve: 'APPROVE', reject: 'REJECT', return: 'RETURN', comment: 'UPDATE' } as const;
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: auditActionMap[action],
+        entityType: 'ApprovalRequest',
+        entityId: updated.id,
+        summary: `${action.toUpperCase()} on ${updated.requestNumber} (${updated.status})`,
+      });
+      saveDb(db);
+      res.json({ request: updated, bootstrap: buildScopedBootstrap(viewer) });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/requests/escalate', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only role cannot trigger escalations.' });
+      return;
+    }
+    const { updatedRequests, escalatedIds } = escalateOverdueRequests(db.requests, db.employees);
+    db.requests = updatedRequests;
+    if (escalatedIds.length > 0) {
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: 'ESCALATE',
+        entityType: 'ApprovalRequest',
+        entityId: escalatedIds.join(','),
+        summary: `SLA escalation sweep escalated ${escalatedIds.length} overdue request(s).`,
+      });
+      saveDb(db);
+    }
+    res.json({ escalatedCount: escalatedIds.length, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/approval-rules', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!ROLE_MATRIX[viewer.role].canConfigureApprovalRules) {
+      res.status(403).json({ error: 'Only MD or IT Admin can modify approval rules.' });
+      return;
+    }
+    const rule = req.body as ApprovalRule;
+    const existing = db.approvalRules.find((r) => r.id === rule.id);
+    db.approvalRules = existing
+      ? db.approvalRules.map((r) => (r.id === rule.id ? { ...rule, updatedAt: new Date().toISOString() } : r))
+      : [...db.approvalRules, { ...rule, companyId: rule.companyId || 'comp-rack', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }];
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.get('/api/audit-logs/verify', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!ROLE_MATRIX[viewer.role].canViewAuditLog) {
+      res.status(403).json({ error: 'Access denied.' });
+      return;
+    }
+    res.json(verifyAuditChain(db.auditLogs));
+  });
+
+  app.post('/api/notifications/:id/read', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    db.notifications = db.notifications.map((n) =>
+      n.id === req.params.id && n.recipientId === viewer.id ? { ...n, read: true } : n
+    );
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Employee Location Tracking (non-MD users submit; strictly MD-only can view)
+  app.post('/api/locations/report', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!shouldTrackEmployeeLocation(viewer)) {
+      res.status(403).json({
+        error: 'Managing Director (MD) accounts are excluded from location tracking.',
+      });
+      return;
+    }
+    const deviceInfo = String(req.headers['user-agent'] || 'Web Browser').slice(0, 64);
+    const result = recordUserLocation(
+      db.userLocations || [],
+      viewer,
+      req.body as {
+        latitude: unknown;
+        longitude: unknown;
+        accuracyMeters?: unknown;
+        trackingMode?: unknown;
+        note?: unknown;
+      },
+      deviceInfo,
+      db.departments
+    );
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    db.userLocations = result.logs;
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'UserLocation',
+      entityId: viewer.id,
+      summary: `${viewer.nameEn} logged a field location check-in (${result.entry.trackingMode}).`,
+    });
+    saveDb(db);
+    res.status(201).json({
+      ok: true,
+      entry: result.entry,
+      bootstrap: buildScopedBootstrap(viewer),
+    });
+  });
+
+  app.get('/api/locations', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canViewTrackedLocations(viewer)) {
+      res.status(403).json({
+        error: 'Access denied. Only the Managing Director (MD) can view employee location data.',
+      });
+      return;
+    }
+    const allHistory = (db.userLocations || []).filter((l) => l.employeeRole !== 'MD');
+    res.json({
+      latest: getLatestLocationsPerEmployee(allHistory),
+      history: allHistory,
+    });
+  });
+
+  // Supply Chain & Store QR Inventory Endpoints
+  app.post('/api/supply-chain/components', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only auditor role cannot add or modify inventory.' });
+      return;
+    }
+    const body = req.body as {
+      sku?: string;
+      nameEn?: string;
+      nameBn?: string;
+      category?: RackComponentCategory;
+      warehouseZone?: string;
+      binLocation?: string;
+      heatBatchNumber?: string;
+      stockQty?: number;
+      reorderLevel?: number;
+      unit?: 'pcs' | 'sets' | 'kg';
+    };
+    const sku = String(body.sku || '').trim().toUpperCase();
+    const nameEn = String(body.nameEn || '').trim();
+    if (!sku || !nameEn) {
+      res.status(400).json({ error: 'SKU and component name are required.' });
+      return;
+    }
+    const existingList = Array.isArray(db.rackComponents) ? db.rackComponents : [];
+    if (existingList.some((c) => c.sku.toUpperCase() === sku)) {
+      res.status(409).json({ error: `Rack component SKU "${sku}" already exists.` });
+      return;
+    }
+    const now = new Date().toISOString();
+    const qty = Math.max(0, Math.round(Number(body.stockQty ?? 0)));
+    const reorder = Math.max(0, Math.round(Number(body.reorderLevel ?? 20)));
+    const qrSeq = String(existingList.length + 1).padStart(3, '0');
+    const created: RackComponentItem = {
+      id: `rc-${Date.now()}`,
+      companyId: viewer.companyId || 'comp-rack',
+      sku,
+      qrCodeId: `QR-SC-${qrSeq}-${sku.slice(0, 6).replace(/[^A-Z0-9]/g, '')}`,
+      nameEn,
+      nameBn: String(body.nameBn || nameEn).trim(),
+      category: body.category || 'Upright Frame',
+      warehouseZone: String(body.warehouseZone || 'Gazipur Bay A').trim(),
+      binLocation: String(body.binLocation || 'BAY-A-NEW').trim(),
+      heatBatchNumber: String(body.heatBatchNumber || `HB-2026-${qrSeq}`).trim(),
+      stockQty: qty,
+      reorderLevel: reorder,
+      unit: body.unit || 'pcs',
+      status: qty <= reorder ? 'low_stock' : 'in_stock',
+      lastScannedAt: null,
+      lastScannedBy: null,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    db.rackComponents = [created, ...existingList];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CREATE',
+      entityType: 'RackComponent',
+      entityId: created.id,
+      summary: `Registered rack component ${created.sku} (${created.qrCodeId})`,
+      newValue: created,
+    });
+    saveDb(db);
+    res.status(201).json({ component: created, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/supply-chain/scan', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only auditor role cannot commit QR inventory scans.' });
+      return;
+    }
+    const body = req.body as {
+      qrPayload?: string;
+      qrCodeId?: string;
+      nextStatus?: RackInventoryStatus;
+      qtyDelta?: number;
+      nextQty?: number;
+      nextBinLocation?: string;
+      note?: string;
+    };
+    const parsed = parseQrPayloadString(String(body.qrPayload || body.qrCodeId || ''));
+    const lookupKey = (parsed.qrCodeId || parsed.skuHint || '').toUpperCase();
+    if (!lookupKey) {
+      res.status(400).json({ error: 'QR code payload or ID is required.' });
+      return;
+    }
+    const items = Array.isArray(db.rackComponents) ? db.rackComponents : [];
+    const target = items.find(
+      (c) =>
+        c.qrCodeId.toUpperCase() === lookupKey ||
+        c.sku.toUpperCase() === lookupKey ||
+        (parsed.skuHint && c.sku.toUpperCase() === parsed.skuHint)
+    );
+    if (!target) {
+      res.status(404).json({ error: `No rack component found matching QR "${lookupKey}".` });
+      return;
+    }
+    const deviceInfo = String(req.headers['user-agent'] || 'QR Scanner').slice(0, 64);
+    const { updatedItem, scanEvent } = applySupplyChainScan(target, {
+      nextStatus: body.nextStatus,
+      qtyDelta: typeof body.qtyDelta === 'number' ? body.qtyDelta : undefined,
+      nextQty: typeof body.nextQty === 'number' ? body.nextQty : undefined,
+      nextBinLocation: body.nextBinLocation,
+      note: body.note,
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      deviceInfo,
+    });
+    db.rackComponents = items.map((c) => (c.id === target.id ? updatedItem : c));
+    db.qrScanEvents = [scanEvent, ...(Array.isArray(db.qrScanEvents) ? db.qrScanEvents : [])].slice(0, 200);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'QR_SCAN',
+      entityType: 'RackComponent',
+      entityId: updatedItem.id,
+      summary: scanEvent.actionSummary,
+      oldValue: scanEvent.previousState,
+      newValue: scanEvent.nextState,
+    });
+    saveDb(db);
+    res.json({ component: updatedItem, scanEvent, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/supply-chain/vendor-delivery', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only auditor role cannot log supplier delivery inspections.' });
+      return;
+    }
+    const body = req.body as {
+      vendorId?: string;
+      deliveredOnTime?: boolean;
+      unitsReceived?: number;
+      defectiveUnits?: number;
+    };
+    const vendorId = String(body.vendorId || '').trim();
+    const vendors = Array.isArray(db.vendorReliabilities) ? db.vendorReliabilities : [];
+    const target = vendors.find((v) => v.id === vendorId);
+    if (!target) {
+      res.status(404).json({ error: 'Supplier record not found.' });
+      return;
+    }
+    const unitsReceived = Math.max(1, Math.round(Number(body.unitsReceived || 0)));
+    const defectiveUnits = Math.max(0, Math.min(unitsReceived, Math.round(Number(body.defectiveUnits || 0))));
+    const deliveredOnTime = Boolean(body.deliveredOnTime);
+    const updatedVendor = recordVendorDeliveryInspection(target, {
+      deliveredOnTime,
+      unitsReceived,
+      defectiveUnits,
+    });
+    db.vendorReliabilities = vendors.map((v) => (v.id === target.id ? updatedVendor : v));
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'VendorReliability',
+      entityId: updatedVendor.id,
+      summary: `Logged incoming delivery for ${updatedVendor.vendorName} (${deliveredOnTime ? 'On-Time' : 'Delayed'}, ${defectiveUnits}/${unitsReceived} defects)`,
+      oldValue: { onTimePct: target.onTimeDeliveryPct, defectRatePct: target.defectRatePct },
+      newValue: { onTimePct: updatedVendor.onTimeDeliveryPct, defectRatePct: updatedVendor.defectRatePct },
+    });
+
+    // Automated <92% On-Time SLA Threshold Alert -> Procurement Managers
+    const alertNotifs = buildVendorThresholdNotifications({
+      vendor: updatedVendor,
+      previousOnTimePct: target.onTimeDeliveryPct,
+      deliveredOnTime,
+      employees: db.employees,
+      existingNotifications: db.notifications,
+      thresholdPct: SLA_ON_TIME_THRESHOLD_PCT,
+    });
+    const notifiedManagers: string[] = [];
+    if (alertNotifs.length > 0) {
+      db.notifications = [...alertNotifs, ...db.notifications];
+      const mgrMap = new Map(selectProcurementManagers(db.employees).map((m) => [m.id, m.nameEn]));
+      for (const n of alertNotifs) {
+        const name = mgrMap.get(n.recipientId);
+        if (name && !notifiedManagers.includes(name)) notifiedManagers.push(name);
+      }
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: `${viewer.nameEn} (Auto SLA Monitor)`,
+        actorRole: viewer.role,
+        action: 'ESCALATE',
+        entityType: 'VendorReliability',
+        entityId: updatedVendor.id,
+        summary: `Triggered < ${SLA_ON_TIME_THRESHOLD_PCT}% on-time delivery alert for ${updatedVendor.vendorName} (${updatedVendor.onTimeDeliveryPct}%) to procurement managers: ${notifiedManagers.join(', ')}`,
+      });
+    }
+
+    saveDb(db);
+    res.json({
+      vendor: updatedVendor,
+      triggeredAlertsCount: alertNotifs.length,
+      notifiedManagers,
+      bootstrap: buildScopedBootstrap(viewer),
+    });
+  });
+
+  app.post('/api/supply-chain/run-sla-alerts', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only auditor role cannot dispatch procurement alerts.' });
+      return;
+    }
+    const vendors = Array.isArray(db.vendorReliabilities) ? db.vendorReliabilities : [];
+    const newAlerts = reconcileAllVendorSlaAlerts({
+      vendors,
+      employees: db.employees,
+      existingNotifications: db.notifications,
+      thresholdPct: SLA_ON_TIME_THRESHOLD_PCT,
+      forceNotifyUnread: true,
+    });
+    const mgrMap = new Map(selectProcurementManagers(db.employees).map((m) => [m.id, m.nameEn]));
+    const notifiedManagers: string[] = [];
+    if (newAlerts.length > 0) {
+      db.notifications = [...newAlerts, ...db.notifications];
+      for (const n of newAlerts) {
+        const name = mgrMap.get(n.recipientId);
+        if (name && !notifiedManagers.includes(name)) notifiedManagers.push(name);
+      }
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: 'ESCALATE',
+        entityType: 'VendorReliability',
+        entityId: 'sla-sweep',
+        summary: `Dispatched ${newAlerts.length} automated < ${SLA_ON_TIME_THRESHOLD_PCT}% vendor SLA alert(s) to ${notifiedManagers.join(', ')}`,
+      });
+      saveDb(db);
+    }
+    res.json({
+      triggeredAlertsCount: newAlerts.length,
+      notifiedManagers: notifiedManagers.length > 0 ? notifiedManagers : Array.from(mgrMap.values()),
+      bootstrap: buildScopedBootstrap(viewer),
+    });
+  });
+
+  // Production & MES QR Work Order Endpoints
+  app.post('/api/production/orders', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only auditor role cannot create work orders.' });
+      return;
+    }
+    const body = req.body as {
+      workOrderNo?: string;
+      componentSku?: string;
+      componentName?: string;
+      quoteNumber?: string;
+      targetQty?: number;
+      workCenter?: string;
+      dueDate?: string;
+    };
+    const componentName = String(body.componentName || '').trim();
+    const componentSku = String(body.componentSku || 'MM-CUSTOM-RACK').trim().toUpperCase();
+    if (!componentName) {
+      res.status(400).json({ error: 'Work order component description is required.' });
+      return;
+    }
+    const existingOrders = Array.isArray(db.productionOrders) ? db.productionOrders : [];
+    const seq = 401 + existingOrders.length;
+    const workOrderNo = String(body.workOrderNo || `WO-2026-${seq}`).trim().toUpperCase();
+    if (existingOrders.some((o) => o.workOrderNo.toUpperCase() === workOrderNo)) {
+      res.status(409).json({ error: `Work order "${workOrderNo}" already exists.` });
+      return;
+    }
+    const now = new Date().toISOString();
+    const created: ProductionWorkOrder = {
+      id: `wo-${Date.now()}`,
+      companyId: viewer.companyId || 'comp-rack',
+      workOrderNo,
+      qrCodeId: `QR-PR-${seq}`,
+      componentSku,
+      componentName,
+      quoteNumber: String(body.quoteNumber || 'QT-2026-NEW').trim().toUpperCase(),
+      targetQty: Math.max(1, Math.round(Number(body.targetQty || 50))),
+      completedQty: 0,
+      scrapQty: 0,
+      stage: 'Queued',
+      workCenter: String(body.workCenter || 'Line 1 · CNC Turret Punch').trim(),
+      assignedLeadId: viewer.id,
+      dueDate: String(body.dueDate || '2026-12-28'),
+      lastScannedAt: null,
+      lastScannedBy: null,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    db.productionOrders = [created, ...existingOrders];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CREATE',
+      entityType: 'ProductionWorkOrder',
+      entityId: created.id,
+      summary: `Created production work order ${created.workOrderNo} (${created.qrCodeId})`,
+      newValue: created,
+    });
+    saveDb(db);
+    res.status(201).json({ order: created, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/production/scan', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only auditor role cannot update production status.' });
+      return;
+    }
+    const body = req.body as {
+      qrPayload?: string;
+      qrCodeId?: string;
+      nextStage?: ProductionStage;
+      advanceStage?: boolean;
+      completedDelta?: number;
+      scrapDelta?: number;
+      nextWorkCenter?: string;
+      note?: string;
+    };
+    const parsed = parseQrPayloadString(String(body.qrPayload || body.qrCodeId || ''));
+    const lookupKey = (parsed.qrCodeId || parsed.skuHint || '').toUpperCase();
+    if (!lookupKey) {
+      res.status(400).json({ error: 'Work order QR payload or ID is required.' });
+      return;
+    }
+    const orders = Array.isArray(db.productionOrders) ? db.productionOrders : [];
+    const target = orders.find(
+      (o) => o.qrCodeId.toUpperCase() === lookupKey || o.workOrderNo.toUpperCase() === lookupKey
+    );
+    if (!target) {
+      res.status(404).json({ error: `No production work order found matching QR "${lookupKey}".` });
+      return;
+    }
+    const deviceInfo = String(req.headers['user-agent'] || 'Floor Scanner').slice(0, 64);
+    const { updatedOrder, scanEvent } = applyProductionScan(target, {
+      nextStage: body.nextStage,
+      advanceStage: Boolean(body.advanceStage),
+      completedDelta: typeof body.completedDelta === 'number' ? body.completedDelta : undefined,
+      scrapDelta: typeof body.scrapDelta === 'number' ? body.scrapDelta : undefined,
+      nextWorkCenter: body.nextWorkCenter,
+      note: body.note,
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      deviceInfo,
+    });
+    db.productionOrders = orders.map((o) => (o.id === target.id ? updatedOrder : o));
+    db.qrScanEvents = [scanEvent, ...(Array.isArray(db.qrScanEvents) ? db.qrScanEvents : [])].slice(0, 200);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'QR_SCAN',
+      entityType: 'ProductionWorkOrder',
+      entityId: updatedOrder.id,
+      summary: scanEvent.actionSummary,
+      oldValue: scanEvent.previousState,
+      newValue: scanEvent.nextState,
+    });
+    saveDb(db);
+    res.json({ order: updatedOrder, scanEvent, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.get('/api/backup/export', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!ROLE_MATRIX[viewer.role].canExportData) {
+      res.status(403).json({ error: 'Not permitted to export ERP backups.' });
+      return;
+    }
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'EXPORT',
+      entityType: 'DatabaseBackup',
+      entityId: 'full-export',
+      summary: `${viewer.nameEn} exported JSON ERP snapshot.`,
+    });
+    saveDb(db);
+    res.json(canViewTrackedLocations(viewer) ? db : { ...db, userLocations: [] });
+  });
+
+  app.post('/api/backup/import', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!ROLE_MATRIX[viewer.role].canEditOrgChart) {
+      res.status(403).json({ error: 'Only MD or IT Admin can restore database backups.' });
+      return;
+    }
+    const incoming = req.body as ErpDatabaseState;
+    if (!incoming || !Array.isArray(incoming.employees) || !Array.isArray(incoming.departments)) {
+      res.status(400).json({ error: 'Invalid backup JSON schema.' });
+      return;
+    }
+    db = incoming;
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/demo/reset', authMiddleware, (req: AuthedRequest, res) => {
+    if (APP_ENV !== 'trial') {
+      res.status(403).json({ error: 'Demo reset is strictly forbidden in production.' });
+      return;
+    }
+    const viewer = req.viewer!;
+    if (!ROLE_MATRIX[viewer.role].canEditOrgChart) {
+      res.status(403).json({ error: 'Only MD or IT Admin can reset trial demo data.' });
+      return;
+    }
+    db = generateSeedState();
+    saveDb(db);
+    const md = db.employees.find((e) => e.id === viewer.id) ?? db.employees[0];
+    res.json({ bootstrap: buildScopedBootstrap(md) });
+  });
+
+  // Vite middleware in dev, static dist in prod, with Server-Side SEO meta/JSON-LD injection
+  if (process.env.NODE_ENV !== 'production') {
+    app.use(express.static(path.resolve(process.cwd(), 'public'), { index: false }));
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'custom',
+    });
+    app.use(vite.middlewares);
+    app.use('*', async (req, res, next) => {
+      if (req.originalUrl.startsWith('/api')) return next();
+      try {
+        const templatePath = path.resolve(process.cwd(), 'index.html');
+        let html = fs.readFileSync(templatePath, 'utf-8');
+        html = await vite.transformIndexHtml(req.originalUrl, html);
+        if (!req.originalUrl.startsWith('/app')) {
+          html = injectRouteSeoIntoHtml(html, req.path);
+        }
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+      } catch (e) {
+        vite.ssrFixStacktrace(e as Error);
+        next(e);
+      }
+    });
+  } else {
+    const distPath = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distPath, { index: false }));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api')) return next();
+      const htmlPath = path.join(distPath, 'index.html');
+      let html = fs.readFileSync(htmlPath, 'utf-8');
+      if (!req.path.startsWith('/app')) {
+        html = injectRouteSeoIntoHtml(html, req.path);
+      }
+      res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`MinMax Family ERP & Website server running on http://0.0.0.0:${PORT} [${APP_ENV}]`);
+  });
+}
+
+startServer();

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MINMAX ONE – MinMax Family | Warehouse Racking &amp; Enterprise Platform</title>
+    <meta name="description" content="Leading Warehouse Rack Manufacturer in Bangladesh (16+ years, 1,600+ projects, ISO 9001:2015). Heavy-duty pallet racks, industrial furniture, and connected ERP." />
+    <meta property="og:title" content="MINMAX ONE – MinMax Family | Warehouse Racking &amp; Enterprise Platform" />
+    <meta property="og:description" content="Engineering Smarter Storage. Building Stronger Businesses. Manufactured in Gazipur, serving Bangladesh &amp; 14+ export markets." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/brand/og-share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="/brand/og-share.png" />
+
+    <!-- Browser Tab Favicons & Mobile Touch / PWA Icons -->
+    <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0B0D12" media="(prefers-color-scheme: dark)" />
+
+    <!-- Preload crisp header logo SVG to prevent layout shift / late paint -->
+    <link rel="preload" as="image" href="/brand/logo-full.svg" />
+
+    <!-- Synchronous no-flicker theme initializer: saved user preference -> OS prefers-color-scheme -->
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('minmax_ui_prefs');
+          var theme = null;
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light')) {
+              theme = parsed.theme;
+            }
+          }
+          if (!theme) {
+            theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          var root = document.documentElement;
+          if (theme === 'dark') {
+            root.classList.add('dark');
+            root.style.colorScheme = 'dark';
+          } else {
+            root.classList.remove('dark');
+            root.style.colorScheme = 'light';
+          }
+        } catch (e) {}
+      })();
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-[var(--surface-canvas)] text-[var(--text-primary)] antialiased selection:bg-[#375F9C]/20 selection:text-[#282A75] dark:selection:text-[#9CD9E7]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

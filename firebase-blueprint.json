@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "UserPreference": {
+      "title": "UserPreference",
+      "description": "Private authenticated user settings and active MinMax business unit preference.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "preferredConcern": {
+          "type": "string",
+          "enum": ["comp-rack", "comp-corp", "comp-care", "comp-furn"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerUid", "displayName", "preferredConcern", "updatedAt"]
+    },
+    "WorkspaceLink": {
+      "title": "WorkspaceLink",
+      "description": "Linked Google Docs, Google Slides, Google Forms, Sheets, or Drive files registered by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceType": {
+          "type": "string",
+          "enum": ["doc", "slide", "form", "sheet", "drive_file"]
+        },
+        "googleFileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "erpModule": {
+          "type": "string",
+          "enum": ["documents", "sales", "quality", "production", "website-cms"]
+        },
+        "webViewUrl": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 500,
+          "pattern": "^https://(docs|drive|slides)\\.google\\.com/"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "workspaceType",
+        "googleFileId",
+        "title",
+        "erpModule",
+        "webViewUrl",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RackProjectNote": {
+      "title": "RackProjectNote",
+      "description": "User-scoped project quotation and engineering sync notes stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "concernCode": {
+          "type": "string",
+          "enum": ["comp-rack", "comp-corp", "comp-care", "comp-furn"]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "linkedDocId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "title",
+        "concernCode",
+        "summary",
+        "linkedDocId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/user_settings/{userId}": {
+      "schema": { "$ref": "#/entities/UserPreference" },
+      "description": "Owner-only workspace preferences per Firebase Auth UID."
+    },
+    "/workspace_links/{linkId}": {
+      "schema": { "$ref": "#/entities/WorkspaceLink" },
+      "description": "Google Docs, Slides, Forms, and Drive links saved per owner UID."
+    },
+    "/rack_project_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/RackProjectNote" },
+      "description": "Engineering & sales project notes synchronized in Firestore per owner UID."
+    }
+  }
+}

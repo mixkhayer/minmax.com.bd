@@ -1,0 +1,6 @@
+{
+  "name": "ApexRack Global ERP",
+  "description": "Connected Rack Manufacturing ERP and Global Corporate Website Ecosystem with strict chain-of-command RBAC, approval engine, and immutable audit trail.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

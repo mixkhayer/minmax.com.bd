@@ -1,0 +1,843 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Calculator,
+  CheckCircle2,
+  Copy,
+  Printer,
+  SearchCheck,
+  Send,
+  Sliders,
+} from 'lucide-react';
+import {
+  CurrencyCode,
+  DimensionUnit,
+  Language,
+  PublicSitePayload,
+  QuoteStage,
+  WeightUnit,
+} from '../../core/types';
+import {
+  ForkliftType,
+  RackFamilyOption,
+  calculateRackConfiguration,
+  calculateWarehouseLayoutAndRoi,
+} from '../../core/rackEngineering';
+import { formatDateDDMMYYYY, formatLength, formatMass, formatMoneyLocalized } from '../../core/locale';
+import { storageService } from '../../services/storageService';
+
+interface ToolsCommonProps {
+  siteData: PublicSitePayload;
+  language: Language;
+  currency: CurrencyCode;
+  dimUnit: DimensionUnit;
+  weightUnit: WeightUnit;
+  onNavigate: (path: string) => void;
+}
+
+export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
+  currency,
+  language,
+  dimUnit,
+  weightUnit,
+}) => {
+  const params = useMemo(() => new URLSearchParams(window.location.search), []);
+  const [family, setFamily] = useState<RackFamilyOption>(
+    (params.get('family') as RackFamilyOption) || 'selective-pallet'
+  );
+  const [bays, setBays] = useState<number>(Number(params.get('bays')) || 4);
+  const [levels, setLevels] = useState<number>(Number(params.get('levels')) || 4);
+  const [bayWidthMm, setBayWidthMm] = useState<number>(Number(params.get('bw')) || 2700);
+  const [depthMm, setDepthMm] = useState<number>(Number(params.get('depth')) || 1100);
+  const [uprightHeightMm, setUprightHeightMm] = useState<number>(Number(params.get('h')) || 6000);
+  const [loadPerLevelKg, setLoadPerLevelKg] = useState<number>(Number(params.get('load')) || 2000);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const [leadForm, setLeadForm] = useState({
+    name: '',
+    companyName: '',
+    email: '',
+    phone: '',
+    country: 'Bangladesh',
+    consentGiven: false,
+    website_hp: '',
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedLead, setSubmittedLead] = useState<string | null>(null);
+  const [leadError, setLeadError] = useState<string | null>(null);
+
+  const output = useMemo(
+    () =>
+      calculateRackConfiguration({
+        family,
+        bays,
+        levels,
+        bayWidthMm,
+        depthMm,
+        uprightHeightMm,
+        loadPerLevelKg,
+      }),
+    [family, bays, levels, bayWidthMm, depthMm, uprightHeightMm, loadPerLevelKg]
+  );
+
+  function copyShareUrl() {
+    const q = new URLSearchParams({
+      family,
+      bays: String(bays),
+      levels: String(levels),
+      bw: String(bayWidthMm),
+      depth: String(depthMm),
+      h: String(uprightHeightMm),
+      load: String(loadPerLevelKg),
+    }).toString();
+    const url = `${window.location.origin}/configurator?${q}`;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2500);
+  }
+
+  async function handleSubmitConfigLead(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setLeadError(null);
+    try {
+      const summary = `${family} | ${bays} bays × ${levels} levels | ${bayWidthMm}x${depthMm}x${uprightHeightMm}mm @ ${loadPerLevelKg}kg/lvl | Est. ${output.estimatedSteelWeightKg}kg steel`;
+      const res = await storageService.submitPublicLead({
+        source: 'configurator',
+        name: leadForm.name,
+        companyName: leadForm.companyName,
+        email: leadForm.email,
+        phone: leadForm.phone,
+        country: leadForm.country,
+        productInterest: family,
+        estimatedValueBdt: Math.round((output.estimatedPriceMinBdt + output.estimatedPriceMaxBdt) / 2),
+        configSummary: summary,
+        notes: 'Submitted directly from Interactive Rack Configurator',
+        consentGiven: leadForm.consentGiven,
+        website_hp: leadForm.website_hp,
+      });
+      setSubmittedLead(res.leadNumber);
+    } catch (err) {
+      setLeadError((err as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const visibleBays = Math.min(6, bays);
+  const svgWidth = 580;
+  const svgHeight = 250;
+  const bayPx = Math.floor(460 / visibleBays);
+  const marginX = 60;
+  const baseLineY = 210;
+  const topY = 38;
+  const levelStep = Math.floor((baseLineY - topY) / levels);
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-5">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--brand-interactive)]">
+            <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Engineering Tool · Live BOM &amp; Sizing</span>
+          </div>
+          <h1 className="text-3xl font-display font-bold mt-1">
+            {language === 'en' ? 'Interactive Rack Configurator' : 'ইন্টারেক্টিভ র‍্যাক কনফিগারেটর'}
+          </h1>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
+            Configure bay span, levels, height, and pallet load. Outputs are preliminary sizing estimates pending Gazipur Engineering check.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={copyShareUrl}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          >
+            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{copiedLink ? 'Share Link Copied' : 'Copy Share Link'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          >
+            <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Print Summary</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        {/* Left Controls */}
+        <div className="lg:col-span-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
+          <h2 className="text-sm font-display font-bold">1. Structural Parameters</h2>
+
+          <label className="block text-xs space-y-1">
+            <span className="font-medium text-zinc-600 dark:text-zinc-300">Rack Family</span>
+            <select
+              value={family}
+              onChange={(e) => setFamily(e.target.value as RackFamilyOption)}
+              className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+            >
+              <option value="selective-pallet">Selective Heavy Duty Pallet Rack</option>
+              <option value="double-deep-pallet">Double-Deep Pallet Rack</option>
+              <option value="drive-in-pallet">Drive-In High-Density Pallet Rack</option>
+              <option value="longspan-shelving">Longspan Carton Shelving</option>
+              <option value="mezzanine-platform">Multi-Tier Mezzanine System</option>
+            </select>
+          </label>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <label className="space-y-1">
+              <span>Number of Bays ({bays})</span>
+              <input
+                type="range"
+                min={1}
+                max={24}
+                value={bays}
+                onChange={(e) => setBays(Number(e.target.value))}
+                className="w-full accent-[#375F9C]"
+              />
+            </label>
+            <label className="space-y-1">
+              <span>Beam Levels ({levels})</span>
+              <input
+                type="range"
+                min={2}
+                max={7}
+                value={levels}
+                onChange={(e) => setLevels(Number(e.target.value))}
+                className="w-full accent-[#375F9C]"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <label className="space-y-1">
+              <span>Bay Width ({formatLength(bayWidthMm, dimUnit)})</span>
+              <input
+                type="number"
+                min={1200}
+                max={3600}
+                step={100}
+                value={bayWidthMm}
+                onChange={(e) => setBayWidthMm(Number(e.target.value) || 2700)}
+                className="w-full px-2.5 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+            </label>
+            <label className="space-y-1">
+              <span>Rack Depth ({formatLength(depthMm, dimUnit)})</span>
+              <input
+                type="number"
+                min={450}
+                max={1500}
+                step={50}
+                value={depthMm}
+                onChange={(e) => setDepthMm(Number(e.target.value) || 1100)}
+                className="w-full px-2.5 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <label className="space-y-1">
+              <span>Upright Height ({formatLength(uprightHeightMm, dimUnit)})</span>
+              <input
+                type="number"
+                min={2000}
+                max={12000}
+                step={500}
+                value={uprightHeightMm}
+                onChange={(e) => setUprightHeightMm(Number(e.target.value) || 6000)}
+                className="w-full px-2.5 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+            </label>
+            <label className="space-y-1">
+              <span>UDL / Level ({formatMass(loadPerLevelKg, weightUnit)})</span>
+              <input
+                type="number"
+                min={200}
+                max={4500}
+                step={100}
+                value={loadPerLevelKg}
+                onChange={(e) => setLoadPerLevelKg(Number(e.target.value) || 2000)}
+                className="w-full px-2.5 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+            </label>
+          </div>
+
+          <div className="p-3 rounded border border-amber-500/30 bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-300 space-y-1">
+            <div className="font-semibold flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              Recommended Steel Profile (Placeholder – verify)
+            </div>
+            <div className="font-mono">{output.recommendedSteelSpec}</div>
+          </div>
+        </div>
+
+        {/* Right Live SVG + BOM */}
+        <div className="lg:col-span-7 space-y-5">
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5">
+            <div className="flex items-center justify-between text-xs pb-3 border-b border-zinc-200 dark:border-zinc-800">
+              <span className="font-semibold">2. Live Scaled Front Elevation</span>
+              <span className="font-mono text-zinc-500">
+                Total Run: {formatLength(output.totalLengthMm, dimUnit)} × H: {formatLength(output.totalHeightMm, dimUnit)}
+              </span>
+            </div>
+
+            <svg
+              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+              className="w-full h-56 mt-3 bg-zinc-50 dark:bg-zinc-900/60 rounded"
+              role="img"
+              aria-label="Live configured rack elevation diagram"
+            >
+              {/* Floor Slab */}
+              <line x1="25" y1={baseLineY} x2={svgWidth - 25} y2={baseLineY} stroke="#64748b" strokeWidth="2" />
+              {/* Uprights */}
+              {Array.from({ length: visibleBays + 1 }).map((_, idx) => {
+                const x = marginX + idx * bayPx;
+                return (
+                  <g key={idx}>
+                    <rect x={x - 3} y={topY} width="6" height={baseLineY - topY} fill="#375F9C" />
+                    <rect x={x - 6} y={baseLineY - 4} width="12" height="4" fill="#334155" />
+                  </g>
+                );
+              })}
+              {/* Beams & Loads */}
+              {Array.from({ length: levels }).map((_, lvl) => {
+                const y = baseLineY - (lvl + 1) * levelStep + 14;
+                return (
+                  <g key={lvl}>
+                    {Array.from({ length: visibleBays }).map((__, bIdx) => {
+                      const x = marginX + bIdx * bayPx + 3;
+                      const w = bayPx - 6;
+                      return (
+                        <g key={bIdx}>
+                          <rect x={x} y={y} width={w} height="7" fill="#f97316" rx="1" />
+                          <rect
+                            x={x + 6}
+                            y={y - Math.max(12, levelStep - 18)}
+                            width={Math.max(10, w / 2 - 9)}
+                            height={Math.max(10, levelStep - 20)}
+                            fill="#6366f1"
+                            fillOpacity="0.18"
+                            stroke="#6366f1"
+                            strokeWidth="1"
+                          />
+                          <rect
+                            x={x + w / 2 + 3}
+                            y={y - Math.max(12, levelStep - 18)}
+                            width={Math.max(10, w / 2 - 9)}
+                            height={Math.max(10, levelStep - 20)}
+                            fill="#6366f1"
+                            fillOpacity="0.18"
+                            stroke="#6366f1"
+                            strokeWidth="1"
+                          />
+                        </g>
+                      );
+                    })}
+                  </g>
+                );
+              })}
+              <text x="16" y="20" fill="currentColor" fillOpacity="0.6" fontSize="11" fontFamily="monospace">
+                Showing {visibleBays} of {bays} bays · {levels} levels · {formatMass(loadPerLevelKg, weightUnit)}/level
+              </text>
+            </svg>
+          </div>
+
+          {/* Metrics & BOM Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div className="text-[11px] text-zinc-500">Total Load Capacity</div>
+              <div className="text-lg font-mono font-bold tabular-nums mt-0.5">
+                {formatMass(output.totalLoadCapacityKg, weightUnit)}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div className="text-[11px] text-zinc-500">Pallet Positions</div>
+              <div className="text-lg font-mono font-bold tabular-nums mt-0.5">
+                {output.estimatedPalletPositions}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div className="text-[11px] text-zinc-500">Est. Steel Weight</div>
+              <div className="text-lg font-mono font-bold tabular-nums mt-0.5">
+                {formatMass(output.estimatedSteelWeightKg, weightUnit)}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div className="text-[11px] text-zinc-500">Indicative Band (Verify)</div>
+              <div className="text-sm font-mono font-bold tabular-nums mt-1 text-[var(--brand-interactive)]">
+                {formatMoneyLocalized(output.estimatedPriceMinBdt, currency, language)} –{' '}
+                {formatMoneyLocalized(output.estimatedPriceMaxBdt, currency, language)}
+              </div>
+            </div>
+          </div>
+
+          {/* BOM Breakdown */}
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5">
+            <h2 className="text-sm font-display font-bold mb-3">3. Automated Bill of Materials (BOM)</h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+              <div>Upright Frames: <strong className="font-mono">{output.bom.uprightFrames}</strong></div>
+              <div>Beam Pairs: <strong className="font-mono">{output.bom.pairOfBeams}</strong></div>
+              <div>Safety Lock Pins: <strong className="font-mono">{output.bom.safetyLockPins}</strong></div>
+              <div>Floor Anchor Bolts: <strong className="font-mono">{output.bom.anchorBolts}</strong></div>
+              <div>Row Spacers: <strong className="font-mono">{output.bom.rowSpacers}</strong></div>
+              <div>Decking Panels: <strong className="font-mono">{output.bom.deckingPanels}</strong></div>
+            </div>
+          </div>
+
+          {/* Request Formal Quote Form */}
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
+            <h2 className="text-sm font-display font-bold">4. Send This Configuration to MinMax Engineering (CRM)</h2>
+
+            {submittedLead ? (
+              <div className="p-4 rounded border border-emerald-500/40 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Received inside MinMax ERP CRM! Reference: <strong className="font-mono">{submittedLead}</strong>. Our sales engineer will send a formal CAD layout and quote.
+                </span>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitConfigLead} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <input
+                  required
+                  placeholder="Your Full Name *"
+                  value={leadForm.name}
+                  onChange={(e) => setLeadForm({ ...leadForm, name: e.target.value })}
+                  className="px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                />
+                <input
+                  placeholder="Company / Warehouse Name"
+                  value={leadForm.companyName}
+                  onChange={(e) => setLeadForm({ ...leadForm, companyName: e.target.value })}
+                  className="px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                />
+                <input
+                  required
+                  type="email"
+                  placeholder="Work Email *"
+                  value={leadForm.email}
+                  onChange={(e) => setLeadForm({ ...leadForm, email: e.target.value })}
+                  className="px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                />
+                <input
+                  required
+                  placeholder="Phone / WhatsApp *"
+                  value={leadForm.phone}
+                  onChange={(e) => setLeadForm({ ...leadForm, phone: e.target.value })}
+                  className="px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                />
+                {/* Honeypot */}
+                <input
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={leadForm.website_hp}
+                  onChange={(e) => setLeadForm({ ...leadForm, website_hp: e.target.value })}
+                  className="hidden"
+                  aria-hidden="true"
+                />
+                <label className="sm:col-span-2 flex items-center gap-2 text-zinc-600 dark:text-zinc-300">
+                  <input
+                    required
+                    type="checkbox"
+                    checked={leadForm.consentGiven}
+                    onChange={(e) => setLeadForm({ ...leadForm, consentGiven: e.target.checked })}
+                  />
+                  <span>I consent to MinMax Rack Industry Ltd. reviewing these specs for a formal engineering quotation.</span>
+                </label>
+                {leadError && <div className="sm:col-span-2 text-rose-500">{leadError}</div>}
+                <div className="sm:col-span-2">
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold"
+                  >
+                    <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{submitting ? 'Submitting...' : 'Submit BOM for Formal Quote'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const PublicLayoutPlanner: React.FC<ToolsCommonProps> = ({
+  currency,
+  language,
+  dimUnit,
+  onNavigate,
+}) => {
+  const [lengthM, setLengthM] = useState(40);
+  const [widthM, setWidthM] = useState(24);
+  const [clearHeightM, setClearHeightM] = useState(9);
+  const [palletLengthMm, setPalletLengthMm] = useState(1200);
+  const [palletWidthMm, setPalletWidthMm] = useState(1000);
+  const [palletHeightMm, setPalletHeightMm] = useState(1450);
+  const [palletWeightKg, setPalletWeightKg] = useState(1000);
+  const [forklift, setForklift] = useState<ForkliftType>('reach-truck');
+  const [rentPerSqft, setRentPerSqft] = useState(32);
+
+  const roi = useMemo(
+    () =>
+      calculateWarehouseLayoutAndRoi({
+        lengthM,
+        widthM,
+        clearHeightM,
+        palletLengthMm,
+        palletWidthMm,
+        palletHeightMm,
+        palletWeightKg,
+        forklift,
+        warehouseRentPerSqftBdt: rentPerSqft,
+      }),
+    [
+      lengthM,
+      widthM,
+      clearHeightM,
+      palletLengthMm,
+      palletWidthMm,
+      palletHeightMm,
+      palletWeightKg,
+      forklift,
+      rentPerSqft,
+    ]
+  );
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
+      <div className="border-b border-zinc-200 dark:border-zinc-800 pb-5">
+        <div className="inline-flex items-center gap-1.5 text-xs font-mono text-orange-500">
+          <Calculator className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Warehouse Capacity &amp; Space ROI Estimator</span>
+        </div>
+        <h1 className="text-3xl font-display font-bold mt-1">
+          {language === 'en' ? 'Warehouse Layout Planner & ROI Calculator' : 'ওয়্যারহাউস লেআউট ও আরআই ক্যালকুলেটর'}
+        </h1>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
+          Evaluate selective pallet capacity gain versus floor stacking with transparent editable warehouse rent assumptions.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 text-xs">
+          <h2 className="text-sm font-display font-bold">Warehouse &amp; Forklift Inputs</h2>
+          <div className="grid grid-cols-3 gap-3">
+            <label className="space-y-1">
+              <span>Length (m)</span>
+              <input
+                type="number"
+                value={lengthM}
+                onChange={(e) => setLengthM(Number(e.target.value) || 40)}
+                className="w-full px-2.5 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+            </label>
+            <label className="space-y-1">
+              <span>Width (m)</span>
+              <input
+                type="number"
+                value={widthM}
+                onChange={(e) => setWidthM(Number(e.target.value) || 24)}
+                className="w-full px-2.5 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+            </label>
+            <label className="space-y-1">
+              <span>Clear H (m)</span>
+              <input
+                type="number"
+                step="0.5"
+                value={clearHeightM}
+                onChange={(e) => setClearHeightM(Number(e.target.value) || 9)}
+                className="w-full px-2.5 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span>Pallet L × W (mm)</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  type="number"
+                  value={palletLengthMm}
+                  onChange={(e) => setPalletLengthMm(Number(e.target.value) || 1200)}
+                  className="px-2 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                />
+                <input
+                  type="number"
+                  value={palletWidthMm}
+                  onChange={(e) => setPalletWidthMm(Number(e.target.value) || 1000)}
+                  className="px-2 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                />
+              </div>
+            </label>
+            <label className="space-y-1">
+              <span>Pallet Height / Weight</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  type="number"
+                  value={palletHeightMm}
+                  onChange={(e) => setPalletHeightMm(Number(e.target.value) || 1450)}
+                  className="px-2 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                />
+                <input
+                  type="number"
+                  value={palletWeightKg}
+                  onChange={(e) => setPalletWeightKg(Number(e.target.value) || 1000)}
+                  className="px-2 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                />
+              </div>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span>MHE / Forklift Type</span>
+              <select
+                value={forklift}
+                onChange={(e) => setForklift(e.target.value as ForkliftType)}
+                className="w-full px-2.5 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              >
+                <option value="counterbalance">Counterbalance Forklift (3.8m aisle)</option>
+                <option value="reach-truck">Reach Truck (2.85m aisle)</option>
+                <option value="vna-turret">VNA Turret Truck (1.85m aisle)</option>
+                <option value="manual-pallet-jack">Manual / Stacker (2.2m aisle)</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span>Warehouse Rent (BDT / sqft / mo)</span>
+              <input
+                type="number"
+                value={rentPerSqft}
+                onChange={(e) => setRentPerSqft(Number(e.target.value) || 32)}
+                className="w-full px-2.5 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="lg:col-span-7 space-y-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+            <div className="p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div className="text-xs text-zinc-500">Recommended Aisle</div>
+              <div className="text-2xl font-mono font-bold tabular-nums mt-1">
+                {formatLength(roi.recommendedAisleWidthMm, dimUnit)}
+              </div>
+            </div>
+            <div className="p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div className="text-xs text-zinc-500">Rack Pallet Positions</div>
+              <div className="text-2xl font-mono font-bold tabular-nums text-[var(--brand-interactive)] mt-1">
+                {roi.proposedPalletPositions.toLocaleString()}
+              </div>
+              <div className="text-[11px] text-zinc-500">vs {roi.baselineFloorStackPositions} floor stack</div>
+            </div>
+            <div className="p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div className="text-xs text-zinc-500">Capacity Gain</div>
+              <div className="text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+                +{roi.capacityGainPercent}%
+              </div>
+              <div className="text-[11px] text-zinc-500">{roi.verticalLevels} vertical levels</div>
+            </div>
+            <div className="p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div className="text-xs text-zinc-500">Rack Geometry</div>
+              <div className="text-lg font-mono font-bold mt-1">
+                {roi.estimatedRackRows} rows × {roi.baysPerRow} bays
+              </div>
+              <div className="text-[11px] text-zinc-500">{roi.floorAreaSqm} sqm ({roi.floorAreaSqft} sqft)</div>
+            </div>
+            <div className="p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div className="text-xs text-zinc-500">Est. Investment (Verify)</div>
+              <div className="text-lg font-mono font-bold tabular-nums mt-1">
+                {formatMoneyLocalized(roi.indicativeInvestmentBdt, currency, language)}
+              </div>
+            </div>
+            <div className="p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div className="text-xs text-zinc-500">Estimated Payback</div>
+              <div className="text-2xl font-mono font-bold tabular-nums text-orange-500 mt-1">
+                {roi.estimatedPaybackMonths} months
+              </div>
+              <div className="text-[11px] text-zinc-500">
+                ~{formatMoneyLocalized(roi.monthlySpaceSavingsBdt, currency, language)}/mo saved
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-2 text-xs">
+            <div className="font-semibold">Transparent Engineering &amp; ROI Assumptions</div>
+            <ul className="list-disc pl-4 space-y-1 text-zinc-600 dark:text-zinc-400">
+              {roi.assumptions.map((a, i) => (
+                <li key={i}>{a}</li>
+              ))}
+            </ul>
+            <div className="pt-3 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => onNavigate('/contact')}
+                className="px-4 py-2 rounded bg-[var(--brand-primary)] text-white font-semibold"
+              >
+                Book On-Site Laser Layout Survey
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/configurator')}
+                className="px-4 py-2 rounded border border-zinc-300 dark:border-zinc-700"
+              >
+                Open Bay BOM Configurator
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const QUOTE_STAGES: QuoteStage[] = [
+  'Received',
+  'Engineering',
+  'Quoted',
+  'Order',
+  'Production',
+  'Delivery',
+  'Installation',
+];
+
+export const PublicQuoteTracker: React.FC<{ language: Language }> = () => {
+  const [quoteNumber, setQuoteNumber] = useState('QT-2026-1042');
+  const [contact, setContact] = useState('demo@client.example');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    quoteNumber: string;
+    projectTitle: string;
+    currentStage: string;
+    estimatedDispatchDate: string;
+    lastUpdatedNote: string;
+    updatedAt: string;
+  } | null>(null);
+
+  async function handleLookup(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await storageService.lookupQuoteStatus(quoteNumber.trim(), contact.trim());
+      setResult(res.quote);
+    } catch (err) {
+      setResult(null);
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const activeStageIndex = result
+    ? Math.max(0, QUOTE_STAGES.indexOf(result.currentStage as QuoteStage))
+    : -1;
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-8">
+      <div className="space-y-2 text-center">
+        <div className="inline-flex items-center gap-1.5 text-xs font-mono text-emerald-600 dark:text-emerald-400">
+          <SearchCheck className="w-4 h-4" aria-hidden="true" />
+          <span>Live ERP Dispatch &amp; Order Tracker</span>
+        </div>
+        <h1 className="text-3xl font-display font-bold">Customer Quote &amp; Order Tracker</h1>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Enter your MinMax Quotation Number and the registered email or phone number to view live Gazipur plant progress.
+        </p>
+      </div>
+
+      <form
+        onSubmit={handleLookup}
+        className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-xs"
+      >
+        <label className="space-y-1">
+          <span className="font-medium">Quotation / Order Number</span>
+          <input
+            required
+            value={quoteNumber}
+            onChange={(e) => setQuoteNumber(e.target.value)}
+            placeholder="e.g. QT-2026-1042"
+            className="w-full px-3 py-2.5 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="font-medium">Email or Phone</span>
+          <input
+            required
+            value={contact}
+            onChange={(e) => setContact(e.target.value)}
+            placeholder="demo@client.example"
+            className="w-full px-3 py-2.5 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={loading}
+          className="px-4 py-2.5 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold"
+        >
+          {loading ? 'Checking ERP...' : 'Check Live Status'}
+        </button>
+      </form>
+
+      {error && (
+        <div className="p-4 rounded border border-rose-500/40 bg-rose-500/10 text-xs text-rose-600 dark:text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {result && (
+        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+            <div>
+              <div className="text-xs font-mono text-[var(--brand-interactive)]">{result.quoteNumber}</div>
+              <h2 className="text-lg font-display font-bold mt-0.5">{result.projectTitle}</h2>
+            </div>
+            <div className="text-xs text-right">
+              <div className="text-zinc-500">Est. Dispatch Date</div>
+              <div className="font-mono font-bold">{formatDateDDMMYYYY(result.estimatedDispatchDate)}</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 text-xs">
+            {QUOTE_STAGES.map((stage, idx) => {
+              const done = idx <= activeStageIndex;
+              const current = idx === activeStageIndex;
+              return (
+                <div
+                  key={stage}
+                  className={`p-3 rounded border text-center ${
+                    current
+                      ? 'border-[var(--brand-primary)] bg-[#375F9C]/15 font-bold text-[var(--brand-interactive)]'
+                      : done
+                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-400'
+                  }`}
+                >
+                  <div className="font-mono text-[10px]">0{idx + 1}</div>
+                  <div className="mt-1">{stage}</div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="p-4 rounded bg-zinc-50 dark:bg-zinc-900/70 text-xs space-y-1">
+            <div className="font-semibold">Latest Plant / Engineering Update:</div>
+            <div className="text-zinc-600 dark:text-zinc-300">{result.lastUpdatedNote}</div>
+            <div className="text-[11px] font-mono text-zinc-500 pt-1">
+              Updated: {formatDateDDMMYYYY(result.updatedAt)} (Asia/Dhaka)
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

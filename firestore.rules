@@ -1,0 +1,183 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Reusable Security Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'junayedsorkar@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUserPreference(data, uid) {
+      return data.keys().hasAll(['ownerUid', 'displayName', 'preferredConcern', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'displayName', 'preferredConcern', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.preferredConcern in ['comp-rack', 'comp-corp', 'comp-care', 'comp-furn']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidWorkspaceLink(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'workspaceType', 'googleFileId', 'title',
+          'erpModule', 'webViewUrl', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'workspaceType', 'googleFileId', 'title',
+          'erpModule', 'webViewUrl', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.workspaceType in ['doc', 'slide', 'form', 'sheet', 'drive_file']
+        && isValidId(data.googleFileId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.erpModule in ['documents', 'sales', 'quality', 'production', 'website-cms']
+        && data.webViewUrl is string
+        && data.webViewUrl.size() >= 12
+        && data.webViewUrl.size() <= 500
+        && data.webViewUrl.matches('^https://(docs|drive|slides)\\.google\\.com/.*$')
+        && data.status in ['active', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRackProjectNote(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'title', 'concernCode', 'summary',
+          'linkedDocId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'title', 'concernCode', 'summary',
+          'linkedDocId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.concernCode in ['comp-rack', 'comp-corp', 'comp-care', 'comp-furn']
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 1000
+        && data.linkedDocId is string
+        && data.linkedDocId.size() <= 128
+        && (data.linkedDocId.size() == 0 || isValidId(data.linkedDocId))
+        && data.status in ['open', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Owner-isolated user preferences (PII-free)
+    match /user_settings/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == userId));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidUserPreference(incoming(), userId);
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidUserPreference(incoming(), userId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredConcern', 'updatedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Linked Google Docs, Slides, Forms & Drive Assets
+    match /workspace_links/{linkId} {
+      allow get: if isValidId(linkId) && (isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(linkId)
+        && isVerifiedUser()
+        && isValidWorkspaceLink(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(linkId)
+        && isVerifiedUser()
+        && isValidWorkspaceLink(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().ownerUid == request.auth.uid
+            && existing().status != 'archived'
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'erpModule', 'updatedAt'])
+              || (
+                incoming().status == 'archived'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(linkId) && (isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+    }
+
+    // Synchronized Rack Project Engineering & Quotation Notes
+    match /rack_project_notes/{noteId} {
+      allow get: if isValidId(noteId) && (isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(noteId)
+        && isVerifiedUser()
+        && isValidRackProjectNote(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(noteId)
+        && isVerifiedUser()
+        && isValidRackProjectNote(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().ownerUid == request.auth.uid
+            && existing().status != 'archived'
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'concernCode', 'summary', 'linkedDocId', 'updatedAt'])
+              || (
+                incoming().status == 'archived'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(noteId) && (isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+    }
+  }
+}

@@ -1,0 +1,994 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Bell,
+  Building2,
+  CheckSquare,
+  ClipboardList,
+  Factory,
+  FileText,
+  Globe,
+  Home,
+  Languages,
+  LogOut,
+  MapPin,
+  Menu,
+  Moon,
+  Network,
+  Package,
+  Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sun,
+  TrendingUp,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
+import {
+  CurrencyCode,
+  DimensionUnit,
+  Language,
+  ModuleId,
+  PublicSitePayload,
+  ThemeMode,
+  WeightUnit,
+} from './core/types';
+import { t } from './core/i18n';
+import { canAccessModule } from './core/rbac';
+import { normalizePublicRoutePath } from './core/publicPortal';
+import { applyBrandCssVariables, DEFAULT_LOGO_PALETTE } from './config/brand';
+import { DemoAccountHint, ErpBootstrapPayload, storageService } from './services/storageService';
+import { BrandLogo } from './components/BrandLogo';
+import { PublicLayout } from './components/public/PublicLayout';
+import { PublicHome } from './components/public/PublicHome';
+import { PublicCatalog } from './components/public/PublicCatalog';
+import { PublicConfigurator, PublicLayoutPlanner, PublicQuoteTracker } from './components/public/PublicTools';
+import { PublicSecondaryPages } from './components/public/PublicSecondaryPages';
+import { ErpLogin } from './components/ErpLogin';
+import { EmployeeHome } from './components/EmployeeHome';
+import { OrgChartView } from './components/OrgChartView';
+import { EmployeeDirectory } from './components/EmployeeDirectory';
+import { RequestsWorkflowView } from './components/RequestsWorkflowView';
+import { AuditLogView } from './components/AuditLogView';
+import { NotificationsView, SettingsView } from './components/NotificationsAndSettings';
+import { BrandKitAdmin } from './components/BrandKitAdmin';
+import { LogoTestSheet } from './components/LogoTestSheet';
+import { ClientShowcaseManager } from './components/ClientShowcaseManager';
+import { WebsiteCmsView } from './components/WebsiteCmsView';
+import { ModulePlaceholder } from './components/ModulePlaceholder';
+import { CommandPalette } from './components/CommandPalette';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { WorkspaceHubView } from './components/WorkspaceHubView';
+import { AdminModuleView } from './components/AdminModuleView';
+import { LocationTrackerView, NonMdLocationStatusBar } from './components/LocationTrackerView';
+import { HrCareersModuleView } from './components/HrCareersModuleView';
+import { ScrollUpDownControl } from './components/ScrollUpDownControl';
+import { SupplyChainQrView } from './components/SupplyChainQrView';
+import { ProductionQrView } from './components/ProductionQrView';
+
+const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'home', icon: Home },
+  { id: 'org-chart', icon: Network },
+  { id: 'employees', icon: Users },
+  { id: 'location-tracker', icon: MapPin },
+  { id: 'requests', icon: ClipboardList },
+  { id: 'brand-kit', icon: Palette },
+  { id: 'brand-test', icon: ShieldCheck },
+  { id: 'audit-log', icon: ShieldCheck },
+  { id: 'notifications', icon: Bell },
+  { id: 'settings', icon: Settings },
+];
+
+const SUITE_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'sales', icon: TrendingUp },
+  { id: 'website-cms', icon: Globe },
+  { id: 'finance', icon: Wallet },
+  { id: 'supply-chain', icon: Package },
+  { id: 'production', icon: Factory },
+  { id: 'quality', icon: CheckSquare },
+  { id: 'hr', icon: Building2 },
+  { id: 'admin', icon: FileText },
+  { id: 'documents', icon: FileText },
+];
+
+function parseRouteFromPath(pathname: string): { isApp: boolean; moduleId: ModuleId; publicPath: string } {
+  const normalized = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
+  if (!normalized.startsWith('/app')) {
+    return { isApp: false, moduleId: 'home', publicPath: normalizePublicRoutePath(normalized || '/') };
+  }
+  const restParts = normalized.replace(/^\/app\/?/, '').split('/').filter(Boolean);
+  if (restParts[0] === 'brand' && restParts[1] === 'test') {
+    return { isApp: true, moduleId: 'brand-test', publicPath: '/' };
+  }
+  const rest = restParts[0] as ModuleId;
+  const allIds = [...PHASE1_NAV, ...SUITE_NAV].map((i) => i.id);
+  return {
+    isApp: true,
+    moduleId: allIds.includes(rest) ? rest : 'home',
+    publicPath: '/',
+  };
+}
+
+function getTitleForPublicPath(path: string, brand: string): string {
+  if (path === '/') return `${brand} — Leading Warehouse Rack & Industrial Storage Manufacturer in Bangladesh`;
+  if (path.startsWith('/products/')) return `Product Specification | ${brand}`;
+  if (path === '/products') return `Products Catalog | ${brand}`;
+  if (path === '/about') return `About Us | ${brand}`;
+  if (path === '/company') return `Our Company | ${brand}`;
+  if (path === '/leadership') return `Leadership | ${brand}`;
+  if (path === '/team') return `Leadership & Team | ${brand}`;
+  if (path === '/career') return `Careers | ${brand}`;
+  if (path === '/news') return `News & Updates | ${brand}`;
+  if (path === '/solutions') return `Storage Solutions | ${brand}`;
+  if (path === '/industries') return `Industries We Serve | ${brand}`;
+  if (path === '/factory') return `Our Factory | ${brand}`;
+  if (path === '/process') return `Manufacturing Process | ${brand}`;
+  if (path === '/engineering') return `Engineering & Design | ${brand}`;
+  if (path === '/configurator') return `Interactive Rack Configurator | ${brand}`;
+  if (path === '/layout-planner') return `Warehouse Layout Planner & ROI | ${brand}`;
+  if (path === '/quote-tracker') return `Customer Quote & Order Tracker | ${brand}`;
+  if (path === '/clients') return `Clients & Partners | ${brand}`;
+  if (path === '/projects') return `Projects Portfolio | ${brand}`;
+  if (path === '/case-studies') return `Case Studies | ${brand}`;
+  if (path === '/quality') return `Quality Assurance | ${brand}`;
+  if (path === '/blog') return `Blog & Insights | ${brand}`;
+  if (path === '/brochures') return `Download Brochure | ${brand}`;
+  if (path === '/consultation') return `Book a Consultation | ${brand}`;
+  if (path === '/complaints') return `Customer Complaints | ${brand}`;
+  if (path === '/contact') return `Contact Us | ${brand}`;
+  return `${brand} — Warehouse Racks & Industrial Systems`;
+}
+
+export default function App() {
+  const initialPrefs = storageService.getPreferences();
+  const [language, setLanguage] = useState<Language>(initialPrefs.language);
+  const [currency, setCurrency] = useState<CurrencyCode>(initialPrefs.currency);
+  const [theme, setTheme] = useState<ThemeMode>(initialPrefs.theme);
+  const [activeCompanyId, setActiveCompanyId] = useState<string>(initialPrefs.activeCompanyId);
+  const [consolidatedMode, setConsolidatedMode] = useState<boolean>(initialPrefs.consolidatedMode);
+  const [dimUnit, setDimUnit] = useState<DimensionUnit>('mm');
+  const [weightUnit, setWeightUnit] = useState<WeightUnit>('kg');
+
+  const initialRoute = parseRouteFromPath(window.location.pathname);
+  const [isAppRoute, setIsAppRoute] = useState<boolean>(initialRoute.isApp);
+  const [activeModule, setActiveModule] = useState<ModuleId>(initialRoute.moduleId);
+  const [publicPath, setPublicPath] = useState<string>(initialRoute.publicPath);
+
+  const [siteData, setSiteData] = useState<PublicSitePayload | null>(null);
+  const [bootstrap, setBootstrap] = useState<ErpBootstrapPayload | null>(null);
+  const [loadingSession, setLoadingSession] = useState<boolean>(storageService.hasSession());
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [showNewRequestModal, setShowNewRequestModal] = useState(false);
+  const [demoAccounts, setDemoAccounts] = useState<DemoAccountHint[]>([]);
+  const [environment, setEnvironment] = useState<string>(
+    String(import.meta.env.VITE_APP_ENV || '').trim().toLowerCase() === 'production' ? 'production' : 'trial'
+  );
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
+  const gmpQuotaBanner = gmpQuotaExceeded ? (
+    <div
+      role="alert"
+      data-testid="gmp-quota-banner"
+      className="sticky top-0 z-50 bg-amber-50 dark:bg-amber-950/95 border-b border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-100 text-xs px-4 py-2 flex items-center justify-between gap-3 no-print"
+    >
+      <span>
+        Google Maps demo quota exceeded or authentication failed.{' '}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold"
+        >
+          Configure your Maps API key &amp; quota →
+        </a>
+      </span>
+      <button
+        type="button"
+        onClick={() => setGmpQuotaExceeded(false)}
+        aria-label="Dismiss Google Maps quota banner"
+        className="px-2 py-0.5 rounded border border-amber-400/60 hover:bg-amber-200/40 shrink-0"
+      >
+        Dismiss
+      </button>
+    </div>
+  ) : null;
+
+  const copy = t(language);
+  const activeColors = bootstrap?.brandKit.colors ?? siteData?.brandKit.colors ?? DEFAULT_LOGO_PALETTE;
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+      root.style.colorScheme = 'dark';
+    } else {
+      root.classList.remove('dark');
+      root.style.colorScheme = 'light';
+    }
+    applyBrandCssVariables(activeColors, theme);
+    storageService.savePreferences({
+      language,
+      currency,
+      theme,
+      activeCompanyId,
+      consolidatedMode,
+    });
+  }, [theme, language, currency, activeCompanyId, consolidatedMode, activeColors]);
+
+  useEffect(() => {
+    const onPop = () => {
+      const parsed = parseRouteFromPath(window.location.pathname);
+      setIsAppRoute(parsed.isApp);
+      setActiveModule(parsed.moduleId);
+      setPublicPath(parsed.publicPath);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    if (!isAppRoute) {
+      document.title = getTitleForPublicPath(publicPath, siteData?.companyProfile.brandName || 'MinMax Family');
+    } else {
+      document.title = `ERP Workspace — ${copy.modules[activeModule]} | MinMax Family`;
+    }
+  }, [isAppRoute, publicPath, activeModule, siteData, copy.modules]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && isAppRoute && bootstrap) {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAppRoute, bootstrap]);
+
+  const refreshPublicSite = useCallback(() => {
+    storageService
+      .fetchPublicSiteData()
+      .then((payload) => {
+        setSiteData(payload);
+        if (payload?.environment) setEnvironment(payload.environment);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshPublicSite();
+    storageService
+      .getDemoAccounts()
+      .then((res) => {
+        setDemoAccounts(Array.isArray(res?.accounts) ? res.accounts : []);
+        if (res?.environment) setEnvironment(res.environment);
+      })
+      .catch(() => {
+        setDemoAccounts([]);
+      });
+
+    if (storageService.hasSession()) {
+      storageService
+        .fetchBootstrap(activeCompanyId, consolidatedMode)
+        .then((payload) => setBootstrap(payload))
+        .catch(() => {
+          storageService.clearSession();
+          setBootstrap(null);
+        })
+        .finally(() => setLoadingSession(false));
+    } else {
+      setLoadingSession(false);
+    }
+  }, [refreshPublicSite, activeCompanyId, consolidatedMode]);
+
+  const navigatePublic = useCallback((pathWithQuery: string) => {
+    const cleanUrl = pathWithQuery.startsWith('/') ? pathWithQuery : `/${pathWithQuery}`;
+    const [pathnameOnly] = cleanUrl.split('?');
+    const normalizedPath = normalizePublicRoutePath(pathnameOnly === '/' ? '/' : pathnameOnly.replace(/\/+$/, ''));
+    const querySuffix = cleanUrl.includes('?') ? `?${cleanUrl.split('?')[1]}` : '';
+    const finalUrl = `${normalizedPath}${querySuffix}`;
+    if (window.location.pathname + window.location.search !== finalUrl) {
+      window.history.pushState({}, '', finalUrl);
+    }
+    setIsAppRoute(false);
+    setPublicPath(normalizedPath);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const navigateApp = useCallback((mod: ModuleId = 'home') => {
+    const nextPath = mod === 'brand-test' ? '/app/brand/test' : `/app/${mod}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setIsAppRoute(true);
+    setActiveModule(mod);
+    setMobileMenuOpen(false);
+  }, []);
+
+  const handleBootstrapUpdated = useCallback(
+    (payload: ErpBootstrapPayload) => {
+      setBootstrap(payload);
+      refreshPublicSite();
+    },
+    [refreshPublicSite]
+  );
+
+  // Public Website Router
+  if (!isAppRoute) {
+    if (!siteData) {
+      return (
+        <div className="min-h-screen bg-[var(--surface-canvas)] flex items-center justify-center text-sm text-[var(--text-secondary)]">
+          Loading MinMax Family...
+        </div>
+      );
+    }
+
+    const queryCat = new URLSearchParams(window.location.search).get('category') || '';
+    const isProductDetail = publicPath.startsWith('/products/');
+    const productSlug = isProductDetail ? publicPath.replace('/products/', '') : undefined;
+
+    let pageNode: React.ReactNode;
+    if (publicPath === '/' || publicPath === '') {
+      pageNode = <PublicHome siteData={siteData} language={language} onNavigate={navigatePublic} />;
+    } else if (publicPath === '/products' || isProductDetail) {
+      pageNode = (
+        <PublicCatalog
+          siteData={siteData}
+          language={language}
+          dimUnit={dimUnit}
+          weightUnit={weightUnit}
+          slug={productSlug}
+          initialCategorySlug={queryCat}
+          onNavigate={navigatePublic}
+        />
+      );
+    } else if (publicPath === '/configurator') {
+      pageNode = (
+        <PublicConfigurator
+          siteData={siteData}
+          language={language}
+          currency={currency}
+          dimUnit={dimUnit}
+          weightUnit={weightUnit}
+          onNavigate={navigatePublic}
+        />
+      );
+    } else if (publicPath === '/layout-planner') {
+      pageNode = (
+        <PublicLayoutPlanner
+          siteData={siteData}
+          language={language}
+          currency={currency}
+          dimUnit={dimUnit}
+          weightUnit={weightUnit}
+          onNavigate={navigatePublic}
+        />
+      );
+    } else if (publicPath === '/quote-tracker') {
+      pageNode = <PublicQuoteTracker language={language} />;
+    } else {
+      pageNode = (
+        <PublicSecondaryPages
+          route={publicPath}
+          siteData={siteData}
+          language={language}
+          onNavigate={navigatePublic}
+        />
+      );
+    }
+
+    return (
+      <>
+        {gmpQuotaBanner}
+        <PublicLayout
+          siteData={siteData}
+          currentPath={publicPath}
+          language={language}
+          currency={currency}
+          theme={theme}
+          dimUnit={dimUnit}
+          weightUnit={weightUnit}
+          onNavigate={navigatePublic}
+          onEnterErp={() => navigateApp('home')}
+          onToggleLanguage={() => setLanguage((l) => (l === 'en' ? 'bn' : 'en'))}
+          onChangeCurrency={setCurrency}
+          onToggleTheme={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
+          onToggleUnits={() => {
+            setDimUnit((u) => (u === 'mm' ? 'in' : 'mm'));
+            setWeightUnit((u) => (u === 'kg' ? 'lb' : 'kg'));
+          }}
+        >
+          {pageNode}
+        </PublicLayout>
+      </>
+    );
+  }
+
+  // ERP Loading / Login Gates
+  if (loadingSession) {
+    return (
+      <div className="min-h-screen bg-[var(--surface-canvas)] flex items-center justify-center text-sm text-[var(--text-secondary)]">
+        Loading MinMax Family ERP workspace...
+      </div>
+    );
+  }
+
+  if (!bootstrap) {
+    return (
+      <ErpLogin
+        language={language}
+        environment={environment}
+        onAuthenticated={(payload) => {
+          setBootstrap(payload);
+          navigateApp(activeModule);
+        }}
+        onBackToWebsite={() => navigatePublic('/')}
+      />
+    );
+  }
+
+  const unreadCount = bootstrap.notifications.filter((n) => !n.read).length;
+
+  async function handleSwitchCompany(nextCompanyId: string, nextConsolidated: boolean) {
+    setActiveCompanyId(nextCompanyId);
+    setConsolidatedMode(nextConsolidated);
+    try {
+      const updated = await storageService.fetchBootstrap(nextCompanyId, nextConsolidated);
+      setBootstrap(updated);
+    } catch {
+      // keep state
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] flex flex-col">
+      {gmpQuotaBanner}
+      {bootstrap.environment === 'trial' && (
+        <div
+          className="text-white text-xs font-medium py-1 px-4 text-center no-print"
+          style={{ backgroundColor: 'var(--brand-secondary)' }}
+        >
+          {copy.trialBanner}
+        </div>
+      )}
+
+      <div className="flex-1 flex min-h-0">
+        {/* Desktop Sidebar: strictly neutral #F8FAFC / #0B0D12 so blue logo stands out without extra shadows */}
+        <aside
+          className={`hidden lg:flex ${
+            sidebarCollapsed ? 'lg:w-20' : 'lg:w-64'
+          } lg:flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] shrink-0 transition-all no-print`}
+        >
+          <div className="h-16 px-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => navigateApp('home')}
+              aria-label="MinMax Family – ERP Home"
+              className="flex items-center py-1 min-w-0 flex-1 overflow-hidden"
+            >
+              {sidebarCollapsed ? (
+                <BrandLogo
+                  variant="icon"
+                  iconSrc={bootstrap.brandKit.logoIconUrl}
+                  alt="MinMax Family Icon"
+                  showBrandText={false}
+                  imgClassName="h-8 w-8"
+                />
+              ) : (
+                <BrandLogo
+                  variant="auto"
+                  lightSrc={bootstrap.brandKit.logoFullLightUrl}
+                  darkSrc={bootstrap.brandKit.logoFullDarkUrl}
+                  alt="MinMax Family – ERP Home"
+                  brandText="MinMax Family"
+                  className="gap-2 min-w-0 max-w-full"
+                  imgClassName="h-7 w-auto"
+                  brandTextClassName="text-[13px]"
+                />
+              )}
+            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              {!sidebarCollapsed && (
+                <button
+                  type="button"
+                  title="Open Public Website"
+                  aria-label="Open Public Website"
+                  onClick={() => navigatePublic('/')}
+                  className="p-1.5 rounded hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--brand-interactive)] transition-colors"
+                >
+                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                onClick={() => setSidebarCollapsed((c) => !c)}
+                className="p-1.5 rounded hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)]"
+              >
+                {sidebarCollapsed ? <PanelLeftOpen className="w-3.5 h-3.5" /> : <PanelLeftClose className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          </div>
+
+          <nav aria-label="ERP Modules" className="flex-1 overflow-y-auto p-3 space-y-5">
+            <div>
+              {!sidebarCollapsed && (
+                <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-slate-400">
+                  {copy.common.phase1Foundation}
+                </div>
+              )}
+              <div className="space-y-0.5">
+                {PHASE1_NAV.filter((item) => canAccessModule(bootstrap.viewer as any, item.id)).map((item) => {
+                  const Icon = item.icon;
+                  const active = activeModule === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={copy.modules[item.id]}
+                      onClick={() => navigateApp(item.id)}
+                      className={`w-full flex items-center ${
+                        sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-2.5'
+                      } py-2 rounded-md text-xs font-medium transition-colors ${
+                        active
+                          ? 'text-white'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#181C26]'
+                      }`}
+                      style={active ? { backgroundColor: 'var(--brand-primary)' } : undefined}
+                    >
+                      <span className="flex items-center gap-2.5 truncate">
+                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        {!sidebarCollapsed && <span className="truncate">{copy.modules[item.id]}</span>}
+                      </span>
+                      {!sidebarCollapsed && item.id === 'notifications' && unreadCount > 0 && (
+                        <span className="font-mono text-[11px] tabular-nums">{unreadCount}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              {!sidebarCollapsed && (
+                <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-slate-400">
+                  {copy.common.comingPhase}
+                </div>
+              )}
+              <div className="space-y-0.5">
+                {SUITE_NAV.filter((item) => canAccessModule(bootstrap.viewer as any, item.id)).map((item) => {
+                  const Icon = item.icon;
+                  const active = activeModule === item.id;
+                  const isLiveModule =
+                    item.id === 'sales' ||
+                    item.id === 'website-cms' ||
+                    item.id === 'supply-chain' ||
+                    item.id === 'production' ||
+                    item.id === 'admin' ||
+                    item.id === 'documents' ||
+                    item.id === 'hr';
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={copy.modules[item.id]}
+                      onClick={() => navigateApp(item.id)}
+                      className={`w-full flex items-center ${
+                        sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-2.5'
+                      } gap-2 py-2 rounded-md text-xs font-medium transition-colors ${
+                        active
+                          ? 'text-white'
+                          : isLiveModule
+                          ? 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#181C26]'
+                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#181C26]/70'
+                      }`}
+                      style={active ? { backgroundColor: 'var(--brand-primary)' } : undefined}
+                    >
+                      <span className="flex items-center gap-2.5 truncate">
+                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        {!sidebarCollapsed && <span className="truncate">{copy.modules[item.id]}</span>}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </nav>
+
+          {/* Active User Footer */}
+          <div className="p-3 border-t border-[var(--border-subtle)] space-y-2">
+            {!sidebarCollapsed && (
+              <>
+                <div className="text-xs">
+                  <div className="font-semibold truncate">
+                    {language === 'bn' ? bootstrap.viewer.nameBn : bootstrap.viewer.nameEn}
+                  </div>
+                  <div className="text-[var(--text-secondary)] truncate">
+                    {copy.roles[bootstrap.viewer.role]}
+                  </div>
+                </div>
+
+                {bootstrap.environment === 'trial' && Array.isArray(demoAccounts) && demoAccounts.length > 0 && (
+                  <select
+                    aria-label="Quick switch demo role"
+                    value={bootstrap.viewer.id}
+                    onChange={async (e) => {
+                      const payload = await storageService.switchDemoRole(e.target.value);
+                      setBootstrap(payload);
+                    }}
+                    className="w-full px-2 py-1.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                  >
+                    {demoAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.role}: {acc.nameEn}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
+            )}
+
+            <button
+              type="button"
+              title={copy.common.signOut}
+              onClick={async () => {
+                await storageService.logout();
+                setBootstrap(null);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
+            >
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              {!sidebarCollapsed && <span>{copy.common.signOut}</span>}
+            </button>
+          </div>
+        </aside>
+
+        {/* Main Workspace Column */}
+        <div className="flex-1 flex flex-col min-w-0">
+          {/* Workspace Header */}
+          <header className="min-h-14 px-4 sm:px-6 py-2 border-b border-[var(--border-subtle)] bg-[var(--surface-card)] flex flex-wrap items-center justify-between gap-3 no-print">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                aria-label="Open navigation menu"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden p-1.5 rounded border border-[var(--border-subtle)]"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+              <div className="lg:hidden shrink-0">
+                <BrandLogo
+                  variant="icon"
+                  iconSrc={bootstrap.brandKit.logoIconUrl}
+                  alt="MinMax Family"
+                  brandText="MinMax Family"
+                  brandTextClassName="text-sm"
+                  imgClassName="h-8 w-8"
+                />
+              </div>
+              <div className="text-xs text-[var(--text-secondary)] truncate">
+                <span>ERP</span>
+                <span aria-hidden="true"> / </span>
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {copy.modules[activeModule]}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {/* Group Company Switcher */}
+              <select
+                aria-label="Switch MinMax Family concern"
+                value={bootstrap.activeCompanyId}
+                onChange={(e) => handleSwitchCompany(e.target.value, consolidatedMode)}
+                className="px-2.5 py-1.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] max-w-[190px]"
+              >
+                {bootstrap.companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nameEn}
+                  </option>
+                ))}
+              </select>
+
+              {bootstrap.roleCapabilities.canViewConsolidatedGroup && (
+                <label className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consolidatedMode}
+                    onChange={(e) => handleSwitchCompany(activeCompanyId, e.target.checked)}
+                  />
+                  <span>Consolidated</span>
+                </label>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="Open global search"
+                className="inline-flex items-center gap-2 px-3 py-1.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] whitespace-nowrap"
+              >
+                <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Search</span>
+                <span className="font-mono text-[10px] text-slate-400">⌘K</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setLanguage((l) => (l === 'en' ? 'bn' : 'en'))}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] whitespace-nowrap"
+              >
+                <Languages className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{language === 'en' ? 'বাংলা' : 'EN'}</span>
+              </button>
+
+              <button
+                type="button"
+                aria-label="Toggle dark or light theme"
+                onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
+                className="p-1.5 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
+              >
+                {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+            </div>
+          </header>
+
+          {/* Main Viewport */}
+          <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+            {bootstrap.viewer.role !== 'MD' && (
+              <NonMdLocationStatusBar
+                viewer={bootstrap.viewer}
+                language={language}
+                onUpdated={handleBootstrapUpdated}
+              />
+            )}
+
+            {activeModule === 'home' && (
+              <EmployeeHome
+                data={bootstrap}
+                language={language}
+                currency={currency}
+                onNavigate={(mod) => navigateApp(mod)}
+                onOpenNewRequest={() => {
+                  setShowNewRequestModal(true);
+                  navigateApp('requests');
+                }}
+              />
+            )}
+
+            {activeModule === 'org-chart' && (
+              <OrgChartView
+                data={bootstrap}
+                language={language}
+                onCreateDepartment={async (p) =>
+                  handleBootstrapUpdated(await storageService.createDepartment({ ...p, companyId: bootstrap.activeCompanyId }))
+                }
+                onCreateSubDepartment={async (p) =>
+                  handleBootstrapUpdated(await storageService.createSubDepartment({ ...p, companyId: bootstrap.activeCompanyId }))
+                }
+                onReassignSupervisor={async (p) =>
+                  handleBootstrapUpdated(await storageService.reassignSupervisor(p))
+                }
+                onToggleLeave={async (p) =>
+                  handleBootstrapUpdated(await storageService.toggleLeaveDelegation(p))
+                }
+              />
+            )}
+
+            {activeModule === 'employees' && (
+              <EmployeeDirectory data={bootstrap} language={language} currency={currency} />
+            )}
+
+            {activeModule === 'requests' && (
+              <RequestsWorkflowView
+                data={bootstrap}
+                language={language}
+                currency={currency}
+                showNewModal={showNewRequestModal}
+                onSetShowNewModal={setShowNewRequestModal}
+                onCreateRequest={async (p) => handleBootstrapUpdated(await storageService.createRequest(p))}
+                onActOnRequest={async (id, action, comment) =>
+                  handleBootstrapUpdated(await storageService.actOnRequest(id, action, comment))
+                }
+                onEscalateSla={async () => {
+                  const res = await storageService.triggerSlaEscalation();
+                  handleBootstrapUpdated(res.bootstrap);
+                  return res.escalatedCount;
+                }}
+                onSaveRule={async (r) => handleBootstrapUpdated(await storageService.saveApprovalRule(r))}
+              />
+            )}
+
+            {activeModule === 'brand-kit' && (
+              <BrandKitAdmin
+                data={bootstrap}
+                language={language}
+                onUpdated={handleBootstrapUpdated}
+                onOpenLogoTestSheet={() => navigateApp('brand-test')}
+              />
+            )}
+
+            {activeModule === 'brand-test' && (
+              <LogoTestSheet
+                data={bootstrap}
+                onBackToBrandKit={() => navigateApp('brand-kit')}
+              />
+            )}
+
+            {activeModule === 'sales' && (
+              <ClientShowcaseManager
+                data={bootstrap}
+                language={language}
+                onUpdated={handleBootstrapUpdated}
+              />
+            )}
+
+            {activeModule === 'website-cms' && (
+              <WebsiteCmsView
+                data={bootstrap}
+                language={language}
+                onUpdated={handleBootstrapUpdated}
+              />
+            )}
+
+            {activeModule === 'audit-log' && (
+              <AuditLogView
+                data={bootstrap}
+                language={language}
+                onVerifyChain={() => storageService.verifyAuditChainIntegrity()}
+              />
+            )}
+
+            {activeModule === 'notifications' && (
+              <NotificationsView
+                data={bootstrap}
+                language={language}
+                onMarkRead={async (id) => handleBootstrapUpdated(await storageService.markNotificationRead(id))}
+                onNavigate={(mod) => navigateApp(mod)}
+              />
+            )}
+
+            {activeModule === 'settings' && (
+              <SettingsView
+                data={bootstrap}
+                language={language}
+                currency={currency}
+                theme={theme}
+                onChangeLanguage={setLanguage}
+                onChangeCurrency={setCurrency}
+                onChangeTheme={setTheme}
+                onExportBackup={async () => {
+                  const payload = await storageService.exportBackupJson();
+                  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `minmax-erp-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                onImportBackup={async (json) => handleBootstrapUpdated(await storageService.importBackupJson(json))}
+                onResetDemo={async () => handleBootstrapUpdated(await storageService.resetDemoData())}
+                onOpenWorkspaceHub={() => navigateApp('documents')}
+              />
+            )}
+
+            {activeModule === 'documents' && (
+              <ErrorBoundary fallbackTitle="Document Vault & Google Workspace Error">
+                <WorkspaceHubView data={bootstrap} language={language} />
+              </ErrorBoundary>
+            )}
+
+            {activeModule === 'admin' && (
+              <ErrorBoundary fallbackTitle="Admin & Facilities Email Inbox Error">
+                <AdminModuleView
+                  data={bootstrap}
+                  language={language}
+                  onOpenWorkspaces={() => navigateApp('documents')}
+                />
+              </ErrorBoundary>
+            )}
+
+            {activeModule === 'location-tracker' && (
+              <LocationTrackerView data={bootstrap} language={language} />
+            )}
+
+            {activeModule === 'hr' && (
+              <HrCareersModuleView
+                data={bootstrap}
+                language={language}
+                theme={theme}
+                onUpdated={handleBootstrapUpdated}
+              />
+            )}
+
+            {activeModule === 'supply-chain' && (
+              <SupplyChainQrView
+                data={bootstrap}
+                language={language}
+                theme={theme}
+                onUpdated={handleBootstrapUpdated}
+                onOpenNotifications={() => navigateApp('notifications')}
+              />
+            )}
+
+            {activeModule === 'production' && (
+              <ProductionQrView
+                data={bootstrap}
+                language={language}
+                onUpdated={handleBootstrapUpdated}
+              />
+            )}
+
+            {['finance', 'quality'].includes(activeModule) && (
+              <ModulePlaceholder
+                moduleId={activeModule}
+                language={language}
+                onBackHome={() => navigateApp('home')}
+              />
+            )}
+          </main>
+        </div>
+      </div>
+
+      <ScrollUpDownControl routeKey={`erp-${activeModule}`} />
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden bg-black/60 flex">
+          <div className="w-72 bg-[var(--surface-sidebar)] h-full flex flex-col p-4 space-y-4 overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+              <BrandLogo
+                variant="auto"
+                lightSrc={bootstrap.brandKit.logoFullLightUrl}
+                darkSrc={bootstrap.brandKit.logoFullDarkUrl}
+                alt="MinMax Rack Industry Ltd."
+                imgClassName="h-9 w-auto"
+              />
+              <button type="button" aria-label="Close navigation menu" onClick={() => setMobileMenuOpen(false)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-1">
+              {[...PHASE1_NAV, ...SUITE_NAV]
+                .filter((item) => canAccessModule(bootstrap.viewer as any, item.id))
+                .map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateApp(item.id)}
+                    className={`w-full text-left px-3 py-2 rounded text-xs font-medium ${
+                      activeModule === item.id
+                        ? 'text-white'
+                        : 'text-slate-700 dark:text-slate-300'
+                    }`}
+                    style={activeModule === item.id ? { backgroundColor: 'var(--brand-primary)' } : undefined}
+                  >
+                    {copy.modules[item.id]}
+                  </button>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <CommandPalette
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        data={bootstrap}
+        language={language}
+        onNavigate={(mod) => navigateApp(mod)}
+      />
+    </div>
+  );
+}
