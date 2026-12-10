@@ -8,11 +8,14 @@ import {
   QrCode,
   ScanLine,
   Search,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   Language,
   ProductionStage,
   ProductionWorkOrder,
+  ThemeMode,
 } from '../core/types';
 import {
   PRODUCTION_STAGES,
@@ -22,18 +25,22 @@ import {
   parseQrPayloadString,
 } from '../core/qrInventory';
 import { formatDateDDMMYYYY } from '../core/locale';
+import { getBarcodeSoundTriggerCount, playBarcodeSuccessSound } from '../lib/audioFeedback';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import { QrCodeDisplay, QrLabelModal, QrScannerModal } from './QrCodeTools';
 import { BatchQrPdfModal } from './BatchQrPdfModal';
+import { ProductionAnalyticsPanel } from './ProductionAnalyticsPanel';
 
 interface ProductionQrViewProps {
   data: ErpBootstrapPayload;
   language: Language;
+  theme?: ThemeMode;
   onUpdated: (payload: ErpBootstrapPayload) => void;
 }
 
 export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
   data,
+  theme = 'light',
   onUpdated,
 }) => {
   const isReadOnly = data.roleCapabilities.isReadOnly;
@@ -68,6 +75,8 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
   const [newDueDate, setNewDueDate] = useState('2026-12-28');
 
   const [submitting, setSubmitting] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundTriggerCount, setSoundTriggerCount] = useState<number>(() => getBarcodeSoundTriggerCount());
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [justCapturedId, setJustCapturedId] = useState<string | null>(null);
   const [verifiedBadge, setVerifiedBadge] = useState<{
@@ -75,6 +84,20 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
     animKey: number;
     label: string;
   } | null>(null);
+
+  function triggerScanSuccessFx(orderId: string, badgeLabel: string) {
+    playBarcodeSuccessSound(soundEnabled);
+    setSoundTriggerCount(getBarcodeSoundTriggerCount());
+    setJustCapturedId(orderId);
+    setVerifiedBadge({
+      orderId,
+      animKey: Date.now(),
+      label: badgeLabel,
+    });
+    window.setTimeout(() => {
+      setJustCapturedId((cur) => (cur === orderId ? null : cur));
+    }, 1500);
+  }
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -105,15 +128,7 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
     setScanNote('');
     setFeedback(null);
     if (highlightPulse) {
-      setJustCapturedId(order.id);
-      setVerifiedBadge({
-        orderId: order.id,
-        animKey: Date.now(),
-        label: badgeLabel,
-      });
-      window.setTimeout(() => {
-        setJustCapturedId((cur) => (cur === order.id ? null : cur));
-      }, 1400);
+      triggerScanSuccessFx(order.id, badgeLabel);
     }
   }
 
@@ -181,11 +196,7 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
       setCompletedDelta(0);
       setScrapDelta(0);
       setScanNote('');
-      setVerifiedBadge({
-        orderId: res.order.id,
-        animKey: Date.now(),
-        label: `Stage Verified · ${res.order.stage}`,
-      });
+      triggerScanSuccessFx(res.order.id, `Stage Verified · ${res.order.stage}`);
       setFeedback({
         type: 'ok',
         text: `Synced ${res.order.workOrderNo} -> ${res.order.stage} (${res.order.completedQty}/${res.order.targetQty}).`,
@@ -243,6 +254,22 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            data-testid="production-sound-toggle"
+            data-sound-enabled={soundEnabled ? 'true' : 'false'}
+            data-sound-played={soundTriggerCount}
+            aria-label={soundEnabled ? 'Mute production scan chime' : 'Enable production scan chime'}
+            onClick={() => setSoundEnabled((s) => !s)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] font-medium whitespace-nowrap shrink-0"
+          >
+            {soundEnabled ? (
+              <Volume2 className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+            )}
+            <span>{soundEnabled ? 'Chime On' : 'Muted'}</span>
+          </button>
           <button
             type="button"
             disabled={isReadOnly}
@@ -314,6 +341,9 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
           <span>{feedback.text}</span>
         </div>
       )}
+
+      {/* Real-Time Daily Stamped Upright Frames vs Rejected Batches Analytics */}
+      <ProductionAnalyticsPanel data={data} theme={theme} />
 
       {/* New Work Order Form */}
       {showNewForm && !isReadOnly && (
@@ -426,9 +456,14 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
                       data-testid="production-qr-verified-badge"
                       className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-mono text-[11px] font-bold mm-badge-pop mm-badge-ripple"
                     >
-                      <span aria-hidden="true" className="mm-badge-ripple-ring" />
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                      <span>{verifiedBadge.label}</span>
+                      <span
+                        aria-hidden="true"
+                        data-testid="production-ripple-ring"
+                        className="mm-ripple-wave-1"
+                      />
+                      <span aria-hidden="true" className="mm-ripple-wave-2" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 relative z-10" aria-hidden="true" />
+                      <span className="relative z-10">{verifiedBadge.label}</span>
                     </span>
                   )}
                 </div>
@@ -688,6 +723,8 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
         open={scannerOpen}
         onClose={() => setScannerOpen(false)}
         title="Scan Production Work-Order QR"
+        soundEnabled={soundEnabled}
+        onSoundEnabledChange={setSoundEnabled}
         quickPicks={orders.map((o) => ({
           label: `${o.workOrderNo} · ${o.componentSku}`,
           qrCodeId: o.qrCodeId,

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   Building2,
   CheckCircle2,
+  Crown,
   FileDown,
   FileText,
   Layers,
@@ -11,15 +12,30 @@ import {
   Newspaper,
   Package,
   Sparkles,
+  Upload,
 } from 'lucide-react';
 import {
   CompanyProfileConfig,
+  ExecutiveCommanderProfile,
   JobApplicant,
   Language,
   ProductItem,
   SiteSettings,
 } from '../core/types';
+import { DEFAULT_COMMANDER_PROFILE } from '../core/publicPortalSeeds';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
+import {
+  ActionStatusState,
+  createDoneStatus,
+  createFailedStatus,
+  createIdleStatus,
+  createProgressStatus,
+  mapErrorToActionReason,
+  runGuidedUpload,
+  UploadValidationRules,
+} from '../lib/actionStatus';
+import { ActionStatusNotice } from './ActionStatusNotice';
+import { UploadProgressModal } from './UploadProgressModal';
 import {
   BlogAndFaqManager,
   CaseStudiesAndCertsManager,
@@ -49,6 +65,16 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(data.products[0] ?? null);
   const [profileDraft, setProfileDraft] = useState<CompanyProfileConfig>(data.companyProfile);
   const [settingsDraft, setSettingsDraft] = useState<SiteSettings>(data.siteSettings);
+  const [commanderDraft, setCommanderDraft] = useState<ExecutiveCommanderProfile>({
+    ...DEFAULT_COMMANDER_PROFILE,
+    ...(data.siteSettings.commanderProfile || {}),
+  });
+  const [commanderUploadStatus, setCommanderUploadStatus] = useState<ActionStatusState>(createIdleStatus());
+  const [commanderUploadModalOpen, setCommanderUploadModalOpen] = useState(false);
+  const [commanderSaveStatus, setCommanderSaveStatus] = useState<ActionStatusState>(createIdleStatus());
+  const commanderFileRef = useRef<File | null>(null);
+  const commanderAbortRef = useRef<AbortController | null>(null);
+
   const [slotsText, setSlotsText] = useState<string>(
     (data.siteSettings.consultationSlots ?? [
       'Sun–Thu · 10:00 AM – 12:00 PM (Engineering Review)',
@@ -56,6 +82,28 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
       'Sat · 11:00 AM – 01:00 PM (Executive Consultation)',
     ]).join('\n')
   );
+
+  useEffect(() => {
+    setProfileDraft(data.companyProfile);
+  }, [data.companyProfile]);
+
+  useEffect(() => {
+    setSettingsDraft(data.siteSettings);
+    setCommanderDraft({
+      ...DEFAULT_COMMANDER_PROFILE,
+      ...(data.siteSettings.commanderProfile || {}),
+    });
+    if (Array.isArray(data.siteSettings.consultationSlots)) {
+      setSlotsText(data.siteSettings.consultationSlots.join('\n'));
+    }
+  }, [data.siteSettings]);
+
+  useEffect(() => {
+    setSelectedProduct((prev) => {
+      if (!data.products.length) return null;
+      return (prev && data.products.find((p) => p.id === prev.id)) || data.products[0];
+    });
+  }, [data.products]);
   const [aiTopic, setAiTopic] = useState('');
   const [aiDraft, setAiDraft] = useState<{
     titleEn?: string;
@@ -128,6 +176,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
         .filter(Boolean);
       const updated = await storageService.saveSiteSettings({
         ...settingsDraft,
+        commanderProfile: commanderDraft,
         consultationSlots: parsedSlots,
       });
       handleSaved(updated, 'Saved factory live telemetry, engineering policies, and portal controls.');
@@ -135,6 +184,81 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
       setError((err as Error).message);
     } finally {
       setSavingSection(null);
+    }
+  }
+
+  async function handleCommanderPortraitUpload(file: File | null) {
+    commanderFileRef.current = file;
+    setCommanderUploadModalOpen(true);
+    commanderAbortRef.current?.abort();
+    const controller = new AbortController();
+    commanderAbortRef.current = controller;
+
+    const rules: UploadValidationRules = {
+      allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp'],
+      allowedMimePrefixesOrExact: ['image/png', 'image/jpeg', 'image/webp'],
+      maxBytes: 4 * 1024 * 1024,
+      minBytes: 1,
+      label: 'Commander Portrait',
+    };
+
+    await runGuidedUpload({
+      file,
+      rules,
+      context: {
+        authenticated: true,
+        hasPermission: canUpdateProfile,
+        isReadOnly: data.roleCapabilities.isReadOnly,
+        permissionReason: 'Website CMS or BrandKit Admin permission is required to upload commander portrait.',
+        activeCompanyId: data.activeCompanyId,
+      },
+      signal: controller.signal,
+      onStatus: setCommanderUploadStatus,
+      transfer: async (dataUrl, reportPct) => {
+        const res = await storageService.uploadMediaAsset(
+          {
+            targetType: 'commander_portrait',
+            companyId: data.activeCompanyId,
+            base64Data: dataUrl,
+            filename: file?.name || 'commander-portrait.png',
+          },
+          { onProgress: reportPct, signal: controller.signal }
+        );
+        setCommanderDraft((prev) => ({
+          ...prev,
+          photoDataUrl: res.sanitizedDataUrl,
+          updatedAt: new Date().toISOString(),
+        }));
+        onUpdated(res.bootstrap);
+        return res;
+      },
+    });
+  }
+
+  async function handleSaveCommanderProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canUpdateProfile) {
+      setCommanderSaveStatus(createFailedStatus('Permission denied to update Commander profile.', 'FORBIDDEN', false));
+      return;
+    }
+    if (!commanderDraft.nameEn.trim() || !commanderDraft.titleEn.trim()) {
+      setCommanderSaveStatus(createFailedStatus('Commander Name and Title are required.', 'VALIDATION_ERROR', false));
+      return;
+    }
+    setCommanderSaveStatus(createProgressStatus(40, 'Publishing MinMax Family Leadership section...'));
+    try {
+      const updated = await storageService.saveSiteSettings({
+        ...settingsDraft,
+        commanderProfile: {
+          ...commanderDraft,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+      onUpdated(updated);
+      setCommanderSaveStatus(createDoneStatus('MinMax Family Leadership section published to Home & /leadership.'));
+    } catch (err) {
+      const mapped = mapErrorToActionReason(err, 'Could not publish Leadership section.');
+      setCommanderSaveStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
     }
   }
 
@@ -524,6 +648,194 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
             </form>
           </div>
 
+          {/* MinMax Family Leadership — Single Commander Dynamic Section */}
+          <form
+            onSubmit={handleSaveCommanderProfile}
+            className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 text-xs"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+              <div className="flex items-center gap-2 text-sm font-display font-semibold">
+                <Crown className="w-4 h-4 text-[var(--brand-accent)]" aria-hidden="true" />
+                <span>MinMax Family Leadership (Single Commander Showcase)</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!canUpdateProfile}
+                    checked={commanderDraft.showOnHome}
+                    onChange={(e) => setCommanderDraft({ ...commanderDraft, showOnHome: e.target.checked })}
+                  />
+                  <span>Show on Public Home</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!canUpdateProfile}
+                    checked={commanderDraft.showOnLeadership}
+                    onChange={(e) => setCommanderDraft({ ...commanderDraft, showOnLeadership: e.target.checked })}
+                  />
+                  <span>Show on /leadership &amp; /company</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+              <div className="md:col-span-4 p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 space-y-3">
+                <div className="aspect-[4/5] max-h-56 mx-auto rounded-md overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-[var(--surface-card)] flex items-center justify-center">
+                  {commanderDraft.photoDataUrl ? (
+                    <img
+                      src={commanderDraft.photoDataUrl}
+                      alt={commanderDraft.nameEn}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : (
+                    <div className="p-4 text-center space-y-1.5 text-zinc-500">
+                      <Crown className="w-7 h-7 mx-auto text-[var(--brand-interactive)]" aria-hidden="true" />
+                      <div className="font-semibold text-zinc-700 dark:text-zinc-200">
+                        {commanderDraft.nameEn}
+                      </div>
+                      <div className="text-[11px]">Upload Commander Portrait (PNG/JPG/WebP)</div>
+                    </div>
+                  )}
+                </div>
+
+                {canUpdateProfile && (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-medium cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                      <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Upload Commander Photo</span>
+                      <input
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.webp"
+                        data-testid="commander-photo-input"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] ?? null;
+                          e.target.value = '';
+                          handleCommanderPortraitUpload(f);
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+                    {commanderDraft.photoDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setCommanderDraft({ ...commanderDraft, photoDataUrl: null })}
+                        className="px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 text-red-600"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <ActionStatusNotice
+                  status={commanderUploadStatus}
+                  onCancel={() => commanderAbortRef.current?.abort()}
+                  onRetry={() => handleCommanderPortraitUpload(commanderFileRef.current)}
+                  onDismiss={() => setCommanderUploadStatus(createIdleStatus())}
+                />
+              </div>
+
+              <div className="md:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="text-zinc-500">Section Heading (EN)</span>
+                  <input
+                    disabled={!canUpdateProfile}
+                    value={commanderDraft.sectionTitleEn}
+                    onChange={(e) => setCommanderDraft({ ...commanderDraft, sectionTitleEn: e.target.value })}
+                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-zinc-500">Section Heading (BN)</span>
+                  <input
+                    disabled={!canUpdateProfile}
+                    value={commanderDraft.sectionTitleBn}
+                    onChange={(e) => setCommanderDraft({ ...commanderDraft, sectionTitleBn: e.target.value })}
+                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-zinc-500">Commander Name (EN)</span>
+                  <input
+                    required
+                    disabled={!canUpdateProfile}
+                    data-testid="commander-name-en"
+                    value={commanderDraft.nameEn}
+                    onChange={(e) => setCommanderDraft({ ...commanderDraft, nameEn: e.target.value })}
+                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-semibold"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-zinc-500">Commander Name (BN)</span>
+                  <input
+                    disabled={!canUpdateProfile}
+                    value={commanderDraft.nameBn}
+                    onChange={(e) => setCommanderDraft({ ...commanderDraft, nameBn: e.target.value })}
+                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-zinc-500">Designation / Command Title (EN)</span>
+                  <input
+                    required
+                    disabled={!canUpdateProfile}
+                    value={commanderDraft.titleEn}
+                    onChange={(e) => setCommanderDraft({ ...commanderDraft, titleEn: e.target.value })}
+                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-zinc-500">Command Tag / Tenure</span>
+                  <input
+                    disabled={!canUpdateProfile}
+                    value={commanderDraft.badgeLabel}
+                    onChange={(e) => setCommanderDraft({ ...commanderDraft, badgeLabel: e.target.value })}
+                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                  />
+                </label>
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="text-zinc-500">Executive Command Statement (Quote EN)</span>
+                  <textarea
+                    rows={2}
+                    disabled={!canUpdateProfile}
+                    value={commanderDraft.quoteEn}
+                    onChange={(e) => setCommanderDraft({ ...commanderDraft, quoteEn: e.target.value })}
+                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  />
+                </label>
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="text-zinc-500">Leadership Bio (EN)</span>
+                  <textarea
+                    rows={2}
+                    disabled={!canUpdateProfile}
+                    value={commanderDraft.bioEn}
+                    onChange={(e) => setCommanderDraft({ ...commanderDraft, bioEn: e.target.value })}
+                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <ActionStatusNotice
+              status={commanderSaveStatus}
+              onDismiss={() => setCommanderSaveStatus(createIdleStatus())}
+            />
+
+            {canUpdateProfile && (
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  data-testid="save-commander-btn"
+                  className="px-4 py-2 font-semibold rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white"
+                >
+                  Save MinMax Family Leadership Section
+                </button>
+              </div>
+            )}
+          </form>
+
           <LeadershipSpotlightManager
             data={data}
             canEdit={canEdit}
@@ -825,6 +1137,24 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
           </section>
         </div>
       )}
+
+      <UploadProgressModal
+        isOpen={commanderUploadModalOpen}
+        title="Commander Portrait Upload"
+        subtitle="MinMax Family Leadership · Bound & Audit Logged"
+        filename={commanderFileRef.current?.name}
+        fileSizeBytes={commanderFileRef.current?.size}
+        companyId={data.activeCompanyId}
+        targetRecordLabel={commanderDraft.nameEn || 'MinMax Family Leadership'}
+        status={commanderUploadStatus}
+        onAbort={() => commanderAbortRef.current?.abort()}
+        onRetry={
+          commanderFileRef.current
+            ? () => void handleCommanderPortraitUpload(commanderFileRef.current)
+            : undefined
+        }
+        onClose={() => setCommanderUploadModalOpen(false)}
+      />
     </div>
   );
 };

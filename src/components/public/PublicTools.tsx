@@ -33,6 +33,7 @@ interface ToolsCommonProps {
   dimUnit: DimensionUnit;
   weightUnit: WeightUnit;
   onNavigate: (path: string) => void;
+  embedded?: boolean;
 }
 
 export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
@@ -40,6 +41,7 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
   language,
   dimUnit,
   weightUnit,
+  embedded = false,
 }) => {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const [family, setFamily] = useState<RackFamilyOption>(
@@ -133,21 +135,35 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
   const topY = 38;
   const levelStep = Math.floor((baseLineY - topY) / levels);
 
+  const outerClass = embedded
+    ? 'border-t border-[var(--border-subtle)] bg-[var(--surface-card)]/40 py-14'
+    : '';
+  const innerClass = embedded
+    ? 'max-w-7xl mx-auto px-4 sm:px-6 space-y-8'
+    : 'max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8';
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-5">
-        <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--brand-interactive)]">
-            <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Engineering Tool · Live BOM &amp; Sizing</span>
+    <section id={embedded ? 'home-rack-configurator' : undefined} className={outerClass}>
+      <div className={innerClass}>
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-5">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--brand-interactive)]">
+              <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Engineering Tool · Live BOM &amp; Sizing</span>
+            </div>
+            {embedded ? (
+              <h2 className="text-2xl sm:text-3xl font-display font-bold mt-1">
+                {language === 'en' ? 'Interactive Rack Configurator' : 'ইন্টারেক্টিভ র‍্যাক কনফিগারেটর'}
+              </h2>
+            ) : (
+              <h1 className="text-3xl font-display font-bold mt-1">
+                {language === 'en' ? 'Interactive Rack Configurator' : 'ইন্টারেক্টিভ র‍্যাক কনফিগারেটর'}
+              </h1>
+            )}
+            <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
+              Configure bay span, levels, height, and pallet load. Outputs are preliminary sizing estimates pending Gazipur Engineering check.
+            </p>
           </div>
-          <h1 className="text-3xl font-display font-bold mt-1">
-            {language === 'en' ? 'Interactive Rack Configurator' : 'ইন্টারেক্টিভ র‍্যাক কনফিগারেটর'}
-          </h1>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
-            Configure bay span, levels, height, and pallet load. Outputs are preliminary sizing estimates pending Gazipur Engineering check.
-          </p>
-        </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -465,7 +481,8 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </section>
   );
 };
 

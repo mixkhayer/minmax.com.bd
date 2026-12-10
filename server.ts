@@ -3,10 +3,12 @@ import express, { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import sharp from 'sharp';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import { generateSeedState } from './src/core/seedData';
 import {
+  canViewCompensation,
   canViewEmployee,
   canViewRequest,
   filterByCompanyScope,
@@ -61,12 +63,16 @@ import {
 import {
   createSeedBrochures,
   createSeedCustomerComplaints,
+  createSeedFinanceEntries,
   createSeedIndustrySectors,
   createSeedManufacturingStages,
   createSeedNewsUpdates,
+  createSeedQualityInspections,
   createSeedStorageSolutions,
+  DEFAULT_COMMANDER_PROFILE,
   DEFAULT_SITE_SETTINGS_EXTENSION,
 } from './src/core/publicPortalSeeds';
+import { validateFinanceEntryDraft } from './src/core/financeLogic';
 import {
   ApprovalRule,
   BlogArticle,
@@ -86,7 +92,11 @@ import {
   Employee,
   ErpDatabaseState,
   FaqEntry,
+  FinanceEntry,
+  FinanceEntryStatus,
+  FinanceEntryType,
   IndustrySectorItem,
+  InterCompanyTransaction,
   JobApplicant,
   JobOpening,
   ManufacturingStageItem,
@@ -95,11 +105,15 @@ import {
   ProductionStage,
   ProductionWorkOrder,
   PublicSitePayload,
+  QcInspectionStage,
+  QcResultStatus,
+  QualityInspectionRecord,
   QuoteStage,
   QuoteTrackingRecord,
   RackComponentCategory,
   RackComponentItem,
   RackInventoryStatus,
+  RoleLevel,
   SiteSettings,
   StorageSolutionItem,
   SubDepartment,
@@ -252,12 +266,37 @@ function loadOrSeedDb(): ErpDatabaseState {
           });
         }
         const nowSeed = new Date().toISOString();
+        if (
+          parsed.brandKit &&
+          (parsed.brandKit.logoIconUrl === '/brand/favicon.svg' || !parsed.brandKit.logoIconUrl)
+        ) {
+          parsed.brandKit.logoIconUrl = DEFAULT_BRAND_KIT.logoIconUrl;
+          migrated = true;
+        }
         if (parsed.siteSettings) {
           for (const [k, v] of Object.entries(DEFAULT_SITE_SETTINGS_EXTENSION)) {
             if ((parsed.siteSettings as any)[k] === undefined) {
               (parsed.siteSettings as any)[k] = v;
               migrated = true;
             }
+          }
+          if (!parsed.siteSettings.commanderProfile) {
+            parsed.siteSettings.commanderProfile = { ...DEFAULT_COMMANDER_PROFILE };
+            migrated = true;
+          } else if (
+            parsed.siteSettings.commanderProfile.nameEn === 'Md. Ashrafuzzaman' ||
+            (parsed.siteSettings.commanderProfile.nameEn === 'Ruhul Amin Shoayeb' &&
+              !parsed.siteSettings.commanderProfile.photoDataUrl)
+          ) {
+            parsed.siteSettings.commanderProfile = {
+              ...parsed.siteSettings.commanderProfile,
+              nameEn: DEFAULT_COMMANDER_PROFILE.nameEn,
+              nameBn: DEFAULT_COMMANDER_PROFILE.nameBn,
+              photoDataUrl:
+                parsed.siteSettings.commanderProfile.photoDataUrl || DEFAULT_COMMANDER_PROFILE.photoDataUrl,
+              updatedAt: nowSeed,
+            };
+            migrated = true;
           }
           if (!parsed.siteSettings.showTeamOnWebsite) {
             parsed.siteSettings.showTeamOnWebsite = true;
@@ -286,6 +325,14 @@ function loadOrSeedDb(): ErpDatabaseState {
         }
         if (!Array.isArray(parsed.customerComplaints) || parsed.customerComplaints.length === 0) {
           parsed.customerComplaints = createSeedCustomerComplaints(nowSeed);
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.financeEntries) || parsed.financeEntries.length === 0) {
+          parsed.financeEntries = createSeedFinanceEntries(nowSeed);
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.qualityInspections) || parsed.qualityInspections.length === 0) {
+          parsed.qualityInspections = createSeedQualityInspections(nowSeed);
           migrated = true;
         }
         if (migrated) saveDb(parsed);
@@ -399,6 +446,7 @@ function buildPublicPayload(): PublicSitePayload {
           departmentNameEn: db.departments.find((d) => d.id === e.departmentId)?.nameEn ?? '',
           role: e.role,
           location: e.location,
+          photoDataUrl: e.photoDataUrl ?? null,
         }))
     : [];
 
@@ -471,6 +519,53 @@ function authMiddleware(req: AuthedRequest, res: Response, next: NextFunction): 
   req.viewer = emp;
   req.sessionToken = token;
   next();
+}
+
+function resolveAndVerifyCompanyContext(
+  req: AuthedRequest,
+  res: Response,
+  viewer: Employee,
+  incomingCompanyId?: string | null,
+  existingRecordCompanyId?: string | null
+): string | null {
+  if (ROLE_MATRIX[viewer.role].isReadOnly) {
+    res.status(403).json({
+      error: 'Read-only auditor role cannot create, edit, or upload records.',
+      code: 'READ_ONLY_ROLE',
+    });
+    return null;
+  }
+  const headerCompany = String(req.headers['x-company-id'] || '').trim();
+  const bodyCompany = String(incomingCompanyId || '').trim();
+  const consolidatedHeader = String(req.headers['x-consolidated-mode'] || '').toLowerCase() === 'true';
+  const consolidatedAllowed = getRoleCapabilitiesForEmployee(viewer).canViewConsolidatedGroup && consolidatedHeader;
+
+  const resolved = bodyCompany || headerCompany || viewer.companyId || 'comp-rack';
+  if (!db.companies.some((c) => c.id === resolved)) {
+    res.status(400).json({
+      error: `Invalid or missing company context "${resolved}". Select an active MinMax Family entity.`,
+      code: 'MISSING_COMPANY_CONTEXT',
+    });
+    return null;
+  }
+
+  if (headerCompany && bodyCompany && headerCompany !== bodyCompany) {
+    res.status(403).json({
+      error: `Company context mismatch: active entity is "${headerCompany}", but request targets "${bodyCompany}". Switch company context before proceeding.`,
+      code: 'COMPANY_MISMATCH',
+    });
+    return null;
+  }
+
+  if (existingRecordCompanyId && headerCompany && existingRecordCompanyId !== headerCompany && !consolidatedAllowed) {
+    res.status(403).json({
+      error: `Company context mismatch: target record belongs to "${existingRecordCompanyId}", but active session company is "${headerCompany}".`,
+      code: 'COMPANY_MISMATCH',
+    });
+    return null;
+  }
+
+  return existingRecordCompanyId || resolved;
 }
 
 function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', consolidatedMode = false) {
@@ -570,6 +665,18 @@ function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', c
     productionOrders: Array.isArray(db.productionOrders) ? db.productionOrders : [],
     qrScanEvents: Array.isArray(db.qrScanEvents) ? db.qrScanEvents : [],
     vendorReliabilities: Array.isArray(db.vendorReliabilities) ? db.vendorReliabilities : [],
+    financeEntries: filterByCompanyScope(
+      Array.isArray(db.financeEntries) ? db.financeEntries : [],
+      activeCompanyId,
+      effectiveConsolidated,
+      viewer
+    ),
+    qualityInspections: filterByCompanyScope(
+      Array.isArray(db.qualityInspections) ? db.qualityInspections : [],
+      activeCompanyId,
+      effectiveConsolidated,
+      viewer
+    ),
     websiteHealth: computeWebsiteHealth(),
     environment: APP_ENV,
   };
@@ -1395,8 +1502,18 @@ async function startServer() {
 
   app.post('/api/brand-kit/upload-logo', authMiddleware, (req: AuthedRequest, res) => {
     const viewer = req.viewer!;
+    const activeCompanyId = resolveAndVerifyCompanyContext(
+      req,
+      res,
+      viewer,
+      (req.body as { companyId?: string } | undefined)?.companyId
+    );
+    if (!activeCompanyId) return;
     if (!getRoleCapabilitiesForEmployee(viewer).canEditBrandKit) {
-      res.status(403).json({ error: 'Only MD or IT Admin can upload BrandKit logos.' });
+      res.status(403).json({
+        error: 'Only MD or IT Admin can upload BrandKit logos.',
+        code: 'FORBIDDEN',
+      });
       return;
     }
     const { variant, base64Data, filename } = req.body as {
@@ -1404,20 +1521,33 @@ async function startServer() {
       base64Data: string;
       filename: string;
     };
-    if (!base64Data) {
-      res.status(400).json({ error: 'Missing file data.' });
+    if (!base64Data || typeof base64Data !== 'string') {
+      res.status(400).json({ error: 'No logo file data was provided.', code: 'NO_FILE' });
       return;
     }
     const cleanB64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
     const buffer = Buffer.from(cleanB64, 'base64');
-    const check = inspectLogoUpload(buffer, filename || 'brand.png');
-    if (!check.ok || !check.sanitizedDataUrl) {
-      res.status(400).json({ error: check.error || 'Logo validation failed.' });
+    if (buffer.length === 0) {
+      res.status(400).json({ error: 'Selected logo file is empty (0 bytes).', code: 'EMPTY_FILE' });
       return;
     }
-    if (variant === 'light') db.brandKit.logoFullLightUrl = check.sanitizedDataUrl;
-    else if (variant === 'dark') db.brandKit.logoFullDarkUrl = check.sanitizedDataUrl;
-    else db.brandKit.logoIconUrl = check.sanitizedDataUrl;
+    if (buffer.length > 4 * 1024 * 1024) {
+      res.status(413).json({ error: 'Logo file exceeds 4 MB upload limit.', code: 'FILE_TOO_LARGE' });
+      return;
+    }
+    const check = inspectLogoUpload(buffer, filename || 'brand.png');
+    if (!check.ok || !check.sanitizedDataUrl) {
+      res.status(400).json({ error: check.error || 'Logo validation failed.', code: 'UNSUPPORTED_TYPE' });
+      return;
+    }
+    if (variant === 'light') {
+      db.brandKit.logoFullLightUrl = check.sanitizedDataUrl;
+      db.brandKit.logoIconUrl = check.sanitizedDataUrl;
+    } else if (variant === 'dark') {
+      db.brandKit.logoFullDarkUrl = check.sanitizedDataUrl;
+    } else {
+      db.brandKit.logoIconUrl = check.sanitizedDataUrl;
+    }
     db.brandKit.logoNeedsUploadNotice = false;
 
     db.auditLogs = appendAuditLog(db.auditLogs, {
@@ -1427,38 +1557,74 @@ async function startServer() {
       action: 'BRAND_UPDATE',
       entityType: 'BrandKitLogo',
       entityId: variant,
-      summary: `Uploaded verified ${variant} brand logo (${check.format}, SHA-256 ${check.sha256?.slice(0, 12)}).`,
+      summary: `[${activeCompanyId}] Uploaded verified ${variant} brand logo (${check.format}, SHA-256 ${check.sha256?.slice(0, 12)}).`,
+      newValue: { companyId: activeCompanyId, variant, format: check.format, sha256: check.sha256 },
     });
+    const auditEntry = db.auditLogs[0];
     saveDb(db);
-    res.json({ warnings: check.warnings, bootstrap: buildScopedBootstrap(viewer) });
+    res.json({
+      warnings: check.warnings,
+      companyId: activeCompanyId,
+      auditEntry,
+      bootstrap: buildScopedBootstrap(viewer, activeCompanyId),
+    });
   });
 
   // Client Showcase Pipeline (Server-Side Validation, Sharp Variant Generation & Permission Enforcement)
   app.post('/api/clients/upload-logo', authMiddleware, async (req: AuthedRequest, res) => {
     const viewer = req.viewer!;
-    if (!getRoleCapabilitiesForEmployee(viewer).canManageClientShowcase) {
-      res.status(403).json({ error: 'Sales, Marketing, MD, or IT Admin permission required to upload client logos.' });
-      return;
-    }
-    const { clientId, base64Data, filename, mimeType } = req.body as {
+    const { clientId, companyId: bodyCompanyId, base64Data, filename, mimeType } = req.body as {
       clientId?: string;
+      companyId?: string;
       base64Data?: string;
       filename?: string;
       mimeType?: string;
     };
-    if (!base64Data) {
-      res.status(400).json({ error: 'No logo payload provided.' });
+    const existingClient = clientId ? db.clients.find((c) => c.id === clientId) : undefined;
+    if (clientId && !existingClient) {
+      res.status(404).json({
+        error: 'Target client showcase record was not found. Save the client draft first.',
+        code: 'MISSING_RECORD_CONTEXT',
+      });
+      return;
+    }
+    const resolvedCompanyId = resolveAndVerifyCompanyContext(
+      req,
+      res,
+      viewer,
+      bodyCompanyId,
+      existingClient?.companyId
+    );
+    if (!resolvedCompanyId) return;
+
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageClientShowcase) {
+      res.status(403).json({
+        error: 'Sales, Marketing, MD, or IT Admin permission required to upload client logos.',
+        code: 'FORBIDDEN',
+      });
+      return;
+    }
+    if (!base64Data || typeof base64Data !== 'string') {
+      res.status(400).json({ error: 'No logo file data provided.', code: 'NO_FILE' });
       return;
     }
 
     const { declaredMime, buffer } = extractDataUrlMimeAndBuffer(base64Data);
+    if (buffer.length === 0) {
+      res.status(400).json({ error: 'Selected logo file is empty (0 bytes).', code: 'EMPTY_FILE' });
+      return;
+    }
+    if (buffer.length > 4 * 1024 * 1024) {
+      res.status(413).json({ error: 'Client logo exceeds the 4 MB upload limit.', code: 'FILE_TOO_LARGE' });
+      return;
+    }
     const check = await processClientLogoBuffer(
       buffer,
       filename || 'client-logo',
       mimeType || declaredMime
     );
     if (!check.ok || !check.sanitizedDataUrl) {
-      res.status(400).json({ error: check.error || 'Invalid logo file.' });
+      res.status(400).json({ error: check.error || 'Invalid logo file.', code: 'UNSUPPORTED_TYPE' });
       return;
     }
 
@@ -1468,8 +1634,7 @@ async function startServer() {
       warnings.push(`Duplicate logo hash matches existing record "${dup.displayName}".`);
     }
 
-    if (clientId) {
-      const target = db.clients.find((c) => c.id === clientId);
+    if (clientId && existingClient) {
       const nowIso = new Date().toISOString();
       db.clients = db.clients.map((c) =>
         c.id === clientId
@@ -1486,29 +1651,47 @@ async function startServer() {
             }
           : c
       );
-      if (target) {
-        db.auditLogs = appendAuditLog(db.auditLogs, {
-          actorId: viewer.id,
-          actorName: viewer.nameEn,
-          actorRole: viewer.role,
-          action: 'CLIENT_SHOWCASE',
-          entityType: 'ClientShowcase',
-          entityId: target.id,
-          summary: `Uploaded & processed logo for "${target.displayName}" (${check.format?.toUpperCase()} · WebP/AVIF 160/320/640 + grayscale).`,
-          newValue: {
-            format: check.format,
-            width: check.width,
-            height: check.height,
-            sharpnessScore: check.variants?.sharpnessScore,
-            trimmed: check.variants?.trimmed,
-          },
-        });
-      }
-      saveDb(db);
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: 'CLIENT_SHOWCASE',
+        entityType: 'ClientShowcase',
+        entityId: existingClient.id,
+        summary: `[${resolvedCompanyId}] Uploaded & processed logo for "${existingClient.displayName}" (${check.format?.toUpperCase()} · WebP/AVIF 160/320/640 + grayscale).`,
+        newValue: {
+          companyId: resolvedCompanyId,
+          format: check.format,
+          width: check.width,
+          height: check.height,
+          sharpnessScore: check.variants?.sharpnessScore,
+          trimmed: check.variants?.trimmed,
+        },
+      });
+    } else {
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: 'CLIENT_SHOWCASE',
+        entityType: 'ClientShowcase',
+        entityId: 'draft-logo',
+        summary: `[${resolvedCompanyId}] Uploaded staged client logo "${filename || 'client-logo'}" (${check.format?.toUpperCase()}).`,
+        newValue: {
+          companyId: resolvedCompanyId,
+          format: check.format,
+          width: check.width,
+          height: check.height,
+        },
+      });
     }
+    const auditEntry = db.auditLogs[0];
+    saveDb(db);
 
     res.json({
       ok: true,
+      companyId: resolvedCompanyId,
+      auditEntry,
       format: check.format,
       width: check.width,
       height: check.height,
@@ -1516,7 +1699,7 @@ async function startServer() {
       warnings,
       sanitizedDataUrl: check.sanitizedDataUrl,
       variants: check.variants,
-      bootstrap: buildScopedBootstrap(viewer),
+      bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId),
     });
   });
 
@@ -2044,18 +2227,49 @@ async function startServer() {
 
   app.post('/api/cms/brochure', authMiddleware, (req: AuthedRequest, res) => {
     const viewer = req.viewer!;
+    const activeCompanyId = resolveAndVerifyCompanyContext(
+      req,
+      res,
+      viewer,
+      (req.body as { companyId?: string } | undefined)?.companyId
+    );
+    if (!activeCompanyId) return;
     if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
-      res.status(403).json({ error: 'Website CMS permission required.' });
+      res.status(403).json({ error: 'Website CMS permission required.', code: 'FORBIDDEN' });
       return;
     }
     const item = req.body as BrochureAsset;
+    if (!item?.code?.trim() || !item?.titleEn?.trim()) {
+      res.status(400).json({ error: 'Brochure code and title are required.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    if (item.fileDataUrl) {
+      const { declaredMime, buffer } = extractDataUrlMimeAndBuffer(item.fileDataUrl);
+      if (buffer.length === 0) {
+        res.status(400).json({ error: 'Attached brochure PDF is empty (0 bytes).', code: 'EMPTY_FILE' });
+        return;
+      }
+      if (buffer.length > 4 * 1024 * 1024) {
+        res.status(413).json({ error: 'Brochure PDF exceeds the 4 MB upload limit.', code: 'FILE_TOO_LARGE' });
+        return;
+      }
+      const isPdfMagic = buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+      if (declaredMime !== 'application/pdf' || !isPdfMagic) {
+        res.status(400).json({
+          error: 'Brochure attachment must be a valid PDF document (%PDF- signature required).',
+          code: 'UNSUPPORTED_TYPE',
+        });
+        return;
+      }
+    }
     const now = new Date().toISOString();
     const list = Array.isArray(db.brochures) ? db.brochures : [];
     const exists = list.some((b) => b.id === item.id);
     const saved: BrochureAsset = exists
-      ? { ...item, updatedAt: now }
+      ? { ...item, companyId: activeCompanyId, updatedAt: now }
       : {
           ...item,
+          companyId: activeCompanyId,
           id: item.id || `bro-${Date.now()}`,
           downloadCount: Number(item.downloadCount || 0),
           createdAt: now,
@@ -2063,8 +2277,24 @@ async function startServer() {
           syncStatus: 'synced',
         };
     db.brochures = exists ? list.map((b) => (b.id === item.id ? saved : b)) : [saved, ...list];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CMS_PUBLISH',
+      entityType: 'BrochureAsset',
+      entityId: saved.id,
+      summary: `[${activeCompanyId}] Saved downloadable brochure ${saved.code}: "${saved.titleEn}"`,
+      newValue: { companyId: activeCompanyId, code: saved.code, fileName: saved.fileName },
+    });
+    const auditEntry = db.auditLogs[0];
     saveDb(db);
-    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+    res.json({
+      brochure: saved,
+      companyId: activeCompanyId,
+      auditEntry,
+      bootstrap: buildScopedBootstrap(viewer, activeCompanyId),
+    });
   });
 
   app.post('/api/complaints/:id/update', authMiddleware, (req: AuthedRequest, res) => {
@@ -3050,6 +3280,753 @@ async function startServer() {
     });
     saveDb(db);
     res.json({ order: updatedOrder, scanEvent, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Guided Media Upload Endpoint (Employee Photo, Commander Portrait, QC Evidence Attachment)
+  app.post('/api/uploads/media', authMiddleware, async (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const { targetType, targetId, companyId: bodyCompanyId, base64Data, filename } = req.body as {
+      targetType?: 'employee_photo' | 'commander_portrait' | 'qc_attachment';
+      targetId?: string;
+      companyId?: string;
+      base64Data?: string;
+      filename?: string;
+    };
+
+    if (!targetType || !['employee_photo', 'commander_portrait', 'qc_attachment'].includes(targetType)) {
+      res.status(400).json({ error: 'Valid upload targetType is required.', code: 'MISSING_RECORD_CONTEXT' });
+      return;
+    }
+
+    const caps = getRoleCapabilitiesForEmployee(viewer);
+    let existingRecordCompany: string | null = null;
+    if (targetType === 'employee_photo') {
+      const canEditHr =
+        viewer.role === 'MD' ||
+        viewer.role === 'IT_ADMIN' ||
+        viewer.role === 'DIRECTOR' ||
+        (viewer.departmentId === 'dept-hr' && viewer.role === 'DEPT_HEAD') ||
+        (targetId && targetId === viewer.id);
+      if (!canEditHr) {
+        res.status(403).json({
+          error: 'HR Department Head, Director, MD, or IT Admin permission required to update employee photos.',
+          code: 'FORBIDDEN',
+        });
+        return;
+      }
+      if (targetId) {
+        const empTarget = db.employees.find((e) => e.id === targetId);
+        if (!empTarget) {
+          res.status(404).json({ error: 'Target employee record not found.', code: 'MISSING_RECORD_CONTEXT' });
+          return;
+        }
+        existingRecordCompany = empTarget.companyId;
+      }
+    } else if (targetType === 'commander_portrait') {
+      if (!caps.canManageWebsiteCms && !caps.canEditBrandKit) {
+        res.status(403).json({
+          error: 'Website CMS, MD, or IT Admin permission required to upload leadership portraits.',
+          code: 'FORBIDDEN',
+        });
+        return;
+      }
+    } else if (targetType === 'qc_attachment') {
+      const canQc =
+        viewer.role === 'MD' ||
+        viewer.role === 'IT_ADMIN' ||
+        viewer.role === 'DIRECTOR' ||
+        viewer.departmentId === 'dept-qc' ||
+        viewer.departmentId === 'dept-prod' ||
+        caps.canManageWebsiteCms;
+      if (!canQc) {
+        res.status(403).json({
+          error: 'Quality Control, Production, or Admin permission required to attach inspection evidence.',
+          code: 'FORBIDDEN',
+        });
+        return;
+      }
+      if (targetId) {
+        const qcTarget = (db.qualityInspections || []).find((q) => q.id === targetId);
+        if (!qcTarget) {
+          res.status(404).json({ error: 'Target QC inspection record not found.', code: 'MISSING_RECORD_CONTEXT' });
+          return;
+        }
+        existingRecordCompany = qcTarget.companyId;
+      }
+    }
+
+    const resolvedCompanyId = resolveAndVerifyCompanyContext(
+      req,
+      res,
+      viewer,
+      bodyCompanyId,
+      existingRecordCompany
+    );
+    if (!resolvedCompanyId) return;
+
+    if (!base64Data || typeof base64Data !== 'string') {
+      res.status(400).json({ error: 'No file data was included in the upload request.', code: 'NO_FILE' });
+      return;
+    }
+
+    const { declaredMime, buffer } = extractDataUrlMimeAndBuffer(base64Data);
+    if (buffer.length === 0) {
+      res.status(400).json({ error: 'Selected file is empty (0 bytes).', code: 'EMPTY_FILE' });
+      return;
+    }
+    if (buffer.length > 4 * 1024 * 1024) {
+      res.status(413).json({ error: 'File exceeds the 4 MB upload limit.', code: 'FILE_TOO_LARGE' });
+      return;
+    }
+
+    const safeName = String(filename || 'upload').trim().slice(0, 140);
+    let sanitizedDataUrl = '';
+    if (targetType === 'qc_attachment' && (declaredMime === 'application/pdf' || safeName.toLowerCase().endsWith('.pdf'))) {
+      if (buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+        res.status(400).json({
+          error: 'Uploaded PDF evidence is invalid (%PDF- signature missing).',
+          code: 'UNSUPPORTED_TYPE',
+        });
+        return;
+      }
+      sanitizedDataUrl = `data:application/pdf;base64,${buffer.toString('base64')}`;
+    } else if (declaredMime === 'image/svg+xml' || safeName.toLowerCase().endsWith('.svg')) {
+      const check = inspectLogoUpload(buffer, safeName || 'image.svg');
+      if (!check.ok || !check.sanitizedDataUrl) {
+        res.status(400).json({
+          error: check.error || 'Unsupported or unsafe SVG file.',
+          code: 'UNSUPPORTED_TYPE',
+        });
+        return;
+      }
+      sanitizedDataUrl = check.sanitizedDataUrl;
+    } else {
+      try {
+        const meta = await sharp(buffer).metadata();
+        if (!meta.width || !meta.height || !meta.format || !['png', 'jpeg', 'webp'].includes(meta.format)) {
+          res.status(400).json({
+            error: 'Unsupported image format. Please upload a valid PNG, JPG, or WebP file.',
+            code: 'UNSUPPORTED_TYPE',
+          });
+          return;
+        }
+        const outMime = meta.format === 'jpeg' ? 'image/jpeg' : meta.format === 'webp' ? 'image/webp' : 'image/png';
+        sanitizedDataUrl = `data:${outMime};base64,${buffer.toString('base64')}`;
+      } catch {
+        res.status(400).json({
+          error: 'File appears corrupted or is not a supported PNG, JPG, or WebP image.',
+          code: 'UNSUPPORTED_TYPE',
+        });
+        return;
+      }
+    }
+
+    const now = new Date().toISOString();
+    if (targetType === 'employee_photo' && targetId) {
+      db.employees = db.employees.map((e) =>
+        e.id === targetId ? { ...e, photoDataUrl: sanitizedDataUrl, updatedAt: now } : e
+      );
+    } else if (targetType === 'commander_portrait') {
+      const existingProfile = db.siteSettings.commanderProfile || { ...DEFAULT_COMMANDER_PROFILE };
+      db.siteSettings = {
+        ...db.siteSettings,
+        commanderProfile: {
+          ...existingProfile,
+          photoDataUrl: sanitizedDataUrl,
+        },
+      };
+    } else if (targetType === 'qc_attachment' && targetId) {
+      db.qualityInspections = (db.qualityInspections || []).map((q) =>
+        q.id === targetId
+          ? { ...q, attachmentDataUrl: sanitizedDataUrl, attachmentName: safeName, updatedAt: now }
+          : q
+      );
+    }
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'MediaUpload',
+      entityId: targetId || targetType,
+      summary: `[${resolvedCompanyId}] Uploaded ${targetType} "${safeName}" (${Math.max(1, Math.round(buffer.length / 1024))} KB).`,
+      newValue: { companyId: resolvedCompanyId, targetType, targetId: targetId || null, filename: safeName },
+    });
+    const auditEntry = db.auditLogs[0];
+    saveDb(db);
+    res.json({
+      ok: true,
+      sanitizedDataUrl,
+      filename: safeName,
+      companyId: resolvedCompanyId,
+      auditEntry,
+      bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId),
+    });
+  });
+
+  // Employee Profile Create / Edit Endpoint (RBAC + Compensation Guard + Company Binding)
+  app.post('/api/employees/save', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const canEditDirectory =
+      viewer.role === 'MD' ||
+      viewer.role === 'IT_ADMIN' ||
+      viewer.role === 'DIRECTOR' ||
+      (viewer.departmentId === 'dept-hr' && viewer.role === 'DEPT_HEAD');
+    if (!canEditDirectory) {
+      res.status(403).json({
+        error: 'Only HR Department Head, Director, MD, or IT Admin can create or edit employee profiles.',
+        code: 'FORBIDDEN',
+      });
+      return;
+    }
+
+    const body = req.body as Partial<Employee> & { companyId?: string };
+    const existing = body.id ? db.employees.find((e) => e.id === body.id) : undefined;
+    if (body.id && !existing) {
+      res.status(404).json({ error: 'Employee record not found.', code: 'MISSING_RECORD_CONTEXT' });
+      return;
+    }
+
+    const resolvedCompanyId = resolveAndVerifyCompanyContext(
+      req,
+      res,
+      viewer,
+      body.companyId,
+      existing?.companyId
+    );
+    if (!resolvedCompanyId) return;
+
+    const nameEn = String(body.nameEn || '').trim().slice(0, 120);
+    const email = String(body.email || '').trim().toLowerCase().slice(0, 120);
+    const positionTitleEn = String(body.positionTitleEn || '').trim().slice(0, 120);
+    const departmentId = String(body.departmentId || existing?.departmentId || '').trim();
+
+    if (!nameEn || !email || !positionTitleEn || !departmentId) {
+      res.status(400).json({
+        error: 'Full Name, Work Email, Designation, and Department are required.',
+        code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+    if (db.employees.some((e) => e.email.toLowerCase() === email && e.id !== existing?.id)) {
+      res.status(409).json({
+        error: `Another employee record already uses email "${email}".`,
+        code: 'DUPLICATE_EMAIL',
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const canAssignRole = viewer.role === 'MD' || viewer.role === 'IT_ADMIN';
+    const nextRole: RoleLevel =
+      canAssignRole && body.role && ROLE_MATRIX[body.role]
+        ? body.role
+        : existing?.role || 'STAFF';
+
+    const canModifyComp = canViewCompensation(
+      viewer,
+      existing ?? ({ id: 'new', companyId: resolvedCompanyId } as Employee)
+    );
+    const nextSalary =
+      canModifyComp && typeof body.salaryBdt === 'number' && Number.isFinite(body.salaryBdt) && body.salaryBdt >= 0
+        ? Math.round(body.salaryBdt)
+        : existing?.salaryBdt ?? 35000;
+
+    let savedEmp: Employee;
+    if (existing) {
+      savedEmp = {
+        ...existing,
+        nameEn,
+        nameBn: String(body.nameBn || existing.nameBn || nameEn).trim().slice(0, 120),
+        positionTitleEn,
+        positionTitleBn: String(body.positionTitleBn || existing.positionTitleBn || positionTitleEn).trim().slice(0, 120),
+        departmentId,
+        subDepartmentId: body.subDepartmentId !== undefined ? body.subDepartmentId : existing.subDepartmentId,
+        role: nextRole,
+        email,
+        phone: String(body.phone ?? existing.phone).trim().slice(0, 40),
+        location: String(body.location ?? existing.location).trim().slice(0, 120),
+        status: (body.status as Employee['status']) || existing.status,
+        kpiScore:
+          typeof body.kpiScore === 'number' && Number.isFinite(body.kpiScore)
+            ? Math.max(0, Math.min(100, Math.round(body.kpiScore)))
+            : existing.kpiScore,
+        leaveBalanceDays:
+          typeof body.leaveBalanceDays === 'number' && Number.isFinite(body.leaveBalanceDays)
+            ? Math.max(0, Math.round(body.leaveBalanceDays))
+            : existing.leaveBalanceDays,
+        salaryBdt: nextSalary,
+        showOnWebsite: body.showOnWebsite !== undefined ? Boolean(body.showOnWebsite) : existing.showOnWebsite,
+        photoDataUrl: body.photoDataUrl !== undefined ? body.photoDataUrl : existing.photoDataUrl,
+        isVacant: false,
+        updatedAt: now,
+      };
+      db.employees = db.employees.map((e) => (e.id === existing.id ? savedEmp : e));
+    } else {
+      const code =
+        String(body.employeeCode || '').trim().toUpperCase() ||
+        `MM-${String(db.employees.length + 101).padStart(3, '0')}`;
+      savedEmp = {
+        id: `emp-${Date.now()}`,
+        companyId: resolvedCompanyId,
+        employeeCode: code,
+        nameEn,
+        nameBn: String(body.nameBn || nameEn).trim().slice(0, 120),
+        departmentId,
+        subDepartmentId: body.subDepartmentId ?? null,
+        positionTitleEn,
+        positionTitleBn: String(body.positionTitleBn || positionTitleEn).trim().slice(0, 120),
+        role: nextRole,
+        supervisorId: body.supervisorId ?? db.employees.find((e) => e.departmentId === departmentId && e.role === 'DEPT_HEAD')?.id ?? null,
+        email,
+        phone: String(body.phone || '+880 1700-000000').trim().slice(0, 40),
+        joinDate: String(body.joinDate || now.slice(0, 10)),
+        location: String(body.location || 'Dhaka HQ').trim().slice(0, 120),
+        salaryBdt: nextSalary,
+        bankAccountMasked: 'DBBL •••• ' + String(Math.floor(1000 + Math.random() * 8999)),
+        nidMasked: '•••• •••• ' + String(Math.floor(1000 + Math.random() * 8999)),
+        onLeave: body.status === 'on_leave',
+        delegateEmployeeId: null,
+        status: (body.status as Employee['status']) || 'active',
+        kpiScore: typeof body.kpiScore === 'number' ? Math.max(0, Math.min(100, Math.round(body.kpiScore))) : 88,
+        leaveBalanceDays: typeof body.leaveBalanceDays === 'number' ? Math.max(0, Math.round(body.leaveBalanceDays)) : 18,
+        isVacant: false,
+        showOnWebsite: Boolean(body.showOnWebsite),
+        photoDataUrl: body.photoDataUrl ?? null,
+        createdAt: now,
+        updatedAt: now,
+        syncStatus: 'synced',
+      };
+      db.employees = [...db.employees, savedEmp];
+    }
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: existing ? 'UPDATE' : 'CREATE',
+      entityType: 'Employee',
+      entityId: savedEmp.id,
+      summary: `[${resolvedCompanyId}] ${existing ? 'Updated' : 'Added'} employee ${savedEmp.nameEn} (${savedEmp.employeeCode}, ${savedEmp.positionTitleEn}).`,
+    });
+    saveDb(db);
+    res.status(existing ? 200 : 201).json({
+      employee: sanitizeEmployeeForViewer(viewer, savedEmp),
+      bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId),
+    });
+  });
+
+  // Finance & Consolidation Endpoints
+  app.post('/api/finance/entries', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const canManageFinance =
+      !ROLE_MATRIX[viewer.role].isReadOnly &&
+      (viewer.role === 'MD' ||
+        viewer.role === 'DIRECTOR' ||
+        viewer.role === 'IT_ADMIN' ||
+        viewer.departmentId === 'dept-accounts');
+    if (!canManageFinance) {
+      res.status(403).json({
+        error: 'Accounts & Finance, Director, MD, or IT Admin permission required to post ledger entries.',
+        code: 'FORBIDDEN',
+      });
+      return;
+    }
+
+    const body = req.body as Partial<FinanceEntry> & { action?: 'settle' | 'void' | 'post' };
+    const entries = Array.isArray(db.financeEntries) ? db.financeEntries : [];
+    const existing = body.id ? entries.find((f) => f.id === body.id) : undefined;
+    if (body.id && !existing) {
+      res.status(404).json({ error: 'Finance ledger entry not found.', code: 'MISSING_RECORD_CONTEXT' });
+      return;
+    }
+
+    const resolvedCompanyId = resolveAndVerifyCompanyContext(
+      req,
+      res,
+      viewer,
+      body.companyId,
+      existing?.companyId
+    );
+    if (!resolvedCompanyId) return;
+
+    const now = new Date().toISOString();
+    if (existing && body.action) {
+      let nextStatus: FinanceEntryStatus = existing.status;
+      if (body.action === 'settle') nextStatus = 'settled';
+      else if (body.action === 'void') nextStatus = 'void';
+      else if (body.action === 'post') nextStatus = 'posted';
+
+      const updatedEntry: FinanceEntry = {
+        ...existing,
+        status: nextStatus,
+        settledAt: nextStatus === 'settled' ? now.slice(0, 10) : null,
+        updatedAt: now,
+      };
+      db.financeEntries = entries.map((f) => (f.id === existing.id ? updatedEntry : f));
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: 'UPDATE',
+        entityType: 'FinanceEntry',
+        entityId: updatedEntry.id,
+        summary: `[${resolvedCompanyId}] Marked finance entry ${updatedEntry.entryNumber} as ${nextStatus}.`,
+      });
+      saveDb(db);
+      res.json({ entry: updatedEntry, bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId) });
+      return;
+    }
+
+    const check = validateFinanceEntryDraft({
+      companyId: resolvedCompanyId,
+      counterpartyName: body.counterpartyName ?? existing?.counterpartyName,
+      description: body.description ?? existing?.description,
+      amount: body.amount ?? existing?.amount,
+      vatBdt: body.vatBdt ?? existing?.vatBdt ?? 0,
+    });
+    if (!check.ok) {
+      res.status(400).json({ error: check.reason || 'Invalid finance entry.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+
+    const curr: CurrencyCode = (body.currency as CurrencyCode) || existing?.currency || 'BDT';
+    const amount = Number(body.amount ?? existing?.amount ?? 0);
+    const amountBdt = convertToBdt(amount, curr, db.exchangeRates);
+    const vatBdt = Math.max(0, Math.round(Number(body.vatBdt ?? existing?.vatBdt ?? 0)));
+    const nextType: FinanceEntryType = (body.type as FinanceEntryType) || existing?.type || 'invoice_ar';
+    const nextStatus: FinanceEntryStatus = (body.status as FinanceEntryStatus) || existing?.status || 'posted';
+
+    const saved: FinanceEntry = existing
+      ? {
+          ...existing,
+          type: nextType,
+          counterpartyName: String(body.counterpartyName || existing.counterpartyName).trim(),
+          category: String(body.category || existing.category).trim(),
+          referenceNo: String(body.referenceNo ?? existing.referenceNo).trim(),
+          description: String(body.description || existing.description).trim(),
+          amount,
+          currency: curr,
+          amountBdt,
+          vatBdt,
+          status: nextStatus,
+          dueDate: String(body.dueDate || existing.dueDate),
+          settledAt: nextStatus === 'settled' ? existing.settledAt || now.slice(0, 10) : null,
+          updatedAt: now,
+        }
+      : {
+          id: `fin-${Date.now()}`,
+          entryNumber: `FIN-2026-${String(entries.length + 1).padStart(3, '0')}`,
+          companyId: resolvedCompanyId,
+          type: nextType,
+          counterpartyName: String(body.counterpartyName || '').trim().slice(0, 140),
+          category: String(body.category || 'Operations Ledger').trim().slice(0, 80),
+          referenceNo: String(body.referenceNo || `REF-${Date.now().toString().slice(-5)}`).trim().slice(0, 80),
+          description: String(body.description || '').trim().slice(0, 300),
+          amount,
+          currency: curr,
+          amountBdt,
+          vatBdt,
+          status: nextStatus,
+          dueDate: String(body.dueDate || now.slice(0, 10)),
+          settledAt: nextStatus === 'settled' ? now.slice(0, 10) : null,
+          createdById: viewer.id,
+          createdByName: viewer.nameEn,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+        };
+
+    db.financeEntries = existing
+      ? entries.map((f) => (f.id === existing.id ? saved : f))
+      : [saved, ...entries];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: existing ? 'UPDATE' : 'CREATE',
+      entityType: 'FinanceEntry',
+      entityId: saved.id,
+      summary: `[${resolvedCompanyId}] ${existing ? 'Updated' : 'Posted'} ${saved.entryNumber} (${saved.type}: ${saved.counterpartyName}, BDT ${saved.amountBdt.toLocaleString()}).`,
+    });
+    saveDb(db);
+    res.status(existing ? 200 : 201).json({ entry: saved, bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId) });
+  });
+
+  app.post('/api/finance/intercompany', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const caps = getRoleCapabilitiesForEmployee(viewer);
+    if (ROLE_MATRIX[viewer.role].isReadOnly || !caps.canViewConsolidatedGroup) {
+      res.status(403).json({
+        error: 'Consolidated executive permission required to record inter-company eliminations.',
+        code: 'FORBIDDEN',
+      });
+      return;
+    }
+    const { fromCompanyId, toCompanyId, amountBdt, description } = req.body as {
+      fromCompanyId?: string;
+      toCompanyId?: string;
+      amountBdt?: number;
+      description?: string;
+    };
+    if (!fromCompanyId || !toCompanyId || fromCompanyId === toCompanyId) {
+      res.status(400).json({ error: 'Select two distinct MinMax Family concerns.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const amt = Math.round(Number(amountBdt || 0));
+    if (!Number.isFinite(amt) || amt <= 0) {
+      res.status(400).json({ error: 'Inter-company elimination amount must exceed 0 BDT.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const tx: InterCompanyTransaction = {
+      id: `ict-${Date.now()}`,
+      referenceNumber: `ICT-2026-${String(db.interCompanyTransactions.length + 1).padStart(2, '0')}`,
+      fromCompanyId,
+      toCompanyId,
+      description: String(description || 'Group inter-company service & rack transfer').trim().slice(0, 200),
+      amountBdt: amt,
+      eliminatedInConsolidation: true,
+      transactionDate: now.slice(0, 10),
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    db.interCompanyTransactions = [tx, ...db.interCompanyTransactions];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CREATE',
+      entityType: 'InterCompanyTransaction',
+      entityId: tx.id,
+      summary: `Recorded inter-company elimination ${tx.referenceNumber}: ${fromCompanyId} -> ${toCompanyId} (${amt.toLocaleString()} BDT).`,
+    });
+    saveDb(db);
+    res.status(201).json({ transaction: tx, bootstrap: buildScopedBootstrap(viewer, fromCompanyId, true) });
+  });
+
+  // Quality Control (QC/QA) Endpoints
+  app.post('/api/quality/inspections', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const caps = getRoleCapabilitiesForEmployee(viewer);
+    const canManageQc =
+      !ROLE_MATRIX[viewer.role].isReadOnly &&
+      (viewer.role === 'MD' ||
+        viewer.role === 'DIRECTOR' ||
+        viewer.role === 'IT_ADMIN' ||
+        viewer.departmentId === 'dept-qc' ||
+        viewer.departmentId === 'dept-prod' ||
+        caps.canManageWebsiteCms);
+    if (!canManageQc) {
+      res.status(403).json({
+        error: 'Quality Control, Production, or Admin permission required to record inspections.',
+        code: 'FORBIDDEN',
+      });
+      return;
+    }
+
+    const body = req.body as Partial<QualityInspectionRecord>;
+    const list = Array.isArray(db.qualityInspections) ? db.qualityInspections : [];
+    const existing = body.id ? list.find((q) => q.id === body.id) : undefined;
+    if (body.id && !existing) {
+      res.status(404).json({ error: 'Quality inspection record not found.', code: 'MISSING_RECORD_CONTEXT' });
+      return;
+    }
+
+    const resolvedCompanyId = resolveAndVerifyCompanyContext(
+      req,
+      res,
+      viewer,
+      body.companyId,
+      existing?.companyId
+    );
+    if (!resolvedCompanyId) return;
+
+    const componentSku = String(body.componentSku || existing?.componentSku || '').trim().toUpperCase();
+    const batchNo = String(body.batchNo || existing?.batchNo || '').trim().toUpperCase();
+    if (!componentSku || !batchNo) {
+      res.status(400).json({
+        error: 'Component SKU and Heat/Roll Batch Number are required.',
+        code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const nextResult: QcResultStatus = (body.result as QcResultStatus) || existing?.result || 'pass';
+    const nextStage: QcInspectionStage = (body.stage as QcInspectionStage) || existing?.stage || 'Powder Coating DFT';
+
+    const saved: QualityInspectionRecord = existing
+      ? {
+          ...existing,
+          workOrderId: body.workOrderId !== undefined ? body.workOrderId : existing.workOrderId,
+          workOrderNo: String(body.workOrderNo ?? existing.workOrderNo).trim(),
+          complaintId: body.complaintId !== undefined ? body.complaintId : existing.complaintId,
+          componentSku,
+          batchNo,
+          stage: nextStage,
+          coatingMicronAvg:
+            body.coatingMicronAvg === null
+              ? null
+              : body.coatingMicronAvg !== undefined
+              ? Number(body.coatingMicronAvg)
+              : existing.coatingMicronAvg,
+          deflectionMm:
+            body.deflectionMm === null
+              ? null
+              : body.deflectionMm !== undefined
+              ? Number(body.deflectionMm)
+              : existing.deflectionMm,
+          loadTestedKg:
+            body.loadTestedKg === null
+              ? null
+              : body.loadTestedKg !== undefined
+              ? Number(body.loadTestedKg)
+              : existing.loadTestedKg,
+          result: nextResult,
+          ncrSummary: String(body.ncrSummary ?? existing.ncrSummary).trim(),
+          capaAction: String(body.capaAction ?? existing.capaAction).trim(),
+          attachmentDataUrl: body.attachmentDataUrl !== undefined ? body.attachmentDataUrl : existing.attachmentDataUrl,
+          attachmentName: body.attachmentName !== undefined ? body.attachmentName : existing.attachmentName,
+          publishSummaryToWeb:
+            body.publishSummaryToWeb !== undefined ? Boolean(body.publishSummaryToWeb) : existing.publishSummaryToWeb,
+          updatedAt: now,
+        }
+      : {
+          id: `qc-${Date.now()}`,
+          inspectionNo: `QC-2026-${String(list.length + 1).padStart(3, '0')}`,
+          companyId: resolvedCompanyId,
+          workOrderId: body.workOrderId ?? null,
+          workOrderNo: String(body.workOrderNo || 'N/A').trim(),
+          complaintId: body.complaintId ?? null,
+          componentSku,
+          batchNo,
+          stage: nextStage,
+          coatingMicronAvg: typeof body.coatingMicronAvg === 'number' ? body.coatingMicronAvg : null,
+          deflectionMm: typeof body.deflectionMm === 'number' ? body.deflectionMm : null,
+          loadTestedKg: typeof body.loadTestedKg === 'number' ? body.loadTestedKg : null,
+          result: nextResult,
+          inspectorId: viewer.id,
+          inspectorName: viewer.nameEn,
+          ncrSummary: String(body.ncrSummary || '').trim(),
+          capaAction: String(body.capaAction || '').trim(),
+          attachmentDataUrl: body.attachmentDataUrl ?? null,
+          attachmentName: body.attachmentName ?? null,
+          publishSummaryToWeb: Boolean(body.publishSummaryToWeb),
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+        };
+
+    db.qualityInspections = existing
+      ? list.map((q) => (q.id === existing.id ? saved : q))
+      : [saved, ...list];
+
+    if (nextResult === 'fail' || nextResult === 'ncr_open') {
+      const recipients = Array.from(
+        new Set(
+          db.employees
+            .filter(
+              (e) =>
+                e.role === 'MD' ||
+                (e.departmentId === 'dept-qc' && e.role === 'DEPT_HEAD') ||
+                (e.departmentId === 'dept-prod' && e.role === 'DEPT_HEAD')
+            )
+            .map((e) => e.id)
+        )
+      );
+      for (const rid of recipients) {
+        db.notifications.unshift({
+          id: `notif-qc-${Date.now()}-${rid}`,
+          recipientId: rid,
+          titleEn: `QC NCR Alert: ${saved.inspectionNo}`,
+          titleBn: `মান নিয়ন্ত্রণ এনসিআর সতর্কতা: ${saved.inspectionNo}`,
+          bodyEn: `${saved.componentSku} (${saved.batchNo}) flagged ${nextResult.toUpperCase()} at ${saved.stage}.`,
+          bodyBn: `${saved.componentSku} (${saved.batchNo}) — ${saved.stage}`,
+          category: 'sla_alert',
+          read: false,
+          linkModule: 'quality',
+          linkEntityId: saved.id,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+        });
+      }
+    }
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: existing ? 'UPDATE' : 'CREATE',
+      entityType: 'QualityInspection',
+      entityId: saved.id,
+      summary: `[${resolvedCompanyId}] ${existing ? 'Updated' : 'Logged'} QC ${saved.inspectionNo} (${saved.componentSku} · ${saved.stage} -> ${saved.result}).`,
+    });
+    saveDb(db);
+    res.status(existing ? 200 : 201).json({ inspection: saved, bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId) });
+  });
+
+  app.post('/api/quality/inspections/:id/publish-cert', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const list = Array.isArray(db.qualityInspections) ? db.qualityInspections : [];
+    const target = list.find((q) => q.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Quality inspection record not found.', code: 'MISSING_RECORD_CONTEXT' });
+      return;
+    }
+    const resolvedCompanyId = resolveAndVerifyCompanyContext(
+      req,
+      res,
+      viewer,
+      (req.body as { companyId?: string } | undefined)?.companyId,
+      target.companyId
+    );
+    if (!resolvedCompanyId) return;
+
+    if (target.result !== 'pass' && target.result !== 'capa_closed') {
+      res.status(400).json({
+        error: 'Only Passed or CAPA-Closed QC inspections can be published to public /quality.',
+        code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const certId = `cert-qc-${target.id}`;
+    const exists = db.certificates.some((c) => c.id === certId);
+    const cert: CertificateItem = {
+      id: certId,
+      code: `${target.inspectionNo} · ${target.coatingMicronAvg ? `${target.coatingMicronAvg} µm DFT` : 'ISO 9001:2015'}`,
+      titleEn: `Verified Batch QC: ${target.componentSku} (${target.stage})`,
+      titleBn: `যাচাইকৃত ব্যাচ মান সনদ: ${target.componentSku} (${target.inspectionNo})`,
+      issuer: `MinMax Gazipur QC Lab (${target.inspectorName})`,
+      validUntil: '2027-12-31',
+      status: 'verified',
+      publishedToWeb: true,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    db.certificates = exists
+      ? db.certificates.map((c) => (c.id === certId ? cert : c))
+      : [cert, ...db.certificates];
+    db.qualityInspections = list.map((q) =>
+      q.id === target.id ? { ...q, publishSummaryToWeb: true, updatedAt: now } : q
+    );
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CMS_PUBLISH',
+      entityType: 'CertificateItem',
+      entityId: certId,
+      summary: `[${resolvedCompanyId}] Published verified QC summary ${target.inspectionNo} to public /quality.`,
+    });
+    saveDb(db);
+    res.json({ certificate: cert, bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId) });
   });
 
   app.get('/api/backup/export', authMiddleware, (req: AuthedRequest, res) => {

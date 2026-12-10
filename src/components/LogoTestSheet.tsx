@@ -237,42 +237,22 @@ export const LogoTestSheet: React.FC<LogoTestSheetProps> = ({ data, onBackToBran
         </div>
       </section>
 
-      {/* Section 4: Favicon Comparison (M Icon vs Full Oval) */}
+      {/* Section 4: Favicon Comparison (Full Oval Active Default) */}
       <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
         <div>
           <h2 className="text-sm font-display font-semibold">
-            Browser Tab Favicon Comparison: Compact &ldquo;M&rdquo; vs. Full Oval Wordmark
+            Browser Tab Favicon: Full MinMax Main Logo Badge
           </h2>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            At 16×16px, &ldquo;MinMax&rdquo; (6 letters wide) loses legibility. Primary favicon uses the bold &ldquo;M&rdquo; inside the exact logo gradient oval + swoosh (<code className="font-mono">favicon.svg</code>). Both options are rendered below at 16px, 32px, and 48px.
+            Browser tabs and collapsed workspace controls mirror the main MinMax oval mark (<code className="font-mono">favicon-full-badge.svg</code>) directly so brand identity stays unified across every surface without an abbreviated letter monogram.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">Recommended: Compact &ldquo;M&rdquo; Badge (favicon.svg)</span>
+              <span className="text-xs font-semibold">Synced Main Brand Badge (favicon-full-badge.svg)</span>
               <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">Active Default</span>
-            </div>
-            <div className="flex items-end gap-5">
-              {[16, 32, 48].map((sz) => (
-                <div key={sz} className="flex flex-col items-center gap-1.5">
-                  <div className="p-2 rounded bg-white border border-slate-200 flex items-center justify-center">
-                    <img src="/brand/favicon.svg" alt={`M favicon ${sz}px`} width={sz} height={sz} />
-                  </div>
-                  <div className="p-2 rounded bg-[#181C26] border border-slate-700 flex items-center justify-center">
-                    <img src="/brand/favicon.svg" alt={`M favicon dark ${sz}px`} width={sz} height={sz} />
-                  </div>
-                  <span className="font-mono text-[10px] text-[var(--text-secondary)]">{sz}×{sz}px</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">Alternative: Full Oval Scaled (favicon-full-badge.svg)</span>
-              <span className="text-[11px] font-mono text-[var(--text-secondary)]">Reference Only</span>
             </div>
             <div className="flex items-end gap-5">
               {[16, 32, 48].map((sz) => (
@@ -282,6 +262,26 @@ export const LogoTestSheet: React.FC<LogoTestSheetProps> = ({ data, onBackToBran
                   </div>
                   <div className="p-2 rounded bg-[#181C26] border border-slate-700 flex items-center justify-center">
                     <img src="/brand/favicon-full-badge.svg" alt={`Full badge favicon dark ${sz}px`} width={sz} height={sz} />
+                  </div>
+                  <span className="font-mono text-[10px] text-[var(--text-secondary)]">{sz}×{sz}px</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold">Legacy Reference Only (favicon.svg)</span>
+              <span className="text-[11px] font-mono text-[var(--text-secondary)]">Disabled</span>
+            </div>
+            <div className="flex items-end gap-5">
+              {[16, 32, 48].map((sz) => (
+                <div key={sz} className="flex flex-col items-center gap-1.5">
+                  <div className="p-2 rounded bg-white border border-slate-200 flex items-center justify-center">
+                    <img src="/brand/favicon.svg" alt={`Legacy icon ${sz}px`} width={sz} height={sz} />
+                  </div>
+                  <div className="p-2 rounded bg-[#181C26] border border-slate-700 flex items-center justify-center">
+                    <img src="/brand/favicon.svg" alt={`Legacy icon dark ${sz}px`} width={sz} height={sz} />
                   </div>
                   <span className="font-mono text-[10px] text-[var(--text-secondary)]">{sz}×{sz}px</span>
                 </div>

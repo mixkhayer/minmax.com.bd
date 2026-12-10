@@ -57,7 +57,7 @@ export const LOGO_BRAND_ASSETS = {
   darkFullSvg: '/brand/logo-dark-mode.svg',
   monoWhiteSvg: '/brand/logo-mono-white.svg',
   monoDarkSvg: '/brand/logo-mono-dark.svg',
-  faviconSvg: '/brand/favicon.svg',
+  faviconSvg: '/brand/favicon-full-badge.svg',
   faviconFullBadgeSvg: '/brand/favicon-full-badge.svg',
   raster1xPng: '/brand/logo-full@1x.png',
   raster2xPng: '/brand/logo-full@2x.png',

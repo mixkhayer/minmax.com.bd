@@ -185,6 +185,8 @@ interface QrScannerModalProps {
   quickPicks: Array<{ label: string; qrPayload: string; qrCodeId: string }>;
   onDetected: (rawQrText: string) => void;
   enableCaptureFeedback?: boolean;
+  soundEnabled?: boolean;
+  onSoundEnabledChange?: (enabled: boolean) => void;
 }
 
 export const QrScannerModal: React.FC<QrScannerModalProps> = ({
@@ -194,6 +196,8 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   quickPicks,
   onDetected,
   enableCaptureFeedback = true,
+  soundEnabled: controlledSoundEnabled,
+  onSoundEnabledChange,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -210,7 +214,13 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const [decodeFeedback, setDecodeFeedback] = useState<string | null>(null);
   const [scanState, setScanState] = useState<'scanning' | 'captured'>('scanning');
   const [capturedCodePreview, setCapturedCodePreview] = useState<string | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [internalSoundEnabled, setInternalSoundEnabled] = useState(true);
+  const soundEnabled = controlledSoundEnabled ?? internalSoundEnabled;
+  const toggleSound = () => {
+    const next = !soundEnabled;
+    setInternalSoundEnabled(next);
+    onSoundEnabledChange?.(next);
+  };
   const [soundPlayedCount, setSoundPlayedCount] = useState(0);
 
   function stopCamera() {
@@ -409,7 +419,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setSoundEnabled((s) => !s)}
+              onClick={toggleSound}
               aria-label={soundEnabled ? 'Mute scan sound' : 'Enable scan sound'}
               title={soundEnabled ? 'Success chime enabled' : 'Success chime muted'}
               data-sound-enabled={soundEnabled ? 'true' : 'false'}
@@ -505,7 +515,8 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                       className="flex flex-col items-center gap-1 text-emerald-300 px-2 text-center mm-badge-pop"
                     >
                       <div className="relative mm-badge-ripple rounded-full p-2 bg-emerald-500/25 border border-emerald-400/70">
-                        <span aria-hidden="true" className="mm-badge-ripple-ring" />
+                        <span aria-hidden="true" className="mm-ripple-wave-1" />
+                        <span aria-hidden="true" className="mm-ripple-wave-2" />
                         <CheckCircle2 className="w-7 h-7 text-emerald-300 relative z-10" aria-hidden="true" />
                       </div>
                       <span className="text-[11px] font-display font-bold tracking-wide uppercase">

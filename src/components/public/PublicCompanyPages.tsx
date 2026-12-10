@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Building2,
   Calendar,
+  Crown,
   ExternalLink,
   Factory,
   Mail,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Language, NewsUpdateItem, PublicSitePayload } from '../../core/types';
 import { formatDateDDMMYYYY } from '../../core/locale';
+import { DEFAULT_COMMANDER_PROFILE } from '../../core/publicPortalSeeds';
 
 interface CompanyPageProps {
   route: string;
@@ -34,6 +36,60 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
   const [newsFilter, setNewsFilter] = useState<'ALL' | NewsUpdateItem['category']>('ALL');
   const [selectedNewsId, setSelectedNewsId] = useState<string | null>(null);
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
+  const commander = {
+    ...DEFAULT_COMMANDER_PROFILE,
+    ...(siteSettings.commanderProfile || {}),
+  };
+
+  const renderCommanderShowcase = () => {
+    if (commander.showOnLeadership === false) return null;
+    return (
+      <section
+        data-testid="public-commander-card"
+        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-center"
+      >
+        <div className="md:col-span-4">
+          <div className="aspect-[4/5] max-h-72 mx-auto rounded-lg overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] flex items-center justify-center">
+            {commander.photoDataUrl ? (
+              <img
+                src={commander.photoDataUrl}
+                alt={language === 'bn' ? commander.nameBn : commander.nameEn}
+                className="w-full h-full object-cover object-top"
+              />
+            ) : (
+              <div className="p-5 text-center text-white space-y-2">
+                <Crown className="w-10 h-10 mx-auto text-[#9CD9E7]" aria-hidden="true" />
+                <div className="font-display font-bold">
+                  {language === 'bn' ? commander.nameBn : commander.nameEn}
+                </div>
+                <div className="text-[11px] font-mono text-[#9CD9E7]">{commander.badgeLabel}</div>
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="md:col-span-8 space-y-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[var(--brand-interactive)]">
+            <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{language === 'bn' ? commander.sectionTitleBn : commander.sectionTitleEn}</span>
+            <span aria-hidden="true">·</span>
+            <span>{commander.badgeLabel}</span>
+          </div>
+          <h2 className="text-2xl font-display font-bold">
+            {language === 'bn' ? commander.nameBn : commander.nameEn}
+          </h2>
+          <p className="text-xs font-semibold text-[var(--brand-interactive)]">
+            {language === 'bn' ? commander.titleBn : commander.titleEn}
+          </p>
+          <blockquote className="text-sm italic text-[var(--text-primary)] border-l-2 border-[var(--brand-primary)] pl-3">
+            &ldquo;{language === 'bn' ? commander.quoteBn : commander.quoteEn}&rdquo;
+          </blockquote>
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            {language === 'bn' ? commander.bioBn : commander.bioEn}
+          </p>
+        </div>
+      </section>
+    );
+  };
 
   // 1. /about — About Us
   if (route === '/about') {
@@ -174,6 +230,8 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
           </div>
         </div>
 
+        {renderCommanderShowcase()}
+
         <div className="space-y-4">
           <h2 className="text-xl font-display font-bold">Operating Business Units</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -246,6 +304,8 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
           </button>
         </div>
 
+        {renderCommanderShowcase()}
+
         {displayLeaders.length === 0 ? (
           <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] text-sm text-zinc-500">
             Executive spotlight is currently hidden in Website CMS settings.
@@ -263,13 +323,22 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
                     <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Managing Director</span>
                   )}
                 </div>
-                <div>
-                  <h2 className="text-lg font-display font-bold">
-                    {language === 'bn' ? leader.nameBn : leader.nameEn}
-                  </h2>
-                  <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300 mt-0.5">
-                    {language === 'bn' ? leader.positionTitleBn : leader.positionTitleEn}
-                  </p>
+                <div className="flex items-center gap-3">
+                  {leader.photoDataUrl ? (
+                    <img
+                      src={leader.photoDataUrl}
+                      alt={leader.nameEn}
+                      className="w-11 h-11 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
+                    />
+                  ) : null}
+                  <div>
+                    <h2 className="text-lg font-display font-bold">
+                      {language === 'bn' ? leader.nameBn : leader.nameEn}
+                    </h2>
+                    <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300 mt-0.5">
+                      {language === 'bn' ? leader.positionTitleBn : leader.positionTitleEn}
+                    </p>
+                  </div>
                 </div>
                 <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-zinc-500 font-mono">
                   <span className="inline-flex items-center gap-1">
@@ -355,11 +424,22 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
               <div className="text-[11px] font-mono text-[var(--brand-interactive)]">
                 {member.departmentNameEn}
               </div>
-              <div className="text-base font-display font-bold">
-                {language === 'bn' ? member.nameBn : member.nameEn}
-              </div>
-              <div className="text-xs text-zinc-600 dark:text-zinc-300">
-                {language === 'bn' ? member.positionTitleBn : member.positionTitleEn}
+              <div className="flex items-center gap-3">
+                {member.photoDataUrl ? (
+                  <img
+                    src={member.photoDataUrl}
+                    alt={member.nameEn}
+                    className="w-10 h-10 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
+                  />
+                ) : null}
+                <div>
+                  <div className="text-base font-display font-bold">
+                    {language === 'bn' ? member.nameBn : member.nameEn}
+                  </div>
+                  <div className="text-xs text-zinc-600 dark:text-zinc-300">
+                    {language === 'bn' ? member.positionTitleBn : member.positionTitleEn}
+                  </div>
+                </div>
               </div>
               <div className="text-[11px] font-mono text-zinc-500 pt-1">
                 {member.email}
@@ -373,6 +453,23 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
   }
 
   // 5. /news — News & Updates
+  if (siteSettings.showNewsSection === false) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-14 text-center space-y-4">
+        <h1 className="text-2xl font-display font-bold">News &amp; Updates</h1>
+        <p className="text-sm text-zinc-500">
+          This section is currently hidden from public view via Website CMS controls.
+        </p>
+        <button
+          type="button"
+          onClick={() => onNavigate('/contact')}
+          className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white"
+        >
+          Contact MinMax Desk
+        </button>
+      </div>
+    );
+  }
   const categories: Array<'ALL' | NewsUpdateItem['category']> = [
     'ALL',
     'Factory Milestone',

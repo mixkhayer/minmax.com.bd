@@ -1,7 +1,21 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Download, Eye, FileDown, MessageSquareWarning, Plus, Upload, Users } from 'lucide-react';
 import { BrochureAsset, ComplaintStatus, CustomerComplaint } from '../../core/types';
 import { ErpBootstrapPayload, storageService } from '../../services/storageService';
+import {
+  ActionStatusState,
+  createDoneStatus,
+  createFailedStatus,
+  createIdleStatus,
+  createProgressStatus,
+  mapErrorToActionReason,
+  readFileAsDataUrlWithProgress,
+  UploadValidationRules,
+  validateActionExecutionContext,
+  validateUploadFile,
+} from '../../lib/actionStatus';
+import { ActionStatusNotice } from '../ActionStatusNotice';
+import { UploadProgressModal } from '../UploadProgressModal';
 
 interface CmsComplaintsAndBrochuresProps {
   data: ErpBootstrapPayload;
@@ -38,36 +52,111 @@ export const BrochuresManager: React.FC<CmsComplaintsAndBrochuresProps> = ({
     }
   );
   const [saving, setSaving] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<ActionStatusState>(createIdleStatus());
+  const [saveStatus, setSaveStatus] = useState<ActionStatusState>(createIdleStatus());
+  const [brochureModalOpen, setBrochureModalOpen] = useState(false);
+  const lastPdfRef = useRef<File | null>(null);
+  const pdfAbortRef = useRef<AbortController | null>(null);
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
-      onError('Brochure file must be under 4 MB.');
+  const PDF_RULES: UploadValidationRules = {
+    allowedExtensions: ['.pdf'],
+    allowedMimePrefixesOrExact: ['application/pdf'],
+    maxBytes: 4 * 1024 * 1024,
+    minBytes: 1,
+    label: 'Brochure PDF',
+  };
+
+  async function processBrochureFile(file: File | null) {
+    lastPdfRef.current = file;
+    setBrochureModalOpen(true);
+    pdfAbortRef.current?.abort();
+    const controller = new AbortController();
+    pdfAbortRef.current = controller;
+
+    const ctxCheck = validateActionExecutionContext({
+      authenticated: true,
+      hasPermission: canEdit,
+      permissionReason: 'Website CMS permission is required to attach brochure PDFs.',
+      activeCompanyId: storageService.getActiveCompanyContext().companyId,
+    });
+    if (!ctxCheck.ok) {
+      setUploadStatus(createFailedStatus(ctxCheck.reason!, ctxCheck.code, false));
+      onError(ctxCheck.reason!);
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
+
+    const fileCheck = validateUploadFile(file, PDF_RULES);
+    if (!fileCheck.ok || !file) {
+      setUploadStatus(createFailedStatus(fileCheck.reason!, fileCheck.code, false));
+      onError(fileCheck.reason!);
+      return;
+    }
+
+    setUploadStatus(createProgressStatus(12, `Reading ${file.name}...`));
+    try {
+      const dataUrl = await readFileAsDataUrlWithProgress(
+        file,
+        (pct) =>
+          setUploadStatus(createProgressStatus(15 + Math.round(pct * 0.8), `Preparing ${file.name} (${pct}%)...`)),
+        controller.signal
+      );
       const sizeKb = Math.max(1, Math.round(file.size / 1024));
       setDraft((prev) => ({
         ...prev,
         fileName: file.name,
-        fileDataUrl: String(reader.result || ''),
+        fileDataUrl: dataUrl,
         fileSizeLabel: sizeKb > 1024 ? `${(sizeKb / 1024).toFixed(1)} MB PDF` : `${sizeKb} KB PDF`,
       }));
-    };
-    reader.readAsDataURL(file);
+      setUploadStatus(createDoneStatus(`${file.name} validated and staged for brochure save.`));
+    } catch (err) {
+      const mapped = mapErrorToActionReason(err, 'Failed to read PDF file.');
+      setUploadStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+      onError(mapped.reason);
+    }
+  }
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    e.currentTarget.value = '';
+    processBrochureFile(file);
   }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!canEdit || !draft.titleEn.trim() || !draft.code.trim()) return;
+    const ctxCheck = validateActionExecutionContext({
+      authenticated: true,
+      hasPermission: canEdit,
+      permissionReason: 'Website CMS permission is required to publish brochures.',
+      activeCompanyId: storageService.getActiveCompanyContext().companyId,
+    });
+    if (!ctxCheck.ok) {
+      setSaveStatus(createFailedStatus(ctxCheck.reason!, ctxCheck.code, false));
+      onError(ctxCheck.reason!);
+      return;
+    }
+    if (!draft.titleEn.trim() || !draft.code.trim()) {
+      setSaveStatus(createFailedStatus('Document Code and English Title are required.', 'VALIDATION_ERROR', false));
+      return;
+    }
+
+    pdfAbortRef.current?.abort();
+    const controller = new AbortController();
+    pdfAbortRef.current = controller;
     setSaving(true);
+    setBrochureModalOpen(true);
+    setSaveStatus(createProgressStatus(18, 'Validating brochure & company binding...'));
     try {
-      const updated = await storageService.saveBrochureAsset(draft);
+      const updated = await storageService.saveBrochureAsset(draft, {
+        onProgress: (pct) =>
+          setSaveStatus(createProgressStatus(25 + Math.round(pct * 0.7), `Uploading brochure asset (${pct}%)...`)),
+        signal: controller.signal,
+      });
+      setSaveStatus(createDoneStatus(`Saved brochure asset "${draft.titleEn}".`));
       onSaved(updated, `Saved brochure asset "${draft.titleEn}".`);
     } catch (err) {
-      onError((err as Error).message);
+      const mapped = mapErrorToActionReason(err, 'Failed to save brochure asset.');
+      setSaveStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+      onError(mapped.reason);
     } finally {
       setSaving(false);
     }
@@ -241,7 +330,19 @@ export const BrochuresManager: React.FC<CmsComplaintsAndBrochuresProps> = ({
               <span>{draft.fileName ? `Attached: ${draft.fileName}` : 'Upload PDF Brochure (Max 4 MB)'}</span>
               <input type="file" accept=".pdf,application/pdf" disabled={!canEdit} onChange={handleFileChange} className="sr-only" />
             </label>
+            <ActionStatusNotice
+              status={uploadStatus}
+              onCancel={() => pdfAbortRef.current?.abort()}
+              onRetry={() => processBrochureFile(lastPdfRef.current)}
+              onDismiss={() => setUploadStatus(createIdleStatus())}
+            />
           </div>
+
+          <ActionStatusNotice
+            status={saveStatus}
+            onCancel={() => pdfAbortRef.current?.abort()}
+            onDismiss={() => setSaveStatus(createIdleStatus())}
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <label className="inline-flex items-center gap-2">
@@ -265,6 +366,24 @@ export const BrochuresManager: React.FC<CmsComplaintsAndBrochuresProps> = ({
           </div>
         </form>
       </section>
+
+      <UploadProgressModal
+        isOpen={brochureModalOpen}
+        title="Brochure PDF Upload & Publishing"
+        subtitle="Public Download Center · Active Company & Audit Bound"
+        filename={lastPdfRef.current?.name || draft.fileName || `${draft.code || 'brochure'}.pdf`}
+        fileSizeBytes={lastPdfRef.current?.size}
+        companyId={data.activeCompanyId}
+        targetRecordLabel={draft.code || draft.titleEn || null}
+        status={saveStatus.status !== 'idle' ? saveStatus : uploadStatus}
+        onAbort={() => pdfAbortRef.current?.abort()}
+        onRetry={
+          lastPdfRef.current
+            ? () => void processBrochureFile(lastPdfRef.current)
+            : undefined
+        }
+        onClose={() => setBrochureModalOpen(false)}
+      />
     </div>
   );
 };

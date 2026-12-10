@@ -22,6 +22,7 @@ import {
   Employee,
   ExchangeRate,
   FaqEntry,
+  FinanceEntry,
   IndustrySectorItem,
   InterCompanyTransaction,
   JobApplicant,
@@ -36,6 +37,7 @@ import {
   ProductionWorkOrder,
   PublicSitePayload,
   QrScanEvent,
+  QualityInspectionRecord,
   QuoteTrackingRecord,
   RackComponentCategory,
   RackComponentItem,
@@ -51,6 +53,15 @@ import {
 } from '../core/types';
 import { RoleCapabilities, SanitizedEmployee } from '../core/rbac';
 import { AuditChainVerification } from '../core/auditTrail';
+import {
+  sanitizeReasonString,
+  StructuredActionError,
+  xhrPostJsonWithProgress,
+} from '../lib/actionStatus';
+import {
+  validateUploadRecordCompanyBinding,
+  verifyUploadedFileAuditRecord,
+} from '../lib/uploadAuditValidation';
 
 export interface OrgNodeSummary {
   id: string;
@@ -129,6 +140,8 @@ export interface ErpBootstrapPayload {
   productionOrders: ProductionWorkOrder[];
   qrScanEvents: QrScanEvent[];
   vendorReliabilities?: VendorReliabilityRecord[];
+  financeEntries: FinanceEntry[];
+  qualityInspections: QualityInspectionRecord[];
   websiteHealth: WebsiteHealthReport;
   environment: string;
 }
@@ -146,6 +159,9 @@ export interface DemoAccountHint {
 const TOKEN_KEY = 'minmax_erp_session_token';
 const PREF_KEY = 'minmax_ui_prefs';
 const CONSENT_KEY = 'minmax_cookie_consent';
+
+let currentActiveCompanyId = 'comp-rack';
+let currentConsolidatedMode = false;
 
 export interface UiPreferences {
   language: Language;
@@ -172,16 +188,46 @@ function setToken(token: string | null): void {
   }
 }
 
+function syncCompanyContextFromPrefs(): { companyId: string; consolidated: boolean } {
+  try {
+    const raw = window.localStorage.getItem(PREF_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<UiPreferences>;
+      if (parsed.activeCompanyId) currentActiveCompanyId = parsed.activeCompanyId;
+      currentConsolidatedMode = Boolean(parsed.consolidatedMode);
+    }
+  } catch {
+    // ignore
+  }
+  return { companyId: currentActiveCompanyId, consolidated: currentConsolidatedMode };
+}
+
 async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
+  const ctx = syncCompanyContextFromPrefs();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Company-Id': ctx.companyId,
+    'X-Consolidated-Mode': String(ctx.consolidated),
     ...(options.headers as Record<string, string> | undefined),
   };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(url, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...options, headers });
+  } catch (err) {
+    if ((err as { name?: string })?.name === 'AbortError') {
+      throw new StructuredActionError('Operation was cancelled before completion.', 'ABORTED', 0, true);
+    }
+    throw new StructuredActionError(
+      'Network connection interrupted. Please verify connectivity and try again.',
+      'NETWORK_ERROR',
+      0,
+      true
+    );
+  }
   const rawText = await res.text();
   let parsed: Record<string, unknown> | null = null;
   if (rawText) {
@@ -195,14 +241,25 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
     if (res.status === 401) {
       setToken(null);
     }
-    const errMsg =
+    const errMsg = sanitizeReasonString(
       parsed && typeof parsed.error === 'string' && parsed.error
         ? parsed.error
-        : `Request failed (${res.status})`;
-    throw new Error(errMsg);
+        : `Request rejected by server (${res.status}).`
+    );
+    const errCode =
+      parsed && typeof parsed.code === 'string' && parsed.code
+        ? parsed.code
+        : res.status === 401
+        ? 'AUTH_REQUIRED'
+        : res.status === 403
+        ? 'FORBIDDEN'
+        : res.status === 413
+        ? 'FILE_TOO_LARGE'
+        : 'REQUEST_FAILED';
+    throw new StructuredActionError(errMsg, errCode, res.status, res.status >= 500);
   }
   if (!parsed || typeof parsed !== 'object') {
-    throw new Error(`Unexpected non-JSON response from ${url}`);
+    throw new StructuredActionError('Unexpected response from server.', 'INVALID_RESPONSE', res.status, true);
   }
   return parsed as T;
 }
@@ -238,11 +295,17 @@ export const storageService = {
   },
 
   savePreferences(prefs: UiPreferences): void {
+    currentActiveCompanyId = prefs.activeCompanyId || 'comp-rack';
+    currentConsolidatedMode = Boolean(prefs.consolidatedMode);
     try {
       window.localStorage.setItem(PREF_KEY, JSON.stringify(prefs));
     } catch {
       // ignore
     }
+  },
+
+  getActiveCompanyContext(): { companyId: string; consolidated: boolean } {
+    return syncCompanyContextFromPrefs();
   },
 
   getCookieConsent(): 'accepted' | 'essential' | null {
@@ -310,21 +373,27 @@ export const storageService = {
     });
   },
 
-  async applyPublicCareer(payload: {
-    jobId: string;
-    applicantName: string;
-    email: string;
-    phone: string;
-    experienceYears: number;
-    coverNote: string;
-    customAnswers?: Record<string, string>;
-    attachments?: CareerAttachment[];
-    requirementChecklistMet?: boolean;
-    website_hp?: string;
-  }): Promise<{ ok: boolean; applicationId?: string; recipientEmail?: string }> {
-    return apiFetch('/api/public/careers/apply', {
-      method: 'POST',
-      body: JSON.stringify(payload),
+  async applyPublicCareer(
+    payload: {
+      jobId: string;
+      applicantName: string;
+      email: string;
+      phone: string;
+      experienceYears: number;
+      coverNote: string;
+      customAnswers?: Record<string, string>;
+      attachments?: CareerAttachment[];
+      requirementChecklistMet?: boolean;
+      website_hp?: string;
+    },
+    opts?: { onProgress?: (pct: number) => void; signal?: AbortSignal; timeoutMs?: number }
+  ): Promise<{ ok: boolean; applicationId?: string; recipientEmail?: string }> {
+    return xhrPostJsonWithProgress({
+      url: '/api/public/careers/apply',
+      body: payload,
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs ?? 25000,
+      onUploadProgress: opts?.onProgress,
     });
   },
 
@@ -448,24 +517,87 @@ export const storageService = {
     return res.bootstrap;
   },
 
-  async uploadBrandLogo(payload: {
-    variant: 'light' | 'dark' | 'icon';
-    base64Data: string;
-    filename: string;
-  }): Promise<{ warnings: string[]; bootstrap: ErpBootstrapPayload }> {
-    return apiFetch('/api/brand-kit/upload-logo', {
-      method: 'POST',
-      body: JSON.stringify(payload),
+  validateUploadRequestBinding: validateUploadRecordCompanyBinding,
+  validateUploadBindingAndAudit: verifyUploadedFileAuditRecord,
+
+  async uploadBrandLogo(
+    payload: {
+      variant: 'light' | 'dark' | 'icon';
+      base64Data: string;
+      filename: string;
+      companyId?: string;
+    },
+    opts?: { onProgress?: (pct: number) => void; signal?: AbortSignal; timeoutMs?: number }
+  ): Promise<{ warnings: string[]; companyId: string; auditEntry?: AuditLogEntry; bootstrap: ErpBootstrapPayload }> {
+    const ctx = syncCompanyContextFromPrefs();
+    const binding = validateUploadRecordCompanyBinding({
+      activeCompanyId: ctx.companyId,
+      payloadCompanyId: payload.companyId,
+      consolidatedMode: ctx.consolidatedMode,
+      allowCrossCompany: true,
+      filename: payload.filename || `brand-${payload.variant}.png`,
     });
+    if (!binding.ok || !binding.boundCompanyId) {
+      throw new StructuredActionError(
+        binding.reason || 'Company binding check failed for BrandKit upload.',
+        binding.code || 'COMPANY_MISMATCH',
+        403,
+        false
+      );
+    }
+    const afterIso = new Date().toISOString();
+    const res = await xhrPostJsonWithProgress<{
+      warnings: string[];
+      companyId?: string;
+      auditEntry?: AuditLogEntry;
+      bootstrap: ErpBootstrapPayload;
+    }>({
+      url: '/api/brand-kit/upload-logo',
+      body: { ...payload, companyId: binding.boundCompanyId },
+      token: getToken(),
+      activeCompanyId: binding.boundCompanyId,
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs ?? 25000,
+      onUploadProgress: opts?.onProgress,
+    });
+    const auditCheck = verifyUploadedFileAuditRecord({
+      expectedCompanyId: binding.boundCompanyId,
+      responseCompanyId: res.companyId ?? res.bootstrap?.activeCompanyId,
+      auditLogs: [
+        ...(res.auditEntry ? [res.auditEntry] : []),
+        ...(res.bootstrap?.auditLogs || []),
+      ],
+      expectedEntityTypes: ['BrandKitLogo'],
+      targetId: payload.variant,
+      filename: payload.filename,
+      afterIso,
+    });
+    if (!auditCheck.ok) {
+      throw new StructuredActionError(
+        auditCheck.reason || 'BrandKit upload audit verification failed.',
+        auditCheck.code || 'AUDIT_TRAIL_MISSING',
+        403,
+        false
+      );
+    }
+    return {
+      ...res,
+      companyId: binding.boundCompanyId,
+      auditEntry: auditCheck.auditEntry,
+    };
   },
 
   // Client Showcase Pipeline
-  async uploadClientLogo(payload: {
-    clientId?: string;
-    base64Data: string;
-    filename: string;
-    mimeType?: string;
-  }): Promise<{
+  async uploadClientLogo(
+    payload: {
+      clientId?: string;
+      companyId?: string;
+      base64Data: string;
+      filename: string;
+      mimeType?: string;
+    },
+    opts?: { onProgress?: (pct: number) => void; signal?: AbortSignal; timeoutMs?: number }
+  ): Promise<{
     ok: boolean;
     format?: 'png' | 'jpg' | 'webp' | 'svg';
     width?: number;
@@ -474,12 +606,161 @@ export const storageService = {
     warnings: string[];
     sanitizedDataUrl: string;
     variants?: ClientShowcaseRecord['logoVariants'];
+    companyId: string;
+    auditEntry?: AuditLogEntry;
     bootstrap: ErpBootstrapPayload;
   }> {
-    return apiFetch('/api/clients/upload-logo', {
-      method: 'POST',
-      body: JSON.stringify(payload),
+    const ctx = syncCompanyContextFromPrefs();
+    const binding = validateUploadRecordCompanyBinding({
+      activeCompanyId: ctx.companyId,
+      payloadCompanyId: payload.companyId,
+      consolidatedMode: ctx.consolidatedMode,
+      allowCrossCompany: true,
+      filename: payload.filename || 'client-logo.png',
     });
+    if (!binding.ok || !binding.boundCompanyId) {
+      throw new StructuredActionError(
+        binding.reason || 'Company binding check failed for client logo upload.',
+        binding.code || 'COMPANY_MISMATCH',
+        403,
+        false
+      );
+    }
+    const afterIso = new Date().toISOString();
+    const res = await xhrPostJsonWithProgress<{
+      ok: boolean;
+      format?: 'png' | 'jpg' | 'webp' | 'svg';
+      width?: number;
+      height?: number;
+      sha256?: string;
+      warnings: string[];
+      sanitizedDataUrl: string;
+      variants?: ClientShowcaseRecord['logoVariants'];
+      companyId?: string;
+      auditEntry?: AuditLogEntry;
+      bootstrap: ErpBootstrapPayload;
+    }>({
+      url: '/api/clients/upload-logo',
+      body: { ...payload, companyId: binding.boundCompanyId },
+      token: getToken(),
+      activeCompanyId: binding.boundCompanyId,
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs ?? 25000,
+      onUploadProgress: opts?.onProgress,
+    });
+    const matchedClient = payload.clientId
+      ? res.bootstrap?.clients?.find((c) => c.id === payload.clientId)
+      : undefined;
+    const auditCheck = verifyUploadedFileAuditRecord({
+      expectedCompanyId: binding.boundCompanyId,
+      responseCompanyId: res.companyId ?? res.bootstrap?.activeCompanyId,
+      recordCompanyId: matchedClient?.companyId,
+      auditLogs: [
+        ...(res.auditEntry ? [res.auditEntry] : []),
+        ...(res.bootstrap?.auditLogs || []),
+      ],
+      expectedEntityTypes: ['ClientShowcase'],
+      targetId: payload.clientId || undefined,
+      filename: payload.filename,
+      afterIso,
+    });
+    if (!auditCheck.ok) {
+      throw new StructuredActionError(
+        auditCheck.reason || 'Client logo upload audit verification failed.',
+        auditCheck.code || 'AUDIT_TRAIL_MISSING',
+        403,
+        false
+      );
+    }
+    return {
+      ...res,
+      companyId: binding.boundCompanyId,
+      auditEntry: auditCheck.auditEntry,
+    };
+  },
+
+  async uploadMediaAsset(
+    payload: {
+      targetType: 'employee_photo' | 'commander_portrait' | 'qc_attachment';
+      targetId?: string;
+      companyId?: string;
+      base64Data: string;
+      filename: string;
+    },
+    opts?: { onProgress?: (pct: number) => void; signal?: AbortSignal; timeoutMs?: number }
+  ): Promise<{
+    ok: boolean;
+    sanitizedDataUrl: string;
+    filename: string;
+    companyId: string;
+    auditEntry?: AuditLogEntry;
+    bootstrap: ErpBootstrapPayload;
+  }> {
+    const ctx = syncCompanyContextFromPrefs();
+    const binding = validateUploadRecordCompanyBinding({
+      activeCompanyId: ctx.companyId,
+      payloadCompanyId: payload.companyId,
+      consolidatedMode: ctx.consolidatedMode,
+      allowCrossCompany: true,
+      filename: payload.filename || `${payload.targetType}.png`,
+    });
+    if (!binding.ok || !binding.boundCompanyId) {
+      throw new StructuredActionError(
+        binding.reason || 'Company binding validation failed before media upload.',
+        binding.code || 'COMPANY_MISMATCH',
+        403,
+        false
+      );
+    }
+    const afterIso = new Date().toISOString();
+    const res = await xhrPostJsonWithProgress<{
+      ok: boolean;
+      sanitizedDataUrl: string;
+      filename: string;
+      companyId?: string;
+      auditEntry?: AuditLogEntry;
+      bootstrap: ErpBootstrapPayload;
+    }>({
+      url: '/api/uploads/media',
+      body: { ...payload, companyId: binding.boundCompanyId },
+      token: getToken(),
+      activeCompanyId: binding.boundCompanyId,
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs ?? 25000,
+      onUploadProgress: opts?.onProgress,
+    });
+    let recordCompanyId: string | undefined;
+    if (payload.targetType === 'employee_photo' && payload.targetId) {
+      recordCompanyId = res.bootstrap?.employees?.find((e) => e.id === payload.targetId)?.companyId;
+    } else if (payload.targetType === 'qc_attachment' && payload.targetId) {
+      recordCompanyId = res.bootstrap?.qualityInspections?.find((q) => q.id === payload.targetId)?.companyId;
+    }
+    const auditCheck = verifyUploadedFileAuditRecord({
+      expectedCompanyId: binding.boundCompanyId,
+      responseCompanyId: res.companyId ?? res.bootstrap?.activeCompanyId,
+      recordCompanyId,
+      auditLogs: [
+        ...(res.auditEntry ? [res.auditEntry] : []),
+        ...(res.bootstrap?.auditLogs || []),
+      ],
+      expectedEntityTypes: ['MediaUpload'],
+      targetId: payload.targetId || payload.targetType,
+      filename: payload.filename,
+      afterIso,
+    });
+    if (!auditCheck.ok) {
+      throw new StructuredActionError(
+        auditCheck.reason || 'Uploaded media record could not be verified in the immutable audit trail.',
+        auditCheck.code || 'AUDIT_TRAIL_MISSING',
+        403,
+        false
+      );
+    }
+    return {
+      ...res,
+      companyId: binding.boundCompanyId,
+      auditEntry: auditCheck.auditEntry,
+    };
   },
 
   async batchProcessClientLogos(clientIds: string[]): Promise<{
@@ -661,11 +942,63 @@ export const storageService = {
     return res.bootstrap;
   },
 
-  async saveBrochureAsset(item: BrochureAsset): Promise<ErpBootstrapPayload> {
-    const res = await apiFetch<{ bootstrap: ErpBootstrapPayload }>('/api/cms/brochure', {
-      method: 'POST',
-      body: JSON.stringify(item),
+  async saveBrochureAsset(
+    item: BrochureAsset,
+    opts?: { onProgress?: (pct: number) => void; signal?: AbortSignal; timeoutMs?: number }
+  ): Promise<ErpBootstrapPayload> {
+    const ctx = syncCompanyContextFromPrefs();
+    const binding = validateUploadRecordCompanyBinding({
+      activeCompanyId: ctx.companyId,
+      payloadCompanyId: item.companyId || ctx.companyId,
+      targetRecordCompanyId: item.companyId,
+      consolidatedMode: ctx.consolidatedMode,
+      allowCrossCompany: true,
+      filename: item.fileName || `${item.code || 'brochure'}.pdf`,
     });
+    if (!binding.ok || !binding.boundCompanyId) {
+      throw new StructuredActionError(
+        binding.reason || 'Brochure record failed active companyId binding check.',
+        binding.code || 'COMPANY_MISMATCH',
+        403,
+        false
+      );
+    }
+    const afterIso = new Date().toISOString();
+    const res = await xhrPostJsonWithProgress<{
+      brochure?: BrochureAsset;
+      companyId?: string;
+      auditEntry?: AuditLogEntry;
+      bootstrap: ErpBootstrapPayload;
+    }>({
+      url: '/api/cms/brochure',
+      body: { ...item, companyId: binding.boundCompanyId },
+      token: getToken(),
+      activeCompanyId: binding.boundCompanyId,
+      signal: opts?.signal,
+      timeoutMs: opts?.timeoutMs ?? 25000,
+      onUploadProgress: opts?.onProgress,
+    });
+    const auditCheck = verifyUploadedFileAuditRecord({
+      expectedCompanyId: binding.boundCompanyId,
+      responseCompanyId: res.companyId ?? res.bootstrap?.activeCompanyId,
+      recordCompanyId: res.brochure?.companyId,
+      auditLogs: [
+        ...(res.auditEntry ? [res.auditEntry] : []),
+        ...(res.bootstrap?.auditLogs || []),
+      ],
+      expectedEntityTypes: ['BrochureAsset'],
+      targetId: res.brochure?.id || item.id || undefined,
+      filename: item.fileName || item.code,
+      afterIso,
+    });
+    if (!auditCheck.ok) {
+      throw new StructuredActionError(
+        auditCheck.reason || 'Brochure audit trail verification failed.',
+        auditCheck.code || 'AUDIT_TRAIL_MISSING',
+        403,
+        false
+      );
+    }
     return res.bootstrap;
   },
 
@@ -958,6 +1291,56 @@ export const storageService = {
     return apiFetch('/api/production/scan', {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  },
+
+  async saveEmployeeProfile(payload: Partial<Employee>): Promise<{
+    employee: SanitizedEmployee;
+    bootstrap: ErpBootstrapPayload;
+  }> {
+    return apiFetch('/api/employees/save', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async saveFinanceEntry(
+    payload: Partial<FinanceEntry> & { action?: 'settle' | 'void' | 'post' }
+  ): Promise<{ entry: FinanceEntry; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/finance/entries', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async saveInterCompanyTransaction(payload: {
+    fromCompanyId: string;
+    toCompanyId: string;
+    amountBdt: number;
+    description: string;
+  }): Promise<{ transaction: InterCompanyTransaction; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/finance/intercompany', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async saveQualityInspection(payload: Partial<QualityInspectionRecord>): Promise<{
+    inspection: QualityInspectionRecord;
+    bootstrap: ErpBootstrapPayload;
+  }> {
+    return apiFetch('/api/quality/inspections', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async publishQcCertificate(
+    inspectionId: string
+  ): Promise<{ certificate: CertificateItem; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/quality/inspections/${inspectionId}/publish-cert`, {
+      method: 'POST',
+      body: JSON.stringify({}),
     });
   },
 

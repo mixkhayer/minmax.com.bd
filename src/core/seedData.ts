@@ -12,9 +12,11 @@ import {
   DEFAULT_SITE_SETTINGS_EXTENSION,
   createSeedBrochures,
   createSeedCustomerComplaints,
+  createSeedFinanceEntries,
   createSeedIndustrySectors,
   createSeedManufacturingStages,
   createSeedNewsUpdates,
+  createSeedQualityInspections,
   createSeedStorageSolutions,
 } from './publicPortalSeeds';
 import {
@@ -2366,5 +2368,7 @@ export function generateSeedState(): ErpDatabaseState {
     manufacturingStages: createSeedManufacturingStages(),
     brochures: createSeedBrochures(now),
     customerComplaints: createSeedCustomerComplaints(now),
+    financeEntries: createSeedFinanceEntries(now),
+    qualityInspections: createSeedQualityInspections(now),
   };
 }

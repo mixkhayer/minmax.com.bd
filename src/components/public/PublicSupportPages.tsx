@@ -435,6 +435,23 @@ export const PublicSupportPages: React.FC<SupportPageProps> = ({
 
   // 4. /brochures — Download Brochure
   if (route === '/brochures') {
+    if (siteSettings.showBrochuresPage === false) {
+      return (
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-14 text-center space-y-4">
+          <h1 className="text-2xl font-display font-bold">Download Brochure</h1>
+          <p className="text-sm text-zinc-500">
+            Brochure downloads are currently disabled via ERP Website CMS.
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('/contact')}
+            className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white"
+          >
+            Request Brochure via Contact Desk
+          </button>
+        </div>
+      );
+    }
     return (
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-6">
         <div className="border-b border-[var(--border-subtle)] pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -510,6 +527,23 @@ export const PublicSupportPages: React.FC<SupportPageProps> = ({
 
   // 5. /consultation — Book a Consultation
   if (route === '/consultation') {
+    if (siteSettings.showConsultationBooking === false) {
+      return (
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-14 text-center space-y-4">
+          <h1 className="text-2xl font-display font-bold">Book a Consultation</h1>
+          <p className="text-sm text-zinc-500">
+            Online consultation scheduling is currently paused in ERP Website CMS.
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('/contact')}
+            className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white"
+          >
+            Reach Sales Engineering Desk
+          </button>
+        </div>
+      );
+    }
     return (
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-8">
         <div className="border-b border-[var(--border-subtle)] pb-5 space-y-2">
@@ -674,6 +708,23 @@ export const PublicSupportPages: React.FC<SupportPageProps> = ({
   }
 
   // 6. /complaints — Customer Complaints & Live Ticket Tracking
+  if (siteSettings.showComplaintsPortal === false) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-14 text-center space-y-4">
+        <h1 className="text-2xl font-display font-bold">Customer Complaints &amp; Service Resolution</h1>
+        <p className="text-sm text-zinc-500">
+          The self-service complaints portal is currently managed via direct hotline {companyProfile.hotline}.
+        </p>
+        <button
+          type="button"
+          onClick={() => onNavigate('/contact')}
+          className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white"
+        >
+          Contact Customer Care
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
       <div className="border-b border-[var(--border-subtle)] pb-5 space-y-2">

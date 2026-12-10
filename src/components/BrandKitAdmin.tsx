@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -20,6 +20,19 @@ import {
   computeWcagContrastPairs,
 } from '../config/brand';
 import { BrandLogo } from './BrandLogo';
+import {
+  ActionStatusState,
+  createDoneStatus,
+  createFailedStatus,
+  createIdleStatus,
+  createProgressStatus,
+  mapErrorToActionReason,
+  runGuidedUpload,
+  UploadValidationRules,
+  validateActionExecutionContext,
+} from '../lib/actionStatus';
+import { ActionStatusNotice } from './ActionStatusNotice';
+import { UploadProgressModal } from './UploadProgressModal';
 
 interface BrandKitAdminProps {
   data: ErpBootstrapPayload;
@@ -43,6 +56,19 @@ export const BrandKitAdmin: React.FC<BrandKitAdminProps> = ({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<ActionStatusState>(createIdleStatus());
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<ActionStatusState>(createIdleStatus());
+  const lastLogoAttemptRef = useRef<{ variant: 'light' | 'dark' | 'icon'; file: File | null }>({
+    variant: 'light',
+    file: null,
+  });
+  const logoAbortRef = useRef<AbortController | null>(null);
+
+  const effectiveFaviconUrl =
+    brandKit.logoFullLightUrl === LOGO_BRAND_ASSETS.lightFullSvg
+      ? LOGO_BRAND_ASSETS.faviconSvg
+      : brandKit.logoFullLightUrl;
 
   const activeTemplate =
     brandKit.templates.find((t) => t.id === selectedTplId) ?? brandKit.templates[0];
@@ -50,17 +76,36 @@ export const BrandKitAdmin: React.FC<BrandKitAdminProps> = ({
 
   async function handleSaveAll(e: React.FormEvent) {
     e.preventDefault();
-    if (!canEdit) return;
+    const ctxCheck = validateActionExecutionContext({
+      authenticated: true,
+      hasPermission: canEdit,
+      isReadOnly: data.roleCapabilities.isReadOnly,
+      permissionReason: 'BrandKit Admin permission is required to save company profile and tokens.',
+      activeCompanyId: data.activeCompanyId,
+    });
+    if (!ctxCheck.ok) {
+      setSaveStatus(createFailedStatus(ctxCheck.reason!, ctxCheck.code, false));
+      return;
+    }
+
     setSaving(true);
     setError(null);
     setMessage(null);
+    setSaveStatus(createProgressStatus(35, 'Saving Company Profile...'));
     try {
       await storageService.saveCompanyProfile(profile);
-      const updated = await storageService.saveBrandKit(brandKit);
+      setSaveStatus(createProgressStatus(75, 'Saving BrandKit palette & templates...'));
+      const updated = await storageService.saveBrandKit({
+        ...brandKit,
+        logoIconUrl: effectiveFaviconUrl,
+      });
       onUpdated(updated);
       setMessage('Company profile, BrandKit palette, and 13 document templates saved.');
+      setSaveStatus(createDoneStatus('Company profile, BrandKit palette, and 13 templates synced.'));
     } catch (err) {
-      setError((err as Error).message);
+      const mapped = mapErrorToActionReason(err, 'Failed to save BrandKit settings.');
+      setError(mapped.reason);
+      setSaveStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
     } finally {
       setSaving(false);
     }
@@ -80,36 +125,65 @@ export const BrandKitAdmin: React.FC<BrandKitAdminProps> = ({
     setSaving(true);
     setError(null);
     setMessage(null);
+    setSaveStatus(createProgressStatus(50, 'Restoring master MinMax Family logo assets...'));
     try {
       const updated = await storageService.saveBrandKit(resetKit);
       onUpdated(updated);
       setMessage('Reset brand colors and official MinMax oval logos to the sampled master palette.');
+      setSaveStatus(createDoneStatus('Master MinMax oval logos and WCAG color palette restored.'));
     } catch (err) {
-      setError((err as Error).message);
+      const mapped = mapErrorToActionReason(err, 'Failed to reset BrandKit palette.');
+      setError(mapped.reason);
+      setSaveStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
     } finally {
       setSaving(false);
     }
   }
 
   async function handleLogoFile(variant: 'light' | 'dark' | 'icon', file: File | null) {
-    if (!file || !canEdit) return;
-    setError(null);
-    setMessage(null);
-    try {
-      const base64Data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Could not read image file.'));
-        reader.readAsDataURL(file);
-      });
-      const res = await storageService.uploadBrandLogo({ variant, base64Data, filename: file.name });
-      setBrandKit(res.bootstrap.brandKit);
-      onUpdated(res.bootstrap);
-      setMessage(
-        `Verified ${variant} logo uploaded.${res.warnings.length ? ` Note: ${res.warnings.join(' ')}` : ''}`
-      );
-    } catch (err) {
-      setError((err as Error).message);
+    lastLogoAttemptRef.current = { variant, file };
+    setUploadModalOpen(true);
+    logoAbortRef.current?.abort();
+    const controller = new AbortController();
+    logoAbortRef.current = controller;
+
+    const rules: UploadValidationRules = {
+      allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp', '.svg'],
+      allowedMimePrefixesOrExact: ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'],
+      maxBytes: 4 * 1024 * 1024,
+      minBytes: 1,
+      label: `${variant} logo`,
+    };
+
+    const outcome = await runGuidedUpload({
+      file,
+      rules,
+      context: {
+        authenticated: true,
+        hasPermission: canEdit,
+        isReadOnly: data.roleCapabilities.isReadOnly,
+        permissionReason: 'BrandKit Admin permission is required to upload official logos.',
+        activeCompanyId: data.activeCompanyId,
+      },
+      signal: controller.signal,
+      onStatus: setUploadStatus,
+      transfer: async (dataUrl, reportPct) => {
+        const res = await storageService.uploadBrandLogo(
+          { variant, base64Data: dataUrl, filename: file?.name || `logo-${variant}.png`, companyId: data.activeCompanyId },
+          { onProgress: reportPct, signal: controller.signal }
+        );
+        setBrandKit(res.bootstrap.brandKit);
+        onUpdated(res.bootstrap);
+        setMessage(
+          `Verified ${variant} logo uploaded.${res.warnings.length ? ` Note: ${res.warnings.join(' ')}` : ''}`
+        );
+        return res;
+      },
+    });
+    if (!outcome.ok && outcome.reason) {
+      setError(outcome.reason);
+    } else {
+      setError(null);
     }
   }
 
@@ -170,14 +244,25 @@ export const BrandKitAdmin: React.FC<BrandKitAdminProps> = ({
         </div>
       )}
 
-      {message && (
+      <ActionStatusNotice
+        status={saveStatus}
+        onDismiss={() => setSaveStatus(createIdleStatus())}
+      />
+      <ActionStatusNotice
+        status={uploadStatus}
+        onCancel={() => logoAbortRef.current?.abort()}
+        onRetry={() => handleLogoFile(lastLogoAttemptRef.current.variant, lastLogoAttemptRef.current.file)}
+        onDismiss={() => setUploadStatus(createIdleStatus())}
+      />
+
+      {message && saveStatus.status === 'idle' && uploadStatus.status === 'idle' && (
         <div className="p-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2 no-print">
           <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>{message}</span>
         </div>
       )}
 
-      {error && (
+      {error && saveStatus.status === 'idle' && uploadStatus.status === 'idle' && (
         <div role="alert" className="p-3 rounded-md border border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400 text-xs no-print">
           {error}
         </div>
@@ -299,7 +384,16 @@ export const BrandKitAdmin: React.FC<BrandKitAdminProps> = ({
                   <label className="inline-flex items-center gap-1 text-xs text-[#375F9C] font-medium cursor-pointer hover:underline">
                     <Upload className="w-3 h-3" aria-hidden="true" />
                     <span>Upload PNG/SVG</span>
-                    <input type="file" accept=".png,.jpg,.jpeg,.webp,.svg" className="hidden" onChange={(e) => handleLogoFile('light', e.target.files?.[0] ?? null)} />
+                    <input
+                      type="file"
+                      accept=".png,.jpg,.jpeg,.webp,.svg"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        handleLogoFile('light', f);
+                      }}
+                    />
                   </label>
                 )}
               </div>
@@ -316,26 +410,32 @@ export const BrandKitAdmin: React.FC<BrandKitAdminProps> = ({
                   <label className="inline-flex items-center gap-1 text-xs text-[#9CD9E7] font-medium cursor-pointer hover:underline">
                     <Upload className="w-3 h-3" aria-hidden="true" />
                     <span>Upload PNG/SVG</span>
-                    <input type="file" accept=".png,.jpg,.jpeg,.webp,.svg" className="hidden" onChange={(e) => handleLogoFile('dark', e.target.files?.[0] ?? null)} />
+                    <input
+                      type="file"
+                      accept=".png,.jpg,.jpeg,.webp,.svg"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        handleLogoFile('dark', f);
+                      }}
+                    />
                   </label>
                 )}
               </div>
 
               <div className="p-3.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] space-y-2.5">
-                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">Favicon (&ldquo;M&rdquo; Icon)</div>
-                <BrandLogo
-                  variant="icon"
-                  iconSrc={brandKit.logoIconUrl}
-                  alt="Brand icon"
-                  imgClassName="h-11 w-11"
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  Browser Favicon (Synced Main Logo)
+                </div>
+                <img
+                  src={effectiveFaviconUrl}
+                  alt="Synced Browser Favicon"
+                  className="h-11 w-auto max-w-[110px] object-contain"
                 />
-                {canEdit && (
-                  <label className="inline-flex items-center gap-1 text-xs text-[var(--brand-interactive)] font-medium cursor-pointer hover:underline">
-                    <Upload className="w-3 h-3" aria-hidden="true" />
-                    <span>Upload Icon</span>
-                    <input type="file" accept=".png,.svg,.webp" className="hidden" onChange={(e) => handleLogoFile('icon', e.target.files?.[0] ?? null)} />
-                  </label>
-                )}
+                <div className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                  Auto-synced to your main MinMax logo across all browser tabs (no separate monogram icon).
+                </div>
               </div>
             </div>
 
@@ -562,6 +662,24 @@ export const BrandKitAdmin: React.FC<BrandKitAdminProps> = ({
           )}
         </div>
       </div>
+
+      <UploadProgressModal
+        isOpen={uploadModalOpen}
+        title="BrandKit Master Logo Upload"
+        subtitle="Official Corporate Identity Asset · Audit Verified"
+        filename={lastLogoAttemptRef.current.file?.name}
+        fileSizeBytes={lastLogoAttemptRef.current.file?.size}
+        companyId={data.activeCompanyId}
+        targetRecordLabel={`Variant: ${lastLogoAttemptRef.current.variant}`}
+        status={uploadStatus}
+        onAbort={() => logoAbortRef.current?.abort()}
+        onRetry={
+          lastLogoAttemptRef.current.file
+            ? () => void handleLogoFile(lastLogoAttemptRef.current.variant, lastLogoAttemptRef.current.file)
+            : undefined
+        }
+        onClose={() => setUploadModalOpen(false)}
+      />
     </div>
   );
 };

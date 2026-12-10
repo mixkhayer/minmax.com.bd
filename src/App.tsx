@@ -39,7 +39,7 @@ import {
 import { t } from './core/i18n';
 import { canAccessModule } from './core/rbac';
 import { normalizePublicRoutePath } from './core/publicPortal';
-import { applyBrandCssVariables, DEFAULT_LOGO_PALETTE } from './config/brand';
+import { applyBrandCssVariables, DEFAULT_LOGO_PALETTE, LOGO_BRAND_ASSETS } from './config/brand';
 import { DemoAccountHint, ErpBootstrapPayload, storageService } from './services/storageService';
 import { BrandLogo } from './components/BrandLogo';
 import { PublicLayout } from './components/public/PublicLayout';
@@ -58,7 +58,8 @@ import { BrandKitAdmin } from './components/BrandKitAdmin';
 import { LogoTestSheet } from './components/LogoTestSheet';
 import { ClientShowcaseManager } from './components/ClientShowcaseManager';
 import { WebsiteCmsView } from './components/WebsiteCmsView';
-import { ModulePlaceholder } from './components/ModulePlaceholder';
+import { FinanceModuleView } from './components/FinanceModuleView';
+import { QualityControlView } from './components/QualityControlView';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkspaceHubView } from './components/WorkspaceHubView';
@@ -246,6 +247,26 @@ export default function App() {
   }, [isAppRoute, publicPath, activeModule, siteData, copy.modules]);
 
   useEffect(() => {
+    const lightUrl =
+      (isAppRoute ? bootstrap?.brandKit.logoFullLightUrl : siteData?.brandKit.logoFullLightUrl) ||
+      LOGO_BRAND_ASSETS.lightFullSvg;
+    const syncedFaviconHref =
+      lightUrl === LOGO_BRAND_ASSETS.lightFullSvg ? LOGO_BRAND_ASSETS.faviconSvg : lightUrl;
+
+    const links = document.querySelectorAll<HTMLLinkElement>('link[rel*="icon"]');
+    if (links.length === 0) {
+      const link = document.createElement('link');
+      link.rel = 'icon';
+      link.href = syncedFaviconHref;
+      document.head.appendChild(link);
+    } else {
+      links.forEach((lnk) => {
+        lnk.href = syncedFaviconHref;
+      });
+    }
+  }, [isAppRoute, bootstrap?.brandKit.logoFullLightUrl, siteData?.brandKit.logoFullLightUrl]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && isAppRoute && bootstrap) {
         e.preventDefault();
@@ -340,7 +361,16 @@ export default function App() {
 
     let pageNode: React.ReactNode;
     if (publicPath === '/' || publicPath === '') {
-      pageNode = <PublicHome siteData={siteData} language={language} onNavigate={navigatePublic} />;
+      pageNode = (
+        <PublicHome
+          siteData={siteData}
+          language={language}
+          currency={currency}
+          dimUnit={dimUnit}
+          weightUnit={weightUnit}
+          onNavigate={navigatePublic}
+        />
+      );
     } else if (publicPath === '/products' || isProductDetail) {
       pageNode = (
         <PublicCatalog
@@ -441,6 +471,13 @@ export default function App() {
   const unreadCount = bootstrap.notifications.filter((n) => !n.read).length;
 
   async function handleSwitchCompany(nextCompanyId: string, nextConsolidated: boolean) {
+    storageService.savePreferences({
+      language,
+      currency,
+      theme,
+      activeCompanyId: nextCompanyId,
+      consolidatedMode: nextConsolidated,
+    });
     setActiveCompanyId(nextCompanyId);
     setConsolidatedMode(nextConsolidated);
     try {
@@ -479,11 +516,12 @@ export default function App() {
             >
               {sidebarCollapsed ? (
                 <BrandLogo
-                  variant="icon"
-                  iconSrc={bootstrap.brandKit.logoIconUrl}
-                  alt="MinMax Family Icon"
+                  variant="auto"
+                  lightSrc={bootstrap.brandKit.logoFullLightUrl}
+                  darkSrc={bootstrap.brandKit.logoFullDarkUrl}
+                  alt="MinMax Family – ERP Home"
                   showBrandText={false}
-                  imgClassName="h-8 w-8"
+                  imgClassName="h-5 w-auto max-w-[46px]"
                 />
               ) : (
                 <BrandLogo
@@ -573,6 +611,8 @@ export default function App() {
                   const isLiveModule =
                     item.id === 'sales' ||
                     item.id === 'website-cms' ||
+                    item.id === 'finance' ||
+                    item.id === 'quality' ||
                     item.id === 'supply-chain' ||
                     item.id === 'production' ||
                     item.id === 'admin' ||
@@ -669,12 +709,13 @@ export default function App() {
               </button>
               <div className="lg:hidden shrink-0">
                 <BrandLogo
-                  variant="icon"
-                  iconSrc={bootstrap.brandKit.logoIconUrl}
+                  variant="auto"
+                  lightSrc={bootstrap.brandKit.logoFullLightUrl}
+                  darkSrc={bootstrap.brandKit.logoFullDarkUrl}
                   alt="MinMax Family"
                   brandText="MinMax Family"
                   brandTextClassName="text-sm"
-                  imgClassName="h-8 w-8"
+                  imgClassName="h-7 w-auto"
                 />
               </div>
               <div className="text-xs text-[var(--text-secondary)] truncate">
@@ -786,7 +827,12 @@ export default function App() {
             )}
 
             {activeModule === 'employees' && (
-              <EmployeeDirectory data={bootstrap} language={language} currency={currency} />
+              <EmployeeDirectory
+                data={bootstrap}
+                language={language}
+                currency={currency}
+                onUpdated={handleBootstrapUpdated}
+              />
             )}
 
             {activeModule === 'requests' && (
@@ -926,15 +972,28 @@ export default function App() {
               <ProductionQrView
                 data={bootstrap}
                 language={language}
+                theme={theme}
                 onUpdated={handleBootstrapUpdated}
               />
             )}
 
-            {['finance', 'quality'].includes(activeModule) && (
-              <ModulePlaceholder
-                moduleId={activeModule}
+            {activeModule === 'finance' && (
+              <FinanceModuleView
+                data={bootstrap}
                 language={language}
-                onBackHome={() => navigateApp('home')}
+                currency={currency}
+                theme={theme}
+                onUpdated={handleBootstrapUpdated}
+                onToggleConsolidated={(next) => handleSwitchCompany(activeCompanyId, next)}
+              />
+            )}
+
+            {activeModule === 'quality' && (
+              <QualityControlView
+                data={bootstrap}
+                language={language}
+                theme={theme}
+                onUpdated={handleBootstrapUpdated}
               />
             )}
           </main>

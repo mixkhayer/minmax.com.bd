@@ -14,19 +14,22 @@ import { DEFAULT_CAREER_FORM_CONFIG } from '../../config/company';
 import { formatWhatsAppTarget } from '../../lib/scrollHelper';
 import { CareerAttachment, Language, PublicSitePayload } from '../../core/types';
 import { storageService } from '../../services/storageService';
+import {
+  ActionStatusState,
+  createDoneStatus,
+  createFailedStatus,
+  createIdleStatus,
+  createProgressStatus,
+  mapErrorToActionReason,
+  readFileAsDataUrlWithProgress,
+  UploadValidationRules,
+  validateUploadFile,
+} from '../../lib/actionStatus';
+import { ActionStatusNotice } from '../ActionStatusNotice';
 
 interface PublicCareerSectionProps {
   siteData: PublicSitePayload;
   language: Language;
-}
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error(`Failed to read file "${file.name}".`));
-    reader.readAsDataURL(file);
-  });
 }
 
 function formatFileSize(bytes: number): string {
@@ -59,6 +62,10 @@ export const PublicCareerSection: React.FC<PublicCareerSectionProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [careerSuccess, setCareerSuccess] = useState<{ applicationId: string; recipientEmail: string } | null>(null);
   const [careerErr, setCareerErr] = useState<string | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<ActionStatusState>(createIdleStatus());
+  const [submitStatus, setSubmitStatus] = useState<ActionStatusState>(createIdleStatus());
+  const submitAbortRef = useRef<AbortController | null>(null);
+  const readAbortRef = useRef<AbortController | null>(null);
 
   const selectedJob = useMemo(
     () => jobOpenings.find((j) => j.id === applyJobId) ?? null,
@@ -91,15 +98,44 @@ export const PublicCareerSection: React.FC<PublicCareerSectionProps> = ({
     }, 50);
   }
 
+  const CAREER_DOC_RULES: UploadValidationRules = useMemo(
+    () => ({
+      allowedExtensions: ['.pdf', '.doc', '.docx', '.png', '.jpg', '.jpeg', '.webp', '.txt'],
+      allowedMimePrefixesOrExact: [
+        'application/pdf',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'text/plain',
+      ],
+      maxBytes,
+      minBytes: 1,
+      label: 'Career Attachment',
+    }),
+    [maxBytes]
+  );
+
   async function handleSlotFileChange(slotId: string, slotLabel: string, file: File | null) {
-    if (!file) return;
     setCareerErr(null);
-    if (file.size > maxBytes) {
-      setCareerErr(`"${file.name}" is larger than ${careerConfig.maxFileSizeMb} MB.`);
+    const check = validateUploadFile(file, CAREER_DOC_RULES);
+    if (!check.ok || !file) {
+      setUploadStatus(createFailedStatus(check.reason!, check.code, false));
+      setCareerErr(check.reason!);
       return;
     }
+
+    readAbortRef.current?.abort();
+    const controller = new AbortController();
+    readAbortRef.current = controller;
+    setUploadStatus(createProgressStatus(15, `Reading ${file.name}...`));
     try {
-      const dataUrl = await readFileAsDataUrl(file);
+      const dataUrl = await readFileAsDataUrlWithProgress(
+        file,
+        (pct) => setUploadStatus(createProgressStatus(20 + Math.round(pct * 0.75), `Preparing ${file.name} (${pct}%)...`)),
+        controller.signal
+      );
       const attachment: CareerAttachment = {
         id: `att-${slotId}-${Date.now()}`,
         slotId,
@@ -110,8 +146,11 @@ export const PublicCareerSection: React.FC<PublicCareerSectionProps> = ({
         dataUrl,
       };
       setAttachments((prev) => [...prev.filter((a) => a.slotId !== slotId), attachment]);
+      setUploadStatus(createDoneStatus(`${file.name} attached to ${slotLabel}.`));
     } catch (err) {
-      setCareerErr((err as Error).message);
+      const mapped = mapErrorToActionReason(err, `Failed to read "${file.name}".`);
+      setUploadStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+      setCareerErr(mapped.reason);
     }
   }
 
@@ -120,69 +159,120 @@ export const PublicCareerSection: React.FC<PublicCareerSectionProps> = ({
     setCareerErr(null);
     const remainingSlots = Math.max(0, careerConfig.maxExtraUploads - extraAttachments.length);
     if (remainingSlots <= 0) {
-      setCareerErr(`Maximum ${careerConfig.maxExtraUploads} extra document uploads allowed.`);
+      const msg = `Maximum ${careerConfig.maxExtraUploads} extra document uploads allowed.`;
+      setUploadStatus(createFailedStatus(msg, 'LIMIT_REACHED', false));
+      setCareerErr(msg);
       return;
     }
+
     const chosen = Array.from(files).slice(0, remainingSlots);
     const nextItems: CareerAttachment[] = [];
-    for (const file of chosen) {
-      if (file.size > maxBytes) {
-        setCareerErr(`"${file.name}" exceeds the ${careerConfig.maxFileSizeMb} MB per-file limit.`);
+    readAbortRef.current?.abort();
+    const controller = new AbortController();
+    readAbortRef.current = controller;
+
+    for (let i = 0; i < chosen.length; i++) {
+      const file = chosen[i];
+      const check = validateUploadFile(file, CAREER_DOC_RULES);
+      if (!check.ok) {
+        setUploadStatus(createFailedStatus(check.reason!, check.code, false));
+        setCareerErr(check.reason!);
         return;
       }
-      const dataUrl = await readFileAsDataUrl(file);
-      nextItems.push({
-        id: `att-extra-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        slotId: `extra-${Date.now()}-${nextItems.length}`,
-        label: extraDocLabel.trim() || 'Additional Supporting Document',
-        fileName: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        sizeBytes: file.size,
-        dataUrl,
-      });
+      setUploadStatus(
+        createProgressStatus(Math.round(((i + 0.3) / chosen.length) * 90), `Reading ${file.name}...`)
+      );
+      try {
+        const dataUrl = await readFileAsDataUrlWithProgress(
+          file,
+          (pct) =>
+            setUploadStatus(
+              createProgressStatus(
+                Math.round(((i + pct / 100) / chosen.length) * 95),
+                `Preparing ${file.name} (${pct}%)...`
+              )
+            ),
+          controller.signal
+        );
+        nextItems.push({
+          id: `att-extra-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          slotId: `extra-${Date.now()}-${nextItems.length}`,
+          label: extraDocLabel.trim() || 'Additional Supporting Document',
+          fileName: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          sizeBytes: file.size,
+          dataUrl,
+        });
+      } catch (err) {
+        const mapped = mapErrorToActionReason(err, `Failed to attach "${file.name}".`);
+        setUploadStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+        setCareerErr(mapped.reason);
+        return;
+      }
     }
+
     setAttachments((prev) => [...prev, ...nextItems]);
     setExtraDocLabel('');
+    setUploadStatus(createDoneStatus(`Attached ${nextItems.length} additional supporting document(s).`));
   }
 
   function removeAttachment(attachmentId: string) {
     setAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
   }
 
-  async function submitCareerApplication(e: React.FormEvent) {
-    e.preventDefault();
+  async function executeSubmitCareer() {
     if (!applyJobId) return;
     setCareerErr(null);
     setCareerSuccess(null);
 
-    // Client-side pre-validation for required custom boxes and required document slots
     for (const field of enabledCustomFields) {
       if (field.required && !String(customAnswers[field.id] ?? '').trim()) {
-        setCareerErr(`Please complete required field: ${field.labelEn}`);
+        const msg = `Please complete required field: ${field.labelEn}`;
+        setSubmitStatus(createFailedStatus(msg, 'VALIDATION_ERROR', false));
+        setCareerErr(msg);
         return;
       }
     }
     for (const slot of enabledDocSlots) {
       if (slot.required && !attachments.some((a) => a.slotId === slot.id)) {
-        setCareerErr(`Please upload the required document: ${slot.labelEn}`);
+        const msg = `Please upload the required document: ${slot.labelEn}`;
+        setSubmitStatus(createFailedStatus(msg, 'VALIDATION_ERROR', false));
+        setCareerErr(msg);
         return;
       }
     }
 
+    submitAbortRef.current?.abort();
+    const controller = new AbortController();
+    submitAbortRef.current = controller;
+
     setSubmitting(true);
+    setSubmitStatus(createProgressStatus(15, 'Validating CV & applicant details...'));
     try {
-      const res = await storageService.applyPublicCareer({
-        jobId: applyJobId,
-        applicantName,
-        email,
-        phone,
-        experienceYears: Number(experienceYears) || 0,
-        coverNote,
-        customAnswers,
-        attachments,
-        requirementChecklistMet,
-        website_hp: websiteHp,
-      });
+      const res = await storageService.applyPublicCareer(
+        {
+          jobId: applyJobId,
+          applicantName,
+          email,
+          phone,
+          experienceYears: Number(experienceYears) || 0,
+          coverNote,
+          customAnswers,
+          attachments,
+          requirementChecklistMet,
+          website_hp: websiteHp,
+        },
+        {
+          onProgress: (pct) =>
+            setSubmitStatus(createProgressStatus(20 + Math.round(pct * 0.75), `Sending CV & documents (${pct}%)...`)),
+          signal: controller.signal,
+        }
+      );
+      setSubmitStatus(
+        createDoneStatus(
+          `Application ${res.applicationId || ''} delivered to ${res.recipientEmail || recipientEmail}.`
+        )
+      );
       setCareerSuccess({
         applicationId: res.applicationId || `APP-${Date.now()}`,
         recipientEmail: res.recipientEmail || recipientEmail,
@@ -195,11 +285,19 @@ export const PublicCareerSection: React.FC<PublicCareerSectionProps> = ({
       setCustomAnswers({});
       setAttachments([]);
       setWebsiteHp('');
+      setUploadStatus(createIdleStatus());
     } catch (err) {
-      setCareerErr((err as Error).message);
+      const mapped = mapErrorToActionReason(err, 'Could not submit application. Please retry.');
+      setSubmitStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+      setCareerErr(mapped.reason);
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function submitCareerApplication(e: React.FormEvent) {
+    e.preventDefault();
+    await executeSubmitCareer();
   }
 
   return (
@@ -690,7 +788,20 @@ export const PublicCareerSection: React.FC<PublicCareerSectionProps> = ({
             </span>
           </label>
 
-          {careerErr && (
+          <ActionStatusNotice
+            status={uploadStatus}
+            onCancel={() => readAbortRef.current?.abort()}
+            onDismiss={() => setUploadStatus(createIdleStatus())}
+          />
+
+          <ActionStatusNotice
+            status={submitStatus}
+            onCancel={() => submitAbortRef.current?.abort()}
+            onRetry={() => executeSubmitCareer()}
+            onDismiss={() => setSubmitStatus(createIdleStatus())}
+          />
+
+          {careerErr && uploadStatus.status === 'idle' && submitStatus.status === 'idle' && (
             <div role="alert" className="p-3 rounded border border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400 font-medium">
               {careerErr}
             </div>

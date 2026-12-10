@@ -101,6 +101,16 @@ import {
 } from '../lib/workspaceValidation';
 import { EmailInboxPanel } from './EmailInboxPanel';
 import { DailyScheduleCalendarPanel } from './DailyScheduleCalendarPanel';
+import {
+  ActionStatusState,
+  createDoneStatus,
+  createFailedStatus,
+  createIdleStatus,
+  createProgressStatus,
+  mapErrorToActionReason,
+  validateActionExecutionContext,
+} from '../lib/actionStatus';
+import { ActionStatusNotice } from './ActionStatusNotice';
 
 interface WorkspaceHubViewProps {
   data: ErpBootstrapPayload;
@@ -156,6 +166,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
   const [newFolderName, setNewFolderName] = useState('MinMax Project Specs');
   const [uploadSpecName, setUploadSpecName] = useState('minmax-dispatch-manifest.txt');
   const [uploadSpecBody, setUploadSpecBody] = useState('MinMax Rack Dispatch Manifest\nPlant: Gazipur\nQuality Check: Passed');
+  const [driveUploadStatus, setDriveUploadStatus] = useState<ActionStatusState>(createIdleStatus());
 
   // Docs & Slides state
   const [docTitle, setDocTitle] = useState('MinMax Selective Pallet Rack Technical Specification');
@@ -945,13 +956,38 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       description: 'Uploads this manifest file to your Google Drive.',
                       confirmLabel: 'Upload File',
                       onConfirm: async () => {
-                        const created = await uploadDriveFile(requireToken(), {
-                          name: uploadSpecName.trim(),
-                          content: uploadSpecBody,
-                          mimeType: 'text/plain',
+                        const ctxCheck = validateActionExecutionContext({
+                          authenticated: Boolean(accessToken),
+                          hasPermission: !data.roleCapabilities.isReadOnly,
+                          isReadOnly: data.roleCapabilities.isReadOnly,
+                          activeCompanyId: data.activeCompanyId,
                         });
-                        setDriveFiles((prev) => [created, ...prev]);
-                        setStatusMessage(`Uploaded "${created.name}" to Google Drive.`);
+                        if (!ctxCheck.ok) {
+                          setDriveUploadStatus(createFailedStatus(ctxCheck.reason!, ctxCheck.code, false));
+                          throw new Error(ctxCheck.reason!);
+                        }
+                        if (!uploadSpecName.trim() || !uploadSpecBody.trim()) {
+                          const msg = 'Filename and content cannot be empty when uploading to Drive.';
+                          setDriveUploadStatus(createFailedStatus(msg, 'EMPTY_FILE', false));
+                          throw new Error(msg);
+                        }
+                        setDriveUploadStatus(createProgressStatus(35, `Uploading "${uploadSpecName.trim()}" to Drive...`));
+                        try {
+                          const created = await uploadDriveFile(requireToken(), {
+                            name: uploadSpecName.trim(),
+                            content: uploadSpecBody,
+                            mimeType: 'text/plain',
+                          });
+                          setDriveFiles((prev) => [created, ...prev]);
+                          setStatusMessage(`Uploaded "${created.name}" to Google Drive.`);
+                          setDriveUploadStatus(
+                            createDoneStatus(`Uploaded "${created.name}" for ${data.activeCompanyId}.`)
+                          );
+                        } catch (err) {
+                          const mapped = mapErrorToActionReason(err, 'Google Drive upload failed.');
+                          setDriveUploadStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+                          throw err;
+                        }
                       },
                     })
                   }
@@ -960,6 +996,10 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Upload to Drive</span>
                 </button>
+                <ActionStatusNotice
+                  status={driveUploadStatus}
+                  onDismiss={() => setDriveUploadStatus(createIdleStatus())}
+                />
               </div>
             </div>
           </div>

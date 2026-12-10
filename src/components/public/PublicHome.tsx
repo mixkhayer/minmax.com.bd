@@ -2,19 +2,35 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   Calculator,
+  CalendarClock,
   ChevronDown,
+  Crown,
   Factory,
+  FileDown,
   Layers,
+  MessageSquareWarning,
   PackageCheck,
   SearchCheck,
+  ShieldCheck,
   Sliders,
 } from 'lucide-react';
-import { Language, PublicSitePayload } from '../../core/types';
+import {
+  CurrencyCode,
+  DimensionUnit,
+  Language,
+  PublicSitePayload,
+  WeightUnit,
+} from '../../core/types';
+import { DEFAULT_COMMANDER_PROFILE } from '../../core/publicPortalSeeds';
 import { ClientsAndPartners } from './ClientsAndPartners';
+import { PublicConfigurator } from './PublicTools';
 
 interface PublicHomeProps {
   siteData: PublicSitePayload;
   language: Language;
+  currency?: CurrencyCode;
+  dimUnit?: DimensionUnit;
+  weightUnit?: WeightUnit;
   onNavigate: (path: string) => void;
 }
 
@@ -28,11 +44,25 @@ const TIMELINE_STEPS = [
   { step: '07', titleEn: 'After-Sales', titleBn: 'বিক্রয়োত্তর সেবা', receives: 'Annual rack safety audits & expansion' },
 ];
 
-export const PublicHome: React.FC<PublicHomeProps> = ({ siteData, language, onNavigate }) => {
+export const PublicHome: React.FC<PublicHomeProps> = ({
+  siteData,
+  language,
+  currency = 'BDT',
+  dimUnit = 'mm',
+  weightUnit = 'kg',
+  onNavigate,
+}) => {
   const { companyProfile, products, faqs, siteSettings, factoryLiveStats } = siteData;
   const [openFaqId, setOpenFaqId] = useState<string>(faqs[0]?.id ?? '');
+  const [commanderImgError, setCommanderImgError] = useState(false);
 
   const featuredProducts = products.filter((p) => p.featured).slice(0, 6);
+  const commander = {
+    ...DEFAULT_COMMANDER_PROFILE,
+    ...(siteSettings.commanderProfile || {}),
+  };
+  const showCommanderOnHome = commander.showOnHome !== false;
+  const recentNews = (siteData.newsUpdates || []).slice(0, 2);
 
   return (
     <div>
@@ -53,7 +83,14 @@ export const PublicHome: React.FC<PublicHomeProps> = ({ siteData, language, onNa
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => onNavigate('/configurator')}
+                onClick={() => {
+                  const target = document.getElementById('home-rack-configurator');
+                  if (target) {
+                    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  } else {
+                    onNavigate('/configurator');
+                  }
+                }}
                 className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-md text-white transition-colors hover:opacity-95"
                 style={{ backgroundColor: 'var(--brand-accent)' }}
               >
@@ -78,9 +115,9 @@ export const PublicHome: React.FC<PublicHomeProps> = ({ siteData, language, onNa
                 alt="MinMax Rack Industry Gazipur CNC steel rack fabrication plant"
                 className="w-full h-full object-cover"
               />
-              <div className="absolute bottom-3 left-3 right-3 px-3 py-2 rounded bg-[#090F1E]/85 backdrop-blur-xs text-[11px] text-slate-100 flex items-center justify-between border border-[#498FCC]/30">
-                <span>Hotapara, Gazipur Fabrication Plant · Hero slot (replace with factory photo/video)</span>
-                <span className="font-mono text-[#9CD9E7]">ISO 9001:2015</span>
+              <div className="absolute bottom-3 left-3 right-3 px-3 py-2 rounded bg-[#090F1E]/85 backdrop-blur-xs text-[11px] text-slate-100 flex items-center justify-between border border-[#498FCC]/30 gap-2">
+                <span className="truncate">{companyProfile.factoryAddress}</span>
+                <span className="font-mono text-[#9CD9E7] shrink-0">{companyProfile.isoCertification}</span>
               </div>
             </div>
           </div>
@@ -119,7 +156,7 @@ export const PublicHome: React.FC<PublicHomeProps> = ({ siteData, language, onNa
         </div>
       </section>
 
-      {/* ERP-Driven Clients & Partners Marquee & Showcase (auto-hidden when 0 published) */}
+      {/* ERP-Driven Clients & Partners Marquee & Showcase */}
       <ClientsAndPartners
         mode="home-section"
         siteData={siteData}
@@ -127,8 +164,100 @@ export const PublicHome: React.FC<PublicHomeProps> = ({ siteData, language, onNa
         onNavigate={onNavigate}
       />
 
+      {/* Interactive Rack Configurator Placed Directly Below Clients & Partners */}
+      <PublicConfigurator
+        embedded
+        siteData={siteData}
+        language={language}
+        currency={currency}
+        dimUnit={dimUnit}
+        weightUnit={weightUnit}
+        onNavigate={onNavigate}
+      />
+
+      {/* MinMax Family Leadership — Single Commander Dynamic Section */}
+      {showCommanderOnHome && (
+        <section
+          data-testid="home-commander-section"
+          className="border-t border-[var(--border-subtle)] py-14"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+              <div className="lg:col-span-4">
+                <div className="aspect-[4/5] max-h-80 mx-auto rounded-lg overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] flex items-center justify-center">
+                  {commander.photoDataUrl && !commanderImgError ? (
+                    <img
+                      src={commander.photoDataUrl}
+                      alt={language === 'bn' ? commander.nameBn : commander.nameEn}
+                      onError={() => setCommanderImgError(true)}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : (
+                    <div className="p-6 text-center text-white space-y-3">
+                      <div className="w-20 h-20 mx-auto rounded-full bg-white/15 border border-white/30 flex items-center justify-center">
+                        <Crown className="w-9 h-9 text-[#9CD9E7]" aria-hidden="true" />
+                      </div>
+                      <div className="font-display font-bold text-lg">
+                        {language === 'bn' ? commander.nameBn : commander.nameEn}
+                      </div>
+                      <div className="text-[11px] font-mono text-[#9CD9E7]">
+                        {commander.badgeLabel}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="lg:col-span-8 space-y-4">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[var(--brand-interactive)]">
+                  <Crown className="w-4 h-4" aria-hidden="true" />
+                  <span>{language === 'bn' ? commander.sectionTitleBn : commander.sectionTitleEn}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{commander.badgeLabel}</span>
+                </div>
+
+                <div>
+                  <h2 className="text-2xl sm:text-3xl font-display font-bold text-[var(--text-primary)]">
+                    {language === 'bn' ? commander.nameBn : commander.nameEn}
+                  </h2>
+                  <p className="text-sm font-medium text-[var(--brand-interactive)] mt-1">
+                    {language === 'bn' ? commander.titleBn : commander.titleEn}
+                  </p>
+                </div>
+
+                <blockquote className="text-sm sm:text-base italic text-[var(--text-primary)] border-l-2 border-[var(--brand-primary)] pl-4 leading-relaxed">
+                  &ldquo;{language === 'bn' ? commander.quoteBn : commander.quoteEn}&rdquo;
+                </blockquote>
+
+                <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                  {language === 'bn' ? commander.bioBn : commander.bioEn}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/leadership')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold"
+                  >
+                    <span>Explore {language === 'bn' ? commander.sectionTitleBn : commander.sectionTitleEn}</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/company')}
+                    className="px-4 py-2 rounded border border-[var(--border-subtle)] hover:border-[var(--brand-interactive)] font-semibold"
+                  >
+                    Our Group Concerns
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Featured Products */}
-      <section className="border-t border-[var(--border-subtle)] py-14">
+      <section className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)]/40 py-14">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
@@ -136,7 +265,7 @@ export const PublicHome: React.FC<PublicHomeProps> = ({ siteData, language, onNa
                 {language === 'en' ? 'Featured Storage & Industrial Systems' : 'শীর্ষ স্টোরেজ ও ইন্ডাস্ট্রিয়াল সিস্টেমসমূহ'}
               </h2>
               <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-                Every engineering parameter is traceable to MinMax R&amp;D and marked clearly until site verification.
+                Every engineering parameter is traceable to MinMax R&amp;D and ERP-controlled QA logs.
               </p>
             </div>
             <button
@@ -161,7 +290,7 @@ export const PublicHome: React.FC<PublicHomeProps> = ({ siteData, language, onNa
                     ) : (
                       <div className="p-6 text-center text-xs text-[var(--text-secondary)] space-y-1">
                         <Layers className="w-6 h-6 mx-auto text-[var(--brand-interactive)]" aria-hidden="true" />
-                        <div className="font-mono">Replace with factory/product photo</div>
+                        <div className="font-mono">Verified Catalog Drawing</div>
                         <div className="text-[11px]">{prod.sku}</div>
                       </div>
                     )}
@@ -198,55 +327,135 @@ export const PublicHome: React.FC<PublicHomeProps> = ({ siteData, language, onNa
         </div>
       </section>
 
-      {/* Interactive Engineering Tools Spotlight */}
-      <section className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)]/60 py-14">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] space-y-3">
-            <Sliders className="w-5 h-5 text-[var(--brand-interactive)]" aria-hidden="true" />
-            <h3 className="text-base font-display font-bold">Interactive Rack Configurator</h3>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Adjust bay count, height, beam span, and pallet load with live scaled SVG drawings, instant BOM breakdown, and indicative pricing.
-            </p>
+      {/* Core Public Tools & ERP-Connected Customer Portals */}
+      <section className="border-t border-[var(--border-subtle)] py-14">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+              <h2 className="text-2xl font-display font-bold">Engineering Calculators &amp; Customer Support Desk</h2>
+              <p className="text-xs text-[var(--text-secondary)] mt-1">
+                Plan warehouse capacity, track fabrication stages, download technical brochures, or book an engineering survey.
+              </p>
+            </div>
             <button
               type="button"
-              onClick={() => onNavigate('/configurator')}
-              className="text-xs font-semibold text-[var(--brand-interactive)] hover:underline"
+              onClick={() => onNavigate('/quality')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-interactive)] hover:underline"
             >
-              Open Configurator →
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+              <span>ISO Quality Assurance →</span>
             </button>
           </div>
 
-          <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] space-y-3">
-            <Calculator className="w-5 h-5 text-[var(--brand-bright)]" aria-hidden="true" />
-            <h3 className="text-base font-display font-bold">Warehouse Layout &amp; ROI Planner</h3>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Enter warehouse L×W×H and forklift type to estimate aisle width, pallet positions, capacity gain, and payback months.
-            </p>
-            <button
-              type="button"
-              onClick={() => onNavigate('/layout-planner')}
-              className="text-xs font-semibold text-[var(--brand-interactive)] hover:underline"
-            >
-              Plan Warehouse ROI →
-            </button>
-          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-3">
+              <Calculator className="w-5 h-5 text-[var(--brand-bright)]" aria-hidden="true" />
+              <h3 className="text-sm font-display font-bold">Warehouse Layout &amp; ROI Planner</h3>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Estimate aisle clearance, total pallet positions, capacity gain, and investment payback months.
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('/layout-planner')}
+                className="text-xs font-semibold text-[var(--brand-interactive)] hover:underline"
+              >
+                Plan Warehouse ROI →
+              </button>
+            </div>
 
-          <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] space-y-3">
-            <SearchCheck className="w-5 h-5 text-[var(--brand-interactive)]" aria-hidden="true" />
-            <h3 className="text-base font-display font-bold">Customer Quote &amp; Order Tracker</h3>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Check live ERP status from Engineering Drawing and Steel Fabrication through Powder Coating and Site Installation.
-            </p>
-            <button
-              type="button"
-              onClick={() => onNavigate('/quote-tracker')}
-              className="text-xs font-semibold text-[var(--brand-interactive)] hover:underline"
-            >
-              Track Quote (Try QT-2026-1042) →
-            </button>
+            <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-3">
+              <SearchCheck className="w-5 h-5 text-[var(--brand-interactive)]" aria-hidden="true" />
+              <h3 className="text-sm font-display font-bold">Customer Quote &amp; Order Tracker</h3>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Track live ERP order stages from Engineering Drawing and CNC Stamping to Coating &amp; Installation.
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('/quote-tracker')}
+                className="text-xs font-semibold text-[var(--brand-interactive)] hover:underline"
+              >
+                Track Quote (Try QT-2026-1042) →
+              </button>
+            </div>
+
+            <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-3">
+              <FileDown className="w-5 h-5 text-emerald-500" aria-hidden="true" />
+              <h3 className="text-sm font-display font-bold">Download Technical Brochures</h3>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Access verified MinMax Rack engineering catalogs, load charts, and QA brochures synced from ERP CMS.
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('/brochures')}
+                className="text-xs font-semibold text-[var(--brand-interactive)] hover:underline"
+              >
+                Download Brochures →
+              </button>
+            </div>
+
+            <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-3">
+              <CalendarClock className="w-5 h-5 text-amber-500" aria-hidden="true" />
+              <h3 className="text-sm font-display font-bold">Consultation &amp; Support Desk</h3>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Schedule a Gazipur Plant tour, request a site survey, or file a tracked SLA service complaint.
+              </p>
+              <div className="flex flex-wrap gap-3 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/consultation')}
+                  className="text-[var(--brand-interactive)] hover:underline"
+                >
+                  Book Consultation →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/complaints')}
+                  className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:underline"
+                >
+                  <MessageSquareWarning className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Complaints</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
+
+      {/* Latest News & Plant Dispatch Highlights */}
+      {recentNews.length > 0 && siteSettings.showNewsSection !== false && (
+        <section className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)]/40 py-12">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-display font-bold">Recent News &amp; Gazipur Factory Updates</h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('/news')}
+                className="text-xs font-semibold text-[var(--brand-interactive)] hover:underline"
+              >
+                All News &amp; Updates →
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {recentNews.map((item) => (
+                <article
+                  key={item.id}
+                  className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2"
+                >
+                  <div className="text-[11px] font-mono text-[var(--brand-interactive)]">
+                    {item.category} · {item.publishedAt}
+                  </div>
+                  <h3 className="text-base font-display font-bold">
+                    {language === 'bn' ? item.titleBn : item.titleEn}
+                  </h3>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    {language === 'bn' ? item.summaryBn : item.summaryEn}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* 7-Step "How We Work" Timeline */}
       <section className="border-t border-[var(--border-subtle)] py-14">

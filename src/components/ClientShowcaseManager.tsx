@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -22,6 +22,19 @@ import { ErpBootstrapPayload, storageService } from '../services/storageService'
 import { formatDateDDMMYYYY, formatMoneyLocalized } from '../core/locale';
 import { evaluateClientReadiness, isPermissionExpiringWithinDays } from '../core/logoPipeline';
 import { ClientActivityTimeline } from './ClientActivityTimeline';
+import {
+  ActionStatusState,
+  createDoneStatus,
+  createFailedStatus,
+  createIdleStatus,
+  createProgressStatus,
+  mapErrorToActionReason,
+  runGuidedUpload,
+  UploadValidationRules,
+  validateActionExecutionContext,
+} from '../lib/actionStatus';
+import { ActionStatusNotice } from './ActionStatusNotice';
+import { UploadProgressModal } from './UploadProgressModal';
 
 interface ClientShowcaseManagerProps {
   data: ErpBootstrapPayload;
@@ -65,6 +78,11 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [logoUploadStatus, setLogoUploadStatus] = useState<ActionStatusState>(createIdleStatus());
+  const [logoModalOpen, setLogoModalOpen] = useState(false);
+  const [actionStatus, setActionStatus] = useState<ActionStatusState>(createIdleStatus());
+  const lastLogoFileRef = useRef<File | null>(null);
+  const logoAbortRef = useRef<AbortController | null>(null);
 
   // Sync selectedClient cleanly if data.clients changes (e.g. batch process updates variants)
   useEffect(() => {
@@ -139,41 +157,73 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
   }
 
   async function handleLogoUpload(file: File | null) {
-    if (!file || !selectedClient) return;
+    lastLogoFileRef.current = file;
+    if (!selectedClient) return;
+    setLogoModalOpen(true);
     setError(null);
     setStatusMessage(null);
+    logoAbortRef.current?.abort();
+    const controller = new AbortController();
+    logoAbortRef.current = controller;
+
+    const rules: UploadValidationRules = {
+      allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp', '.svg'],
+      allowedMimePrefixesOrExact: ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'],
+      maxBytes: 5 * 1024 * 1024,
+      minBytes: 1,
+      label: 'Client Logo',
+    };
+
     setBusy(true);
     try {
-      const base64Data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Could not read file.'));
-        reader.readAsDataURL(file);
+      const outcome = await runGuidedUpload({
+        file,
+        rules,
+        context: {
+          authenticated: true,
+          hasPermission: canManage,
+          isReadOnly: data.roleCapabilities.isReadOnly,
+          permissionReason: 'Sales Manager, Website CMS, or MD permission is required to upload client logos.',
+          activeCompanyId: data.activeCompanyId,
+          targetCompanyId: selectedClient.companyId || data.activeCompanyId,
+          consolidatedMode: data.consolidatedMode,
+          allowCrossCompany: true,
+        },
+        signal: controller.signal,
+        onStatus: setLogoUploadStatus,
+        transfer: async (dataUrl, reportPct) => {
+          const res = await storageService.uploadClientLogo(
+            {
+              clientId: selectedClient.id || undefined,
+              companyId: selectedClient.companyId || data.activeCompanyId,
+              base64Data: dataUrl,
+              filename: file?.name || 'client-logo.png',
+              mimeType: file?.type || undefined,
+            },
+            { onProgress: reportPct, signal: controller.signal }
+          );
+          setSelectedClient({
+            ...selectedClient,
+            logoDataUrl: res.sanitizedDataUrl,
+            logoFormat: res.format ?? null,
+            logoWidth: res.width ?? null,
+            logoHeight: res.height ?? null,
+            logoSha256: res.sha256 ?? null,
+            logoContrastWarning: res.warnings[0] ?? null,
+            logoVariants: res.variants ?? null,
+          });
+          onUpdated(res.bootstrap);
+          setStatusMessage(
+            `Logo processed (${res.format?.toUpperCase()} ${res.width}×${res.height}px · WebP & AVIF 160/320/640 + grayscale).${
+              res.warnings.length ? ` Warning: ${res.warnings.join(' ')}` : ''
+            }`
+          );
+          return res;
+        },
       });
-      const res = await storageService.uploadClientLogo({
-        clientId: selectedClient.id || undefined,
-        base64Data,
-        filename: file.name,
-        mimeType: file.type || undefined,
-      });
-      setSelectedClient({
-        ...selectedClient,
-        logoDataUrl: res.sanitizedDataUrl,
-        logoFormat: res.format ?? null,
-        logoWidth: res.width ?? null,
-        logoHeight: res.height ?? null,
-        logoSha256: res.sha256 ?? null,
-        logoContrastWarning: res.warnings[0] ?? null,
-        logoVariants: res.variants ?? null,
-      });
-      onUpdated(res.bootstrap);
-      setStatusMessage(
-        `Logo processed (${res.format?.toUpperCase()} ${res.width}×${res.height}px · WebP & AVIF 160/320/640 + grayscale).${
-          res.warnings.length ? ` Warning: ${res.warnings.join(' ')}` : ''
-        }`
-      );
-    } catch (err) {
-      setError((err as Error).message);
+      if (!outcome.ok && outcome.reason) {
+        setError(outcome.reason);
+      }
     } finally {
       setBusy(false);
     }
@@ -187,19 +237,33 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
 
   async function handleBatchProcess() {
     if (selectedIds.length === 0) return;
+    const ctxCheck = validateActionExecutionContext({
+      authenticated: true,
+      hasPermission: canManage,
+      isReadOnly: data.roleCapabilities.isReadOnly,
+      activeCompanyId: data.activeCompanyId,
+    });
+    if (!ctxCheck.ok) {
+      setActionStatus(createFailedStatus(ctxCheck.reason!, ctxCheck.code, false));
+      return;
+    }
+
     setError(null);
     setStatusMessage(null);
     setBatchResults(null);
     setBatchBusy(true);
+    setActionStatus(createProgressStatus(35, `Processing ${selectedIds.length} client logo(s)...`));
     try {
       const res = await storageService.batchProcessClientLogos(selectedIds);
       setBatchResults(res.results);
       onUpdated(res.bootstrap);
-      setStatusMessage(
-        `Batch image pipeline finished: ${res.processedCount} processed (WebP/AVIF 160/320/640px + grayscale), ${res.failedCount} skipped.`
-      );
+      const msg = `Batch image pipeline finished: ${res.processedCount} processed (WebP/AVIF 160/320/640px + grayscale), ${res.failedCount} skipped.`;
+      setStatusMessage(msg);
+      setActionStatus(createDoneStatus(msg));
     } catch (err) {
-      setError((err as Error).message);
+      const mapped = mapErrorToActionReason(err, 'Batch logo processing failed.');
+      setError(mapped.reason);
+      setActionStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
     } finally {
       setBatchBusy(false);
     }
@@ -207,17 +271,36 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
 
   async function handleSaveClient(targetStatus: ClientShowcaseRecord['status']) {
     if (!selectedClient) return;
+    const ctxCheck = validateActionExecutionContext({
+      authenticated: true,
+      hasPermission: canManage,
+      isReadOnly: data.roleCapabilities.isReadOnly,
+      activeCompanyId: data.activeCompanyId,
+      targetCompanyId: selectedClient.companyId || data.activeCompanyId,
+      consolidatedMode: data.consolidatedMode,
+      allowCrossCompany: true,
+    });
+    if (!ctxCheck.ok) {
+      setActionStatus(createFailedStatus(ctxCheck.reason!, ctxCheck.code, false));
+      return;
+    }
+
     setError(null);
     setStatusMessage(null);
     setBusy(true);
+    setActionStatus(createProgressStatus(45, `Saving client "${selectedClient.displayName || 'Record'}"...`));
     try {
       const payload = { ...selectedClient, status: targetStatus };
       const res = await storageService.saveClientShowcase(payload);
       setSelectedClient(res.client);
       onUpdated(res.bootstrap);
-      setStatusMessage(`Saved "${res.client.displayName}" as ${res.client.status}.`);
+      const msg = `Saved "${res.client.displayName}" as ${res.client.status}.`;
+      setStatusMessage(msg);
+      setActionStatus(createDoneStatus(msg));
     } catch (err) {
-      setError((err as Error).message);
+      const mapped = mapErrorToActionReason(err, 'Failed to save client showcase record.');
+      setError(mapped.reason);
+      setActionStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
     } finally {
       setBusy(false);
     }
@@ -635,7 +718,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                   </div>
 
                   {/* Logo Upload & Validation Box */}
-                  <div className="p-3.5 rounded border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 space-y-2">
+                  <div className="p-3.5 rounded border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold">Logo Asset (PNG/JPG/WebP/Sanitized SVG · min 200px wide · max 5MB)</span>
                       {canManage && (
@@ -646,11 +729,25 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                             type="file"
                             accept=".png,.jpg,.jpeg,.webp,.svg"
                             className="hidden"
-                            onChange={(e) => handleLogoUpload(e.target.files?.[0] ?? null)}
+                            onChange={(e) => {
+                              const chosen = e.target.files?.[0] ?? null;
+                              e.target.value = '';
+                              handleLogoUpload(chosen);
+                            }}
                           />
                         </label>
                       )}
                     </div>
+                    <ActionStatusNotice
+                      status={logoUploadStatus}
+                      onCancel={() => logoAbortRef.current?.abort()}
+                      onRetry={() => handleLogoUpload(lastLogoFileRef.current)}
+                      onDismiss={() => setLogoUploadStatus(createIdleStatus())}
+                    />
+                    <ActionStatusNotice
+                      status={actionStatus}
+                      onDismiss={() => setActionStatus(createIdleStatus())}
+                    />
                     {selectedClient.logoDataUrl ? (
                       <div className="space-y-2.5 pt-1">
                         <div className="flex flex-wrap items-center gap-4">
@@ -1069,6 +1166,24 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
           </form>
         </div>
       )}
+
+      <UploadProgressModal
+        isOpen={logoModalOpen}
+        title="Client Partner Logo Upload"
+        subtitle="Sharp Optimization (160/320/640 WebP & AVIF) · Audit Verified"
+        filename={lastLogoFileRef.current?.name}
+        fileSizeBytes={lastLogoFileRef.current?.size}
+        companyId={selectedClient?.companyId || data.activeCompanyId}
+        targetRecordLabel={selectedClient?.displayName || 'Client Logo Draft'}
+        status={logoUploadStatus}
+        onAbort={() => logoAbortRef.current?.abort()}
+        onRetry={
+          lastLogoFileRef.current
+            ? () => void handleLogoUpload(lastLogoFileRef.current)
+            : undefined
+        }
+        onClose={() => setLogoModalOpen(false)}
+      />
     </div>
   );
 };

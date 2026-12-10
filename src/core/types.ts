@@ -209,6 +209,7 @@ export interface Employee extends BaseEntity {
   accessExpiresAt?: string | null;
   isVacant?: boolean;
   showOnWebsite?: boolean;
+  photoDataUrl?: string | null;
 }
 
 export interface ApprovalRuleStage {
@@ -662,6 +663,7 @@ export interface ManufacturingStageItem {
 }
 
 export interface BrochureAsset extends BaseEntity {
+  companyId?: string;
   code: string;
   titleEn: string;
   titleBn: string;
@@ -721,6 +723,79 @@ export interface SiteSettings {
   showBrochuresPage?: boolean;
   showConsultationBooking?: boolean;
   showComplaintsPortal?: boolean;
+  commanderProfile?: ExecutiveCommanderProfile;
+}
+
+export interface ExecutiveCommanderProfile {
+  sectionTitleEn: string;
+  sectionTitleBn: string;
+  nameEn: string;
+  nameBn: string;
+  titleEn: string;
+  titleBn: string;
+  badgeLabel: string;
+  quoteEn: string;
+  quoteBn: string;
+  bioEn: string;
+  bioBn: string;
+  photoDataUrl: string | null;
+  showOnHome: boolean;
+  showOnLeadership: boolean;
+  updatedAt: string;
+}
+
+export type FinanceEntryType = 'invoice_ar' | 'bill_ap' | 'expense' | 'collection' | 'journal';
+export type FinanceEntryStatus = 'draft' | 'posted' | 'settled' | 'void';
+
+export interface FinanceEntry extends BaseEntity {
+  entryNumber: string;
+  companyId: string;
+  type: FinanceEntryType;
+  counterpartyName: string;
+  category: string;
+  referenceNo: string;
+  description: string;
+  amount: number;
+  currency: CurrencyCode;
+  amountBdt: number;
+  vatBdt: number;
+  status: FinanceEntryStatus;
+  dueDate: string;
+  settledAt: string | null;
+  createdById: string;
+  createdByName: string;
+}
+
+export type QcInspectionStage =
+  | 'Incoming Steel'
+  | 'Roll Forming & Punch'
+  | 'Welding & Fabrication'
+  | 'Powder Coating DFT'
+  | 'Load & Deflection Test'
+  | 'Final Release';
+
+export type QcResultStatus = 'pass' | 'conditional' | 'fail' | 'ncr_open' | 'capa_closed';
+
+export interface QualityInspectionRecord extends BaseEntity {
+  inspectionNo: string;
+  companyId: string;
+  workOrderId: string | null;
+  workOrderNo: string;
+  complaintId: string | null;
+  componentSku: string;
+  batchNo: string;
+  stage: QcInspectionStage;
+  coatingMicronAvg: number | null;
+  deflectionMm: number | null;
+  loadTestedKg: number | null;
+  result: QcResultStatus;
+  inspectorId: string;
+  inspectorName: string;
+  ncrSummary: string;
+  capaAction: string;
+  attachmentDataUrl: string | null;
+  attachmentName: string | null;
+  publishSummaryToWeb: boolean;
 }
 
 export interface UserLocationRecord {
@@ -876,6 +951,8 @@ export interface ErpDatabaseState {
   manufacturingStages?: ManufacturingStageItem[];
   brochures?: BrochureAsset[];
   customerComplaints?: CustomerComplaint[];
+  financeEntries?: FinanceEntry[];
+  qualityInspections?: QualityInspectionRecord[];
 }
 
 export interface PublicSitePayload {
@@ -926,6 +1003,7 @@ export interface PublicSitePayload {
     departmentNameEn: string;
     role?: RoleLevel;
     location?: string;
+    photoDataUrl?: string | null;
   }>;
   factoryLiveStats: {
     monthlyCapacityTons: string;
