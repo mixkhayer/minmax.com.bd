@@ -1,4 +1,4 @@
-import { AuditLogEntry } from './types';
+import { AuditLogEntry } from '../core/types';
 
 export interface UploadCompanyBindingInput {
   activeCompanyId?: string | null;
@@ -124,7 +124,7 @@ export function verifyUploadedFileAuditRecord(
 
   const matched = logs.find((entry) => {
     if (!entry || !entitySet.has(entry.entityType)) return false;
-    if (!entry.hash || entry.hash.length < 16 || !entry.prevHash) return false;
+    if (!entry.hash || entry.hash.length < 16 || !entry.previousHash) return false;
 
     if (afterMs !== null && Number.isFinite(afterMs)) {
       const ts = Date.parse(entry.timestamp);

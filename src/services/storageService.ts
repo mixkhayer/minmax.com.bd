@@ -63,6 +63,9 @@ import {
   verifyUploadedFileAuditRecord,
 } from '../lib/uploadAuditValidation';
 
+import { BlogWorkflowAction } from '../core/cmsWorkflow';
+import { logCommandFlow } from '../core/commandMonitor';
+
 export interface OrgNodeSummary {
   id: string;
   companyId: string;
@@ -80,6 +83,11 @@ export interface OrgNodeSummary {
   status: Employee['status'];
   isVacant?: boolean;
   showOnWebsite?: boolean;
+  photoDataUrl?: string | null;
+  bioEn?: string;
+  bioBn?: string;
+  credentials?: string;
+  leadershipOrder?: number;
 }
 
 export interface WebsiteHealthReport {
@@ -533,7 +541,7 @@ export const storageService = {
     const binding = validateUploadRecordCompanyBinding({
       activeCompanyId: ctx.companyId,
       payloadCompanyId: payload.companyId,
-      consolidatedMode: ctx.consolidatedMode,
+      consolidatedMode: ctx.consolidated,
       allowCrossCompany: true,
       filename: payload.filename || `brand-${payload.variant}.png`,
     });
@@ -614,7 +622,7 @@ export const storageService = {
     const binding = validateUploadRecordCompanyBinding({
       activeCompanyId: ctx.companyId,
       payloadCompanyId: payload.companyId,
-      consolidatedMode: ctx.consolidatedMode,
+      consolidatedMode: ctx.consolidated,
       allowCrossCompany: true,
       filename: payload.filename || 'client-logo.png',
     });
@@ -681,7 +689,13 @@ export const storageService = {
 
   async uploadMediaAsset(
     payload: {
-      targetType: 'employee_photo' | 'commander_portrait' | 'qc_attachment';
+      targetType:
+        | 'employee_photo'
+        | 'commander_portrait'
+        | 'qc_attachment'
+        | 'hero_banner'
+        | 'product_image'
+        | 'team_photo';
       targetId?: string;
       companyId?: string;
       base64Data: string;
@@ -700,7 +714,7 @@ export const storageService = {
     const binding = validateUploadRecordCompanyBinding({
       activeCompanyId: ctx.companyId,
       payloadCompanyId: payload.companyId,
-      consolidatedMode: ctx.consolidatedMode,
+      consolidatedMode: ctx.consolidated,
       allowCrossCompany: true,
       filename: payload.filename || `${payload.targetType}.png`,
     });
@@ -730,7 +744,7 @@ export const storageService = {
       onUploadProgress: opts?.onProgress,
     });
     let recordCompanyId: string | undefined;
-    if (payload.targetType === 'employee_photo' && payload.targetId) {
+    if ((payload.targetType === 'employee_photo' || payload.targetType === 'team_photo') && payload.targetId) {
       recordCompanyId = res.bootstrap?.employees?.find((e) => e.id === payload.targetId)?.companyId;
     } else if (payload.targetType === 'qc_attachment' && payload.targetId) {
       recordCompanyId = res.bootstrap?.qualityInspections?.find((q) => q.id === payload.targetId)?.companyId;
@@ -851,6 +865,25 @@ export const storageService = {
       method: 'POST',
       body: JSON.stringify(settings),
     });
+    try {
+      const v = res.bootstrap?.viewer;
+      const areas = Object.keys(settings || {}).join(', ') || 'siteSettings';
+      logCommandFlow({
+        companyId: res.bootstrap?.activeCompanyId || 'comp-rack',
+        module: 'CMS Actions',
+        command: `Update Public Portal Control (${areas})`,
+        initiatedBy: v ? `${v.nameEn} (${v.role})` : 'CMS Editor',
+        routedTo: 'Public Website Portal',
+        approvedBy: v ? `${v.nameEn} (${v.role})` : 'CMS Editor',
+        actionTaken: 'Published Settings',
+        nextUser: 'Live Public Website',
+        status: 'Approved',
+        progressPct: 100,
+        reason: `Updated ${areas} on public website.`,
+      });
+    } catch {
+      // non-blocking
+    }
     return res.bootstrap;
   },
 
@@ -862,10 +895,67 @@ export const storageService = {
     return res.bootstrap;
   },
 
-  async saveArticle(article: BlogArticle): Promise<ErpBootstrapPayload> {
-    const res = await apiFetch<{ bootstrap: ErpBootstrapPayload }>('/api/cms/article', {
+  async deleteFaq(faqId: string): Promise<ErpBootstrapPayload> {
+    const res = await apiFetch<{ bootstrap: ErpBootstrapPayload }>(`/api/cms/faq/${faqId}`, {
+      method: 'DELETE',
+    });
+    return res.bootstrap;
+  },
+
+  async saveArticle(
+    article: BlogArticle,
+    action?: BlogWorkflowAction
+  ): Promise<{ article: BlogArticle; bootstrap: ErpBootstrapPayload }> {
+    const res = await apiFetch<{ article: BlogArticle; bootstrap: ErpBootstrapPayload }>('/api/cms/article', {
       method: 'POST',
-      body: JSON.stringify(article),
+      body: JSON.stringify({ ...article, action }),
+    });
+    try {
+      const v = res.bootstrap?.viewer;
+      const wf = res.article?.workflowStatus || 'draft';
+      const isRejected = wf === 'rejected';
+      const isPendingMd = wf === 'pending_md_approval';
+      logCommandFlow({
+        companyId: res.bootstrap?.activeCompanyId || 'comp-rack',
+        module: 'CMS Actions',
+        command: `Blog Workflow (${action || 'save'}): ${res.article?.titleEn || article.titleEn}`,
+        referenceNo: res.article?.slug,
+        initiatedBy: res.article?.submittedByName || (v ? `${v.nameEn} (${v.role})` : 'Author'),
+        routedTo: isPendingMd ? 'Managing Director (MD)' : 'Public Blog Feed',
+        approvedBy: res.article?.approvedByMdName
+          ? `${res.article.approvedByMdName} (MD)`
+          : isPendingMd
+          ? 'Awaiting MD Authority'
+          : v
+          ? `${v.nameEn} (${v.role})`
+          : 'Author',
+        actionTaken: isPendingMd
+          ? 'Submitted for MD Approval'
+          : isRejected
+          ? 'Rejected by MD'
+          : wf === 'published'
+          ? 'Approved & Published'
+          : 'Saved Draft',
+        nextUser: isPendingMd
+          ? 'Managing Director (MD)'
+          : isRejected
+          ? `Returned to ${res.article?.submittedByName || 'Author'}`
+          : wf === 'published'
+          ? 'Live Public Website'
+          : 'Designated Author',
+        status: isRejected ? 'Rejected' : isPendingMd || wf === 'draft' ? 'Pending' : 'Approved',
+        progressPct: isPendingMd ? 50 : wf === 'draft' ? 25 : 100,
+        reason: res.article?.rejectionNote || `Blog status: ${wf}`,
+      });
+    } catch {
+      // non-blocking
+    }
+    return res;
+  },
+
+  async deleteArticle(articleId: string): Promise<ErpBootstrapPayload> {
+    const res = await apiFetch<{ bootstrap: ErpBootstrapPayload }>(`/api/cms/article/${articleId}`, {
+      method: 'DELETE',
     });
     return res.bootstrap;
   },
@@ -951,7 +1041,7 @@ export const storageService = {
       activeCompanyId: ctx.companyId,
       payloadCompanyId: item.companyId || ctx.companyId,
       targetRecordCompanyId: item.companyId,
-      consolidatedMode: ctx.consolidatedMode,
+      consolidatedMode: ctx.consolidated,
       allowCrossCompany: true,
       filename: item.fileName || `${item.code || 'brochure'}.pdf`,
     });
@@ -999,6 +1089,13 @@ export const storageService = {
         false
       );
     }
+    return res.bootstrap;
+  },
+
+  async deleteBrochureAsset(brochureId: string): Promise<ErpBootstrapPayload> {
+    const res = await apiFetch<{ bootstrap: ErpBootstrapPayload }>(`/api/cms/brochure/${brochureId}`, {
+      method: 'DELETE',
+    });
     return res.bootstrap;
   },
 
@@ -1059,6 +1156,23 @@ export const storageService = {
     const res = await apiFetch<{ bootstrap: ErpBootstrapPayload }>('/api/org/toggle-website-visibility', {
       method: 'POST',
       body: JSON.stringify({ employeeId, showOnWebsite }),
+    });
+    return res.bootstrap;
+  },
+
+  async saveLeadershipProfile(payload: {
+    employeeId: string;
+    showOnWebsite?: boolean;
+    positionTitleEn?: string;
+    positionTitleBn?: string;
+    credentials?: string;
+    bioEn?: string;
+    bioBn?: string;
+    leadershipOrder?: number;
+  }): Promise<ErpBootstrapPayload> {
+    const res = await apiFetch<{ bootstrap: ErpBootstrapPayload }>('/api/org/leadership-profile', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
     return res.bootstrap;
   },

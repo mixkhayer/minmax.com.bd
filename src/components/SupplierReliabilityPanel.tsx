@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Bar,
+  BarChart,
   CartesianGrid,
   Cell,
   ComposedChart,
@@ -18,7 +19,10 @@ import {
   SLA_ON_TIME_THRESHOLD_PCT,
   VendorRankingFilter,
   VendorSortMode,
+  buildVendorBreakdownRows,
   buildVendorReliabilityMetrics,
+  computeSupplierQualityAndDeliveryRating,
+  computeVendorBreakdownTotals,
   evaluateVendorSlaBreaches,
   filterVendorMetricsByRanking,
   isTopPerformerVendor,
@@ -86,6 +90,19 @@ export const SupplierReliabilityPanel: React.FC<SupplierReliabilityPanelProps> =
   );
 
   const summary = useMemo(() => summarizeVendorReliability(metrics), [metrics]);
+  const complianceRatings = useMemo(
+    () => computeSupplierQualityAndDeliveryRating(metrics),
+    [metrics]
+  );
+  const complianceMap = useMemo(
+    () => new Map(complianceRatings.map((row) => [row.id, row])),
+    [complianceRatings]
+  );
+  const breakdownRows = useMemo(() => buildVendorBreakdownRows(metrics), [metrics]);
+  const breakdownTotals = useMemo(
+    () => computeVendorBreakdownTotals(breakdownRows),
+    [breakdownRows]
+  );
   const slaBreaches = useMemo(
     () => evaluateVendorSlaBreaches(vendors, SLA_ON_TIME_THRESHOLD_PCT),
     [vendors]
@@ -461,9 +478,9 @@ export const SupplierReliabilityPanel: React.FC<SupplierReliabilityPanelProps> =
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Dual-Axis Recharts ComposedChart */}
         <div className="xl:col-span-6 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] space-y-2">
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-display font-bold">On-Time Delivery (%) &amp; Defect Rate (%) per Vendor</span>
-            <span className="font-mono text-[11px] text-[var(--text-secondary)]">SLA Target: 92%</span>
+            <span className="font-mono text-[11px] text-[var(--text-secondary)] shrink-0">SLA Target: 92%</span>
           </div>
           <div className="w-full h-72" data-testid="supplier-reliability-chart">
             <ResponsiveContainer width="100%" height={280}>
@@ -535,10 +552,77 @@ export const SupplierReliabilityPanel: React.FC<SupplierReliabilityPanelProps> =
           </div>
         </div>
 
+        {/* Supplier Quality & Delivery Compliance Rating Chart */}
+        <div className="xl:col-span-6 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-display font-bold">Supplier Quality &amp; Delivery Compliance Rating</span>
+            <span className="font-mono text-[11px] text-[var(--text-secondary)] shrink-0">
+              {complianceRatings.filter((r) => r.complianceGrade === 'A+ Compliant').length} A+ ·{' '}
+              {complianceRatings.filter((r) => r.complianceGrade === 'B Standard').length} B ·{' '}
+              {complianceRatings.filter((r) => r.complianceGrade === 'C Watchlist').length} C
+            </span>
+          </div>
+          <div className="w-full h-72" data-testid="supplier-compliance-rating-chart">
+            <ResponsiveContainer width="100%" height={280}>
+              <BarChart data={complianceRatings} margin={{ top: 12, right: 8, left: -14, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.22)" />
+                <XAxis
+                  dataKey="shortName"
+                  tick={{ fontSize: 11, fill: axisTickColor }}
+                  interval={0}
+                  height={32}
+                />
+                <YAxis
+                  domain={[60, 100]}
+                  tick={{ fontSize: 11, fill: axisTickColor }}
+                  unit="%"
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: 'var(--surface-card)',
+                    borderColor: 'var(--border-subtle)',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <ReferenceLine
+                  y={92}
+                  stroke={targetLineColor}
+                  strokeDasharray="4 4"
+                  strokeOpacity={0.65}
+                />
+                <Bar
+                  dataKey="qualityScorePct"
+                  name="Quality Score (%)"
+                  fill={topPerformerBarColor}
+                  barSize={14}
+                  radius={[3, 3, 0, 0]}
+                />
+                <Bar
+                  dataKey="onTimeDeliveryPct"
+                  name="Delivery SLA (%)"
+                  fill={onTimeBarColor}
+                  barSize={14}
+                  radius={[3, 3, 0, 0]}
+                />
+                <Bar
+                  dataKey="compositeCompliancePct"
+                  name="Compliance Rating (%)"
+                  fill={isDark ? '#A78BFA' : '#282A75'}
+                  barSize={14}
+                  radius={[3, 3, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
         {/* Supplier Scorecard Table */}
-        <div className="xl:col-span-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] overflow-hidden text-xs">
+        <div className="xl:col-span-12 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] overflow-hidden text-xs">
           <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--surface-elevated)]">
-            <span className="font-display font-bold">Vendor Scorecard &amp; Lead Time</span>
+            <span className="font-display font-bold">Vendor Scorecard, Compliance Grade &amp; Lead Time</span>
             <span className="font-mono text-[11px] text-[var(--text-secondary)]">
               {metrics.length} suppliers
             </span>
@@ -551,20 +635,22 @@ export const SupplierReliabilityPanel: React.FC<SupplierReliabilityPanelProps> =
                   <th className="py-2.5 px-3 text-right">Deliveries</th>
                   <th className="py-2.5 px-3 text-right">On-Time %</th>
                   <th className="py-2.5 px-3 text-right">Defect %</th>
+                  <th className="py-2.5 px-3 text-right">Compliance %</th>
                   <th className="py-2.5 px-3 text-right">Lead</th>
-                  <th className="py-2.5 px-3">Tier</th>
+                  <th className="py-2.5 px-3">Grade / Tier</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {metrics.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-6 px-4 text-center text-[var(--text-secondary)]">
+                    <td colSpan={7} className="py-6 px-4 text-center text-[var(--text-secondary)]">
                       No vendors match the selected ranking &amp; category filter.
                     </td>
                   </tr>
                 ) : (
                   metrics.map((m, idx) => {
                     const topTier = isTopPerformerVendor(m);
+                    const rating = complianceMap.get(m.id);
                     return (
                       <tr
                         key={m.id}
@@ -622,6 +708,9 @@ export const SupplierReliabilityPanel: React.FC<SupplierReliabilityPanelProps> =
                         >
                           {m.defectRatePct}%
                         </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-[var(--text-primary)]">
+                          {rating ? `${rating.compositeCompliancePct}%` : `${m.reliabilityScore}%`}
+                        </td>
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                           {m.avgLeadTimeDays}d
                         </td>
@@ -635,7 +724,7 @@ export const SupplierReliabilityPanel: React.FC<SupplierReliabilityPanelProps> =
                                 : 'text-rose-600 dark:text-rose-400'
                             }`}
                           >
-                            {topTier ? 'Elite (>95% / <1%)' : m.tier}
+                            {rating ? rating.complianceGrade : m.tier} · {topTier ? 'Elite' : m.tier}
                           </span>
                         </td>
                       </tr>
@@ -643,6 +732,170 @@ export const SupplierReliabilityPanel: React.FC<SupplierReliabilityPanelProps> =
                   })
                 )}
               </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Detailed Vendor Defect Rate & On-Time Delivery Score Breakdown Table */}
+        <div
+          data-testid="vendor-defect-ontime-breakdown-table"
+          className="xl:col-span-12 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] overflow-hidden text-xs"
+        >
+          <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-elevated)]">
+            <div>
+              <span className="font-display font-bold">
+                Detailed Vendor Defect Rate &amp; On-Time Delivery Score Breakdown
+              </span>
+              <span className="ml-2 text-[11px] text-[var(--text-secondary)]">
+                Unit inspection pass/reject counts · Delivery punctuality vs. {SLA_ON_TIME_THRESHOLD_PCT}% SLA target
+              </span>
+            </div>
+            <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+              {breakdownTotals.totalUnitsSupplied.toLocaleString()} units audited · {breakdownTotals.totalDefectiveUnits.toLocaleString()} defective
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="text-[11px] text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
+                <tr>
+                  <th className="py-2.5 px-3">Supplier &amp; Origin</th>
+                  <th className="py-2.5 px-3 text-right">Total Deliv.</th>
+                  <th className="py-2.5 px-3 text-right">On-Time</th>
+                  <th className="py-2.5 px-3 text-right">Late</th>
+                  <th className="py-2.5 px-3 text-right">On-Time Score</th>
+                  <th className="py-2.5 px-3 text-right">SLA Δ (92%)</th>
+                  <th className="py-2.5 px-3 text-right">Units Supplied</th>
+                  <th className="py-2.5 px-3 text-right">Passed Units</th>
+                  <th className="py-2.5 px-3 text-right">Defective Units</th>
+                  <th className="py-2.5 px-3 text-right">Defect Rate</th>
+                  <th className="py-2.5 px-3 text-right">Quality Score</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {breakdownRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={11} className="py-6 px-4 text-center text-[var(--text-secondary)]">
+                      No vendor breakdown records match the current filter.
+                    </td>
+                  </tr>
+                ) : (
+                  breakdownRows.map((row) => (
+                    <tr key={row.id} className="hover:bg-[var(--surface-elevated)]/60 transition-colors">
+                      <td className="py-2.5 px-3">
+                        <div className="font-semibold text-[var(--text-primary)]">{row.vendorName}</div>
+                        <div className="font-mono text-[10px] text-[var(--text-secondary)]">
+                          {row.vendorCode} · {row.location} · {row.materialCategory}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                        {row.totalDeliveries}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {row.onTimeDeliveries}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono tabular-nums ${
+                          row.lateDeliveries > 0
+                            ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                            : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {row.lateDeliveries}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono font-bold tabular-nums ${
+                          row.onTimeDeliveryPct < SLA_ON_TIME_THRESHOLD_PCT
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : row.onTimeDeliveryPct >= 95
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-[var(--brand-interactive)]'
+                        }`}
+                      >
+                        {row.onTimeDeliveryPct}%
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono tabular-nums ${
+                          row.slaDeltaPct >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400 font-semibold'
+                        }`}
+                      >
+                        {row.slaDeltaPct >= 0 ? `+${row.slaDeltaPct}%` : `${row.slaDeltaPct}%`}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                        {row.totalUnitsSupplied.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                        {row.passedUnits.toLocaleString()}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono tabular-nums ${
+                          row.defectiveUnits > 0
+                            ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                            : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {row.defectiveUnits.toLocaleString()}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono font-bold tabular-nums ${
+                          row.defectRatePct > 2.5
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : row.defectRatePct >= 1
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {row.defectRatePct}%
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">
+                        {row.qualityScorePct}%
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {breakdownRows.length > 0 && (
+                <tfoot className="border-t border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-semibold">
+                  <tr>
+                    <td className="py-2.5 px-3">
+                      Weighted / Scoped Total ({breakdownTotals.vendorCount} Vendors)
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      {breakdownTotals.totalDeliveries}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                      {breakdownTotals.totalOnTimeDeliveries}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                      {breakdownTotals.totalLateDeliveries}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      {breakdownTotals.weightedOnTimePct}%
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      {Number((breakdownTotals.weightedOnTimePct - SLA_ON_TIME_THRESHOLD_PCT).toFixed(1)) >= 0
+                        ? `+${Number((breakdownTotals.weightedOnTimePct - SLA_ON_TIME_THRESHOLD_PCT).toFixed(1))}%`
+                        : `${Number((breakdownTotals.weightedOnTimePct - SLA_ON_TIME_THRESHOLD_PCT).toFixed(1))}%`}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      {breakdownTotals.totalUnitsSupplied.toLocaleString()}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      {breakdownTotals.totalPassedUnits.toLocaleString()}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                      {breakdownTotals.totalDefectiveUnits.toLocaleString()}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      {breakdownTotals.weightedDefectRatePct}%
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      {breakdownTotals.avgQualityScorePct}%
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </div>

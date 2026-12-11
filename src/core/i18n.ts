@@ -35,6 +35,7 @@ export const TRANSLATIONS = {
       documents: 'Document Vault',
       'website-cms': 'Website CMS & Health',
       'location-tracker': 'Employee Location Tracker',
+      'command-monitor': 'Command Monitor',
     } as Record<ModuleId, string>,
     roles: {
       MD: 'Managing Director',
@@ -116,6 +117,7 @@ export const TRANSLATIONS = {
       documents: 'নথিপত্র ভাণ্ডার',
       'website-cms': 'ওয়েবসাইট সিএমএস ও হেলথ',
       'location-tracker': 'কর্মী লোকেশন ট্র্যাকার',
+      'command-monitor': 'কমান্ড মনিটর',
     } as Record<ModuleId, string>,
     roles: {
       MD: 'ব্যবস্থাপনা পরিচালক',

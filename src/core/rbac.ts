@@ -1,3 +1,4 @@
+import { ENABLE_COMMAND_MONITOR } from './commandMonitor';
 import { ApprovalRequest, ApprovalStep, Employee, ModuleId, RoleLevel } from './types';
 
 export interface RoleCapabilities {
@@ -148,7 +149,7 @@ export const ROLE_MATRIX: Record<RoleLevel, RoleCapabilities> = {
   },
 };
 
-export function getRoleCapabilitiesForEmployee(emp: Employee): RoleCapabilities {
+export function getRoleCapabilitiesForEmployee(emp: Pick<Employee, 'role' | 'departmentId'>): RoleCapabilities {
   const base = { ...ROLE_MATRIX[emp.role] };
   if (emp.departmentId === 'dept-sales' && !base.isReadOnly) {
     base.canManageClientShowcase = true;
@@ -292,6 +293,15 @@ export function canActOnApprovalStep(
 }
 
 export function canAccessModule(viewer: Employee, moduleId: ModuleId): boolean {
+  if (moduleId === 'command-monitor') {
+    return (
+      ENABLE_COMMAND_MONITOR &&
+      (viewer.role === 'MD' ||
+        viewer.role === 'IT_ADMIN' ||
+        viewer.role === 'DIRECTOR' ||
+        viewer.role === 'INTERNAL_AUDIT')
+    );
+  }
   if (moduleId === 'location-tracker') {
     return viewer.role === 'MD';
   }

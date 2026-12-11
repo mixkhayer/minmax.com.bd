@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Download, Eye, FileDown, MessageSquareWarning, Plus, Upload, Users } from 'lucide-react';
+import { Download, Eye, FileDown, MessageSquareWarning, Plus, Trash2, Upload, UserCheck, Users } from 'lucide-react';
 import { BrochureAsset, ComplaintStatus, CustomerComplaint } from '../../core/types';
-import { ErpBootstrapPayload, storageService } from '../../services/storageService';
+import { ErpBootstrapPayload, OrgNodeSummary, storageService } from '../../services/storageService';
 import {
   ActionStatusState,
   createDoneStatus,
@@ -10,6 +10,7 @@ import {
   createProgressStatus,
   mapErrorToActionReason,
   readFileAsDataUrlWithProgress,
+  runGuidedUpload,
   UploadValidationRules,
   validateActionExecutionContext,
   validateUploadFile,
@@ -40,6 +41,7 @@ export const BrochuresManager: React.FC<CmsComplaintsAndBrochuresProps> = ({
       category: 'Product Catalog',
       summaryEn: '',
       summaryBn: '',
+      technicalSpecsSummary: '',
       version: 'v1.0',
       fileSizeLabel: 'PDF Spec Sheet',
       fileDataUrl: null,
@@ -52,6 +54,7 @@ export const BrochuresManager: React.FC<CmsComplaintsAndBrochuresProps> = ({
     }
   );
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [uploadStatus, setUploadStatus] = useState<ActionStatusState>(createIdleStatus());
   const [saveStatus, setSaveStatus] = useState<ActionStatusState>(createIdleStatus());
   const [brochureModalOpen, setBrochureModalOpen] = useState(false);
@@ -182,6 +185,7 @@ export const BrochuresManager: React.FC<CmsComplaintsAndBrochuresProps> = ({
                   category: 'Product Catalog',
                   summaryEn: '',
                   summaryBn: '',
+                  technicalSpecsSummary: '',
                   version: 'v1.0',
                   fileSizeLabel: 'Auto-Generated PDF',
                   fileDataUrl: null,
@@ -299,13 +303,37 @@ export const BrochuresManager: React.FC<CmsComplaintsAndBrochuresProps> = ({
             </label>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block space-y-1">
+              <span className="text-zinc-500">Summary (EN)</span>
+              <textarea
+                rows={2}
+                disabled={!canEdit}
+                value={draft.summaryEn}
+                onChange={(e) => setDraft({ ...draft, summaryEn: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-zinc-500">Summary (BN)</span>
+              <textarea
+                rows={2}
+                disabled={!canEdit}
+                value={draft.summaryBn}
+                onChange={(e) => setDraft({ ...draft, summaryBn: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              />
+            </label>
+          </div>
+
           <label className="block space-y-1">
-            <span className="text-zinc-500">Summary (EN)</span>
+            <span className="text-zinc-500">Technical Specifications Summary (EN 15512 / Steel Gauge / DFT Notes)</span>
             <textarea
               rows={2}
               disabled={!canEdit}
-              value={draft.summaryEn}
-              onChange={(e) => setDraft({ ...draft, summaryEn: e.target.value })}
+              value={draft.technicalSpecsSummary || ''}
+              onChange={(e) => setDraft({ ...draft, technicalSpecsSummary: e.target.value })}
+              placeholder="e.g., Q355B upright 90×70mm, beam load 1,500–4,000 kg/level, 70-micron powder coat"
               className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
             />
           </label>
@@ -355,13 +383,53 @@ export const BrochuresManager: React.FC<CmsComplaintsAndBrochuresProps> = ({
               <span>Published on /brochures</span>
             </label>
             {canEdit && (
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-4 py-2 font-semibold rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white"
-              >
-                {saving ? 'Saving...' : 'Save Brochure Asset'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {draft.id &&
+                  (confirmDeleteId === draft.id ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const updated = await storageService.deleteBrochureAsset(draft.id);
+                            setConfirmDeleteId(null);
+                            const remaining = updated.brochures || [];
+                            if (remaining[0]) setDraft(remaining[0]);
+                            onSaved(updated, `Removed brochure "${draft.code}".`);
+                          } catch (err) {
+                            onError((err as Error).message);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded bg-rose-600 text-white font-semibold"
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(draft.id)}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 font-medium"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Delete</span>
+                    </button>
+                  ))}
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 font-semibold rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white"
+                >
+                  {saving ? 'Saving...' : 'Save Brochure Asset'}
+                </button>
+              </div>
             )}
           </div>
         </form>
@@ -588,48 +656,360 @@ export const LeadershipSpotlightManager: React.FC<CmsComplaintsAndBrochuresProps
   onError,
 }) => {
   const leaders = data.orgNodes.filter((n) => !n.isVacant);
+  const [selectedId, setSelectedId] = useState<string>(leaders[0]?.id || '');
+  const activeNode: OrgNodeSummary | undefined =
+    leaders.find((l) => l.id === selectedId) || leaders[0];
+
+  const [formState, setFormState] = useState<{
+    employeeId: string;
+    positionTitleEn: string;
+    positionTitleBn: string;
+    credentials: string;
+    bioEn: string;
+    bioBn: string;
+    leadershipOrder: number;
+    showOnWebsite: boolean;
+  }>({
+    employeeId: activeNode?.id || '',
+    positionTitleEn: activeNode?.positionTitleEn || '',
+    positionTitleBn: activeNode?.positionTitleBn || '',
+    credentials: activeNode?.credentials || '',
+    bioEn: activeNode?.bioEn || '',
+    bioBn: activeNode?.bioBn || '',
+    leadershipOrder: activeNode?.leadershipOrder ?? 10,
+    showOnWebsite: Boolean(activeNode?.showOnWebsite),
+  });
+
+  const [profileSaveStatus, setProfileSaveStatus] = useState<ActionStatusState>(createIdleStatus());
+  const [photoStatus, setPhotoStatus] = useState<ActionStatusState>(createIdleStatus());
+  const [photoModalOpen, setPhotoModalOpen] = useState(false);
+  const photoFileRef = useRef<File | null>(null);
+  const photoAbortRef = useRef<AbortController | null>(null);
+
+  function selectLeaderForEdit(node: OrgNodeSummary) {
+    setSelectedId(node.id);
+    setFormState({
+      employeeId: node.id,
+      positionTitleEn: node.positionTitleEn,
+      positionTitleBn: node.positionTitleBn || '',
+      credentials: node.credentials || '',
+      bioEn: node.bioEn || '',
+      bioBn: node.bioBn || '',
+      leadershipOrder: node.leadershipOrder ?? 10,
+      showOnWebsite: Boolean(node.showOnWebsite),
+    });
+    setProfileSaveStatus(createIdleStatus());
+    setPhotoStatus(createIdleStatus());
+  }
 
   async function toggleNode(empId: string, nextVal: boolean, name: string) {
     try {
       const updated = await storageService.toggleWebsiteVisibility(empId, nextVal);
+      if (formState.employeeId === empId) {
+        setFormState((prev) => ({ ...prev, showOnWebsite: nextVal }));
+      }
       onSaved(updated, `${name} is now ${nextVal ? 'visible' : 'hidden'} on public Leadership & Team pages.`);
     } catch (err) {
       onError((err as Error).message);
     }
   }
 
+  async function handleLeaderPhotoUpload(file: File | null) {
+    if (!activeNode) return;
+    photoFileRef.current = file;
+    setPhotoModalOpen(true);
+    photoAbortRef.current?.abort();
+    const controller = new AbortController();
+    photoAbortRef.current = controller;
+
+    const rules: UploadValidationRules = {
+      allowedExtensions: ['.png', '.jpg', '.jpeg', '.webp'],
+      allowedMimePrefixesOrExact: ['image/png', 'image/jpeg', 'image/webp'],
+      maxBytes: 4 * 1024 * 1024,
+      minBytes: 1,
+      label: 'Corporate Leadership Portrait',
+    };
+
+    await runGuidedUpload({
+      file,
+      rules,
+      context: {
+        authenticated: true,
+        hasPermission: canEdit,
+        isReadOnly: data.roleCapabilities.isReadOnly,
+        permissionReason: 'Website CMS permission is required to upload leadership team portraits.',
+        activeCompanyId: data.activeCompanyId,
+      },
+      signal: controller.signal,
+      onStatus: setPhotoStatus,
+      transfer: async (dataUrl, reportPct) => {
+        const res = await storageService.uploadMediaAsset(
+          {
+            targetType: 'team_photo',
+            targetId: activeNode.id,
+            companyId: data.activeCompanyId,
+            base64Data: dataUrl,
+            filename: file?.name || `${activeNode.id}-portrait.png`,
+          },
+          { onProgress: reportPct, signal: controller.signal }
+        );
+        onSaved(res.bootstrap, `Updated formal corporate portrait for ${activeNode.nameEn}.`);
+        return res;
+      },
+    });
+  }
+
+  async function handleSaveLeaderProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canEdit || !formState.employeeId) {
+      setProfileSaveStatus(createFailedStatus('Website CMS permission required to update leadership profiles.', 'FORBIDDEN', false));
+      return;
+    }
+    setProfileSaveStatus(createProgressStatus(35, 'Saving formal corporate leadership profile...'));
+    try {
+      const updated = await storageService.saveLeadershipProfile(formState);
+      onSaved(updated, `Saved formal corporate leadership profile for ${activeNode?.nameEn || formState.employeeId}.`);
+      setProfileSaveStatus(createDoneStatus('Formal corporate leadership profile synced to /leadership & /team.'));
+    } catch (err) {
+      const mapped = mapErrorToActionReason(err, 'Failed to save leadership profile.');
+      setProfileSaveStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+    }
+  }
+
   return (
-    <section className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
-      <div className="flex items-center justify-between gap-2">
+    <section className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
         <div className="flex items-center gap-2 text-sm font-display font-semibold">
           <Users className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
-          <span>Leadership &amp; Team Public Visibility Control ({leaders.length})</span>
+          <span>Formal Corporate Leadership Team Profiles ({leaders.length})</span>
         </div>
         <span className="text-xs text-zinc-500 inline-flex items-center gap-1">
           <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-          Controls /leadership &amp; /team directory
+          Controls /leadership &amp; /team directory + corporate bio cards
         </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs max-h-72 overflow-y-auto pr-1">
-        {leaders.map((node) => (
-          <label
-            key={node.id}
-            className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 flex items-center justify-between gap-3 cursor-pointer"
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start text-xs">
+        {/* Left List */}
+        <div className="lg:col-span-5 space-y-2 max-h-96 overflow-y-auto pr-1">
+          {leaders.map((node) => {
+            const isSelected = activeNode?.id === node.id;
+            return (
+              <div
+                key={node.id}
+                className={`p-2.5 rounded border flex items-center justify-between gap-2.5 transition-colors ${
+                  isSelected
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-tint)]'
+                    : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => selectLeaderForEdit(node)}
+                  className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+                >
+                  <div className="w-9 h-9 rounded-md overflow-hidden border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 shrink-0 flex items-center justify-center font-mono font-bold text-[11px]">
+                    {node.photoDataUrl ? (
+                      <img
+                        src={node.photoDataUrl}
+                        alt={node.nameEn}
+                        className="w-full h-full object-cover object-top"
+                      />
+                    ) : (
+                      node.nameEn
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((w) => w[0])
+                        .join('')
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                      {node.nameEn}
+                    </div>
+                    <div className="text-[11px] text-zinc-500 truncate">{node.positionTitleEn}</div>
+                  </div>
+                </button>
+                <label
+                  title="Visible on Website"
+                  className="inline-flex items-center gap-1 text-[11px] text-zinc-500 shrink-0 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    disabled={!canEdit}
+                    checked={Boolean(node.showOnWebsite)}
+                    onChange={(e) => toggleNode(node.id, e.target.checked, node.nameEn)}
+                  />
+                  <span>Web</span>
+                </label>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Right Formal Corporate Profile Editor */}
+        {activeNode && (
+          <form
+            onSubmit={handleSaveLeaderProfile}
+            className="lg:col-span-7 p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 space-y-3"
           >
-            <div className="min-w-0">
-              <div className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">{node.nameEn}</div>
-              <div className="text-[11px] text-zinc-500 truncate">{node.positionTitleEn}</div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-14 rounded border border-zinc-300 dark:border-zinc-700 overflow-hidden bg-[var(--surface-card)] flex items-center justify-center shrink-0">
+                  {activeNode.photoDataUrl ? (
+                    <img
+                      src={activeNode.photoDataUrl}
+                      alt={activeNode.nameEn}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : (
+                    <UserCheck className="w-5 h-5 text-[var(--brand-interactive)]" aria-hidden="true" />
+                  )}
+                </div>
+                <div>
+                  <div className="font-display font-bold text-sm">{activeNode.nameEn}</div>
+                  <div className="font-mono text-[11px] text-zinc-500">
+                    {data.departments.find((d) => d.id === activeNode.departmentId)?.nameEn || 'Executive'} · {activeNode.role}
+                  </div>
+                </div>
+              </div>
+
+              {canEdit && (
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-medium cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Upload Corporate Portrait</span>
+                  <input
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.webp"
+                    data-testid="leader-portrait-upload-input"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      e.target.value = '';
+                      handleLeaderPhotoUpload(f);
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+              )}
             </div>
-            <input
-              type="checkbox"
-              disabled={!canEdit}
-              checked={Boolean(node.showOnWebsite)}
-              onChange={(e) => toggleNode(node.id, e.target.checked, node.nameEn)}
+
+            <ActionStatusNotice
+              status={photoStatus}
+              onCancel={() => photoAbortRef.current?.abort()}
+              onRetry={() => handleLeaderPhotoUpload(photoFileRef.current)}
+              onDismiss={() => setPhotoStatus(createIdleStatus())}
             />
-          </label>
-        ))}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="text-zinc-500">Corporate Designation (EN)</span>
+                <input
+                  disabled={!canEdit}
+                  value={formState.positionTitleEn}
+                  onChange={(e) => setFormState({ ...formState, positionTitleEn: e.target.value })}
+                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-zinc-500">Corporate Designation (BN)</span>
+                <input
+                  disabled={!canEdit}
+                  value={formState.positionTitleBn}
+                  onChange={(e) => setFormState({ ...formState, positionTitleBn: e.target.value })}
+                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-zinc-500">Academic / Engineering Credentials</span>
+                <input
+                  disabled={!canEdit}
+                  data-testid="leader-credentials-input"
+                  value={formState.credentials}
+                  onChange={(e) => setFormState({ ...formState, credentials: e.target.value })}
+                  placeholder="e.g., B.Sc. Mechanical Eng (BUET) · 14 Yrs Industrial Racking"
+                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-zinc-500">Corporate Display Order</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={999}
+                  disabled={!canEdit}
+                  value={formState.leadershipOrder}
+                  onChange={(e) => setFormState({ ...formState, leadershipOrder: Number(e.target.value || 10) })}
+                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono"
+                />
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-zinc-500">Formal Corporate Executive Bio (EN)</span>
+              <textarea
+                rows={2}
+                disabled={!canEdit}
+                data-testid="leader-bio-en-input"
+                value={formState.bioEn}
+                onChange={(e) => setFormState({ ...formState, bioEn: e.target.value })}
+                placeholder="Leads Gazipur CNC roll forming, EN 15512 structural validation, and multi-tier racking turnkeys..."
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-zinc-500">Formal Corporate Executive Bio (BN)</span>
+              <textarea
+                rows={2}
+                disabled={!canEdit}
+                value={formState.bioBn}
+                onChange={(e) => setFormState({ ...formState, bioBn: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              />
+            </label>
+
+            <ActionStatusNotice
+              status={profileSaveStatus}
+              onDismiss={() => setProfileSaveStatus(createIdleStatus())}
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  disabled={!canEdit}
+                  checked={formState.showOnWebsite}
+                  onChange={(e) => setFormState({ ...formState, showOnWebsite: e.target.checked })}
+                />
+                <span>Publish on Public /leadership &amp; /team</span>
+              </label>
+              {canEdit && (
+                <button
+                  type="submit"
+                  data-testid="save-leadership-profile-btn"
+                  className="px-4 py-2 font-semibold rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white"
+                >
+                  Save Corporate Profile
+                </button>
+              )}
+            </div>
+          </form>
+        )}
       </div>
+
+      <UploadProgressModal
+        isOpen={photoModalOpen}
+        title="Leadership Corporate Portrait Upload"
+        subtitle="Public Leadership & Team Directory · Company & Audit Bound"
+        filename={photoFileRef.current?.name}
+        fileSizeBytes={photoFileRef.current?.size}
+        companyId={data.activeCompanyId}
+        targetRecordLabel={activeNode?.nameEn || 'Leadership Team'}
+        status={photoStatus}
+        onAbort={() => photoAbortRef.current?.abort()}
+        onRetry={photoFileRef.current ? () => void handleLeaderPhotoUpload(photoFileRef.current) : undefined}
+        onClose={() => setPhotoModalOpen(false)}
+      />
     </section>
   );
 };

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { Language, ModuleId } from '../core/types';
+import { ENABLE_COMMAND_MONITOR } from '../core/commandMonitor';
 import { t } from '../core/i18n';
 import { ErpBootstrapPayload } from '../services/storageService';
 import { canAccessModule } from '../core/rbac';
@@ -31,6 +32,7 @@ const ALL_MODULES: ModuleId[] = [
   'admin',
   'documents',
   'website-cms',
+  ...(ENABLE_COMMAND_MONITOR ? (['command-monitor'] as ModuleId[]) : []),
 ];
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({

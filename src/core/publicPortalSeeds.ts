@@ -3,6 +3,9 @@ import {
   CustomerComplaint,
   ExecutiveCommanderProfile,
   FinanceEntry,
+  FooterControlConfig,
+  HeaderControlConfig,
+  HomeHeroSectionConfig,
   IndustrySectorItem,
   ManufacturingStageItem,
   NewsUpdateItem,
@@ -33,6 +36,48 @@ export const DEFAULT_COMMANDER_PROFILE: ExecutiveCommanderProfile = {
   updatedAt: '2026-12-10T00:00:00.000Z',
 };
 
+export const DEFAULT_HEADER_CONTROL: HeaderControlConfig = {
+  showTopTrustStrip: true,
+  trustStripBadgeEn: 'ISO 9001:2015 Certified · Gazipur Steel Fabrication Plant',
+  trustStripBadgeBn: 'আইএসও ৯০০১:২০১৫ সনদপ্রাপ্ত · গাজীপুর উৎপাদন কারখানা',
+  ctaLabelEn: 'Contact Us',
+  ctaLabelBn: 'যোগাযোগ করুন',
+  ctaPath: '/contact',
+  showErpPortalButton: true,
+};
+
+export const DEFAULT_HERO_SECTION: HomeHeroSectionConfig = {
+  eyebrowEn: 'ISO 9001:2015 Certified Storage & Industrial Rack Manufacturer',
+  eyebrowBn: 'আইএসও ৯০০১:২০১৫ সনদপ্রাপ্ত ইন্ডাস্ট্রিয়াল র‍্যাক ও স্টোরেজ সিস্টেম প্রস্তুতকারক',
+  headlineEn: 'Precision Steel Storage Infrastructure Built in Gazipur for High-Density Warehouses',
+  headlineBn: 'হাই-ডেনসিটি গুদামের জন্য গাজীপুরে তৈরি নিখুঁত স্টিল স্টোরেজ অবকাঠামো',
+  subheadlineEn:
+    'MinMax Family designs, roll-forms, powder-coats, and installs heavy-duty pallet racks, structural mezzanines, shelving, and laboratory furniture with end-to-end ERP traceability.',
+  subheadlineBn:
+    'মিনম্যাক্স ফ্যামিলি ইআরপি-নিয়ন্ত্রিত মান ব্যবস্থাপনায় হেভি-ডিউটি প্যালেট র‍্যাক, মেজানাইন ফ্লোর, শেলভিং ও ইন্ডাস্ট্রিয়াল ফার্নিচার ডিজাইন ও স্থাপন করে।',
+  primaryCtaLabelEn: 'Launch Rack Configurator',
+  primaryCtaLabelBn: 'র‍্যাক কনফিগারেটর চালু করুন',
+  primaryCtaPath: '#home-rack-configurator',
+  secondaryCtaLabelEn: 'Browse Products',
+  secondaryCtaLabelBn: 'সব পণ্য দেখুন',
+  secondaryCtaPath: '/products',
+  heroImageUrl: '/src/assets/images/rack_manufacturing_hero_1796579579387.jpg',
+  heroBadgeLocation: 'Hotapara Industrial Zone, Gazipur, Bangladesh',
+  heroBadgeIso: 'ISO 9001:2015 · EN 15512',
+};
+
+export const DEFAULT_FOOTER_CONTROL: FooterControlConfig = {
+  brandSummaryEn:
+    'Bangladesh’s integrated warehouse racking, mezzanine floor, and industrial furniture manufacturer operating from Uttara HQ & Hotapara Gazipur Plant.',
+  brandSummaryBn:
+    'উত্তরা কর্পোরেট অফিস ও হোতাপাড়া গাজীপুর কারখানা থেকে পরিচালিত বাংলাদেশের অন্যতম প্রধান ওয়্যারহাউস র‍্যাকিং ও ইন্ডাস্ট্রিয়াল ফার্নিচার প্রস্তুতকারক।',
+  showPlantAddress: true,
+  showConcernsColumn: true,
+  copyrightText: '2007-2026 · MinMax Family',
+  legalNoteEn: 'ISO 9001:2015 · EN 15512 Compliant',
+  legalNoteBn: 'আইএসও ৯০০১:২০১৫ · ইএন ১৫৫১২ মানদণ্ড অনুসরণকৃত',
+};
+
 export const DEFAULT_SITE_SETTINGS_EXTENSION: Partial<SiteSettings> = {
   monthlyCapacityTons: '420+ Tons / mo',
   factoryFloorAreaSqft: '48,000 sq. ft. (Hotapara, Gazipur)',
@@ -61,6 +106,9 @@ export const DEFAULT_SITE_SETTINGS_EXTENSION: Partial<SiteSettings> = {
   showConsultationBooking: true,
   showComplaintsPortal: true,
   commanderProfile: DEFAULT_COMMANDER_PROFILE,
+  headerControl: DEFAULT_HEADER_CONTROL,
+  heroSection: DEFAULT_HERO_SECTION,
+  footerControl: DEFAULT_FOOTER_CONTROL,
 };
 
 export function createSeedNewsUpdates(now: string): NewsUpdateItem[] {

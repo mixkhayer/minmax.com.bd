@@ -36,6 +36,7 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
   const [newsFilter, setNewsFilter] = useState<'ALL' | NewsUpdateItem['category']>('ALL');
   const [selectedNewsId, setSelectedNewsId] = useState<string | null>(null);
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
+  const [commanderImgError, setCommanderImgError] = useState(false);
   const commander = {
     ...DEFAULT_COMMANDER_PROFILE,
     ...(siteSettings.commanderProfile || {}),
@@ -50,10 +51,11 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
       >
         <div className="md:col-span-4">
           <div className="aspect-[4/5] max-h-72 mx-auto rounded-lg overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] flex items-center justify-center">
-            {commander.photoDataUrl ? (
+            {commander.photoDataUrl && !commanderImgError ? (
               <img
                 src={commander.photoDataUrl}
                 alt={language === 'bn' ? commander.nameBn : commander.nameEn}
+                onError={() => setCommanderImgError(true)}
                 className="w-full h-full object-cover object-top"
               />
             ) : (
@@ -311,44 +313,86 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
             Executive spotlight is currently hidden in Website CMS settings.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {displayLeaders.map((leader) => (
-              <article
-                key={leader.id}
-                className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-3"
-              >
-                <div className="flex items-center justify-between text-[11px] font-mono text-[var(--brand-interactive)]">
-                  <span>{leader.departmentNameEn || 'Executive Management'}</span>
-                  {leader.role === 'MD' && (
-                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Managing Director</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-3">
-                  {leader.photoDataUrl ? (
-                    <img
-                      src={leader.photoDataUrl}
-                      alt={leader.nameEn}
-                      className="w-11 h-11 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
-                    />
-                  ) : null}
-                  <div>
-                    <h2 className="text-lg font-display font-bold">
-                      {language === 'bn' ? leader.nameBn : leader.nameEn}
-                    </h2>
-                    <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300 mt-0.5">
-                      {language === 'bn' ? leader.positionTitleBn : leader.positionTitleEn}
-                    </p>
+          <div data-testid="leadership-corporate-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {displayLeaders.map((leader) => {
+              const initials = leader.nameEn
+                .split(/\s+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((p) => p[0]?.toUpperCase() || '')
+                .join('');
+              const bioText =
+                language === 'bn' ? leader.bioBn || leader.bioEn : leader.bioEn || leader.bioBn;
+              const roleBadgeText =
+                leader.role === 'MD'
+                  ? 'Managing Director'
+                  : leader.role === 'DIRECTOR'
+                  ? 'Director'
+                  : leader.role === 'DEPT_HEAD'
+                  ? 'Department Head'
+                  : leader.role;
+
+              return (
+                <article
+                  key={leader.id}
+                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] flex flex-col justify-between overflow-hidden"
+                >
+                  <div className="px-5 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 flex items-center justify-between text-[11px] font-mono">
+                    <span className="text-[var(--brand-interactive)] font-semibold">
+                      {leader.departmentNameEn || 'Executive Management'}
+                    </span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                      {roleBadgeText}
+                    </span>
                   </div>
-                </div>
-                <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-zinc-500 font-mono">
-                  <span className="inline-flex items-center gap-1">
-                    <Mail className="w-3 h-3" aria-hidden="true" />
-                    {leader.email}
-                  </span>
-                  {leader.location && <span>{leader.location}</span>}
-                </div>
-              </article>
-            ))}
+
+                  <div className="p-5 space-y-3 flex-1">
+                    <div className="flex items-start gap-3.5">
+                      <div className="w-16 h-20 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] overflow-hidden shrink-0 flex items-center justify-center">
+                        {leader.photoDataUrl ? (
+                          <img
+                            src={leader.photoDataUrl}
+                            alt={leader.nameEn}
+                            className="w-full h-full object-cover object-top"
+                          />
+                        ) : (
+                          <span className="font-display font-bold text-sm text-[var(--brand-interactive)]">
+                            {initials || 'MM'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <h2 className="text-base font-display font-bold leading-snug">
+                          {language === 'bn' ? leader.nameBn : leader.nameEn}
+                        </h2>
+                        <p className="text-xs font-medium text-[var(--brand-interactive)]">
+                          {language === 'bn' ? leader.positionTitleBn : leader.positionTitleEn}
+                        </p>
+                        {leader.credentials && (
+                          <p className="text-[11px] font-mono text-zinc-500">
+                            {leader.credentials}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {bioText && (
+                      <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                        {bioText}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="px-5 py-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px] text-zinc-500 font-mono">
+                    <span className="inline-flex items-center gap-1 truncate">
+                      <Mail className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{leader.email}</span>
+                    </span>
+                    {leader.location && <span className="shrink-0">{leader.location}</span>}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </div>
@@ -416,37 +460,65 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredTeam.map((member) => (
-            <div
-              key={member.id}
-              className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2"
-            >
-              <div className="text-[11px] font-mono text-[var(--brand-interactive)]">
-                {member.departmentNameEn}
-              </div>
-              <div className="flex items-center gap-3">
-                {member.photoDataUrl ? (
-                  <img
-                    src={member.photoDataUrl}
-                    alt={member.nameEn}
-                    className="w-10 h-10 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
-                  />
-                ) : null}
-                <div>
-                  <div className="text-base font-display font-bold">
-                    {language === 'bn' ? member.nameBn : member.nameEn}
+          {filteredTeam.map((member) => {
+            const initials = member.nameEn
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((p) => p[0]?.toUpperCase() || '')
+              .join('');
+            const bioText =
+              language === 'bn' ? member.bioBn || member.bioEn : member.bioEn || member.bioBn;
+            return (
+              <div
+                key={member.id}
+                className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2.5 flex flex-col justify-between"
+              >
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-mono text-[var(--brand-interactive)]">
+                    {member.departmentNameEn}
                   </div>
-                  <div className="text-xs text-zinc-600 dark:text-zinc-300">
-                    {language === 'bn' ? member.positionTitleBn : member.positionTitleEn}
+                  <div className="flex items-start gap-3">
+                    <div className="w-12 h-14 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] overflow-hidden shrink-0 flex items-center justify-center">
+                      {member.photoDataUrl ? (
+                        <img
+                          src={member.photoDataUrl}
+                          alt={member.nameEn}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      ) : (
+                        <span className="font-display font-bold text-xs text-[var(--brand-interactive)]">
+                          {initials || 'MM'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-base font-display font-bold leading-snug">
+                        {language === 'bn' ? member.nameBn : member.nameEn}
+                      </div>
+                      <div className="text-xs text-zinc-600 dark:text-zinc-300">
+                        {language === 'bn' ? member.positionTitleBn : member.positionTitleEn}
+                      </div>
+                      {member.credentials && (
+                        <div className="text-[11px] font-mono text-zinc-500 mt-0.5">
+                          {member.credentials}
+                        </div>
+                      )}
+                    </div>
                   </div>
+                  {bioText && (
+                    <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed line-clamp-3">
+                      {bioText}
+                    </p>
+                  )}
+                </div>
+                <div className="text-[11px] font-mono text-zinc-500 pt-2 border-t border-[var(--border-subtle)]">
+                  {member.email}
+                  {member.location ? ` · ${member.location}` : ''}
                 </div>
               </div>
-              <div className="text-[11px] font-mono text-zinc-500 pt-1">
-                {member.email}
-                {member.location ? ` · ${member.location}` : ''}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );

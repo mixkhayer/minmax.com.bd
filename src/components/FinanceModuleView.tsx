@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  FileText,
   Plus,
   Search,
   Wallet,
@@ -31,10 +32,14 @@ import {
 import { formatMoney } from '../core/currency';
 import { formatDateDDMMYYYY } from '../core/locale';
 import {
+  FinanceCostCenterGroupBy,
   buildCompanyFinanceBreakdown,
   computeFinanceSummary,
+  deriveFinanceCostCenter,
+  filterFinanceEntriesByDateRange,
   validateFinanceEntryDraft,
 } from '../core/financeLogic';
+import { logCommandFlow } from '../core/commandMonitor';
 import {
   ActionStatusState,
   createDoneStatus,
@@ -45,6 +50,7 @@ import {
   validateActionExecutionContext,
 } from '../lib/actionStatus';
 import { ActionStatusNotice } from './ActionStatusNotice';
+import { generateAndDownloadFinanceLedgerPdf } from '../lib/financePdfExporter';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 
 interface FinanceModuleViewProps {
@@ -90,6 +96,9 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
   const [tab, setTab] = useState<FinanceTab>('all');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | FinanceEntryStatus>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [pdfGroupBy, setPdfGroupBy] = useState<FinanceCostCenterGroupBy>('cost_center');
   const [actionStatus, setActionStatus] = useState<ActionStatusState>(createIdleStatus());
   const [showEntryModal, setShowEntryModal] = useState(false);
   const [editingEntry, setEditingEntry] = useState<FinanceEntry | null>(null);
@@ -139,9 +148,15 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
     [data.companies]
   );
 
+  const dateFilterResult = useMemo(
+    () => filterFinanceEntriesByDateRange(entries, dateFrom, dateTo),
+    [entries, dateFrom, dateTo]
+  );
+
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return entries.filter((item) => {
+    const dateScoped = dateFilterResult.ok ? dateFilterResult.entries : [];
+    return dateScoped.filter((item) => {
       if (tab !== 'all' && tab !== 'intercompany' && item.type !== tab) return false;
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
       if (!q) return true;
@@ -149,10 +164,11 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         item.entryNumber.toLowerCase().includes(q) ||
         item.counterpartyName.toLowerCase().includes(q) ||
         item.referenceNo.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q)
+        item.description.toLowerCase().includes(q) ||
+        deriveFinanceCostCenter(item).toLowerCase().includes(q)
       );
     });
-  }, [entries, tab, statusFilter, search]);
+  }, [dateFilterResult, tab, statusFilter, search]);
 
   function openCreateModal() {
     setEditingEntry(null);
@@ -239,9 +255,35 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
       setActionStatus(
         createDoneStatus(`${res.entry.entryNumber} saved to ${res.entry.companyId} ledger.`)
       );
+      logCommandFlow({
+        companyId: res.entry.companyId,
+        module: 'Finance & Accounts',
+        command: `${editingEntry ? 'Update' : 'Post'} ${TYPE_LABELS[res.entry.type]}: ${res.entry.counterpartyName}`,
+        referenceNo: res.entry.entryNumber,
+        initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+        routedTo: `${deriveFinanceCostCenter(res.entry)}`,
+        approvedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+        actionTaken: editingEntry ? 'Updated Ledger Entry' : 'Posted Ledger Entry',
+        nextUser: res.entry.status === 'settled' ? 'Reconciled (Closed)' : 'Accounts & Audit Review',
+        status: 'Approved',
+        progressPct: 100,
+        reason: `${res.entry.entryNumber} saved cleanly (${res.entry.status}).`,
+      });
     } catch (err) {
       const mapped = mapErrorToActionReason(err, 'Could not save finance entry.');
       setActionStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+      logCommandFlow({
+        companyId: editingEntry?.companyId ?? data.activeCompanyId,
+        module: 'Finance & Accounts',
+        command: `Post Finance Entry (${draft.counterpartyName || 'Draft'})`,
+        initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+        routedTo: 'General Ledger (Accounts)',
+        approvedBy: 'System Validator',
+        actionTaken: 'Failed',
+        nextUser: `Returned to ${data.viewer.nameEn}`,
+        status: 'Failed',
+        reason: mapped.reason,
+      });
     }
   }
 
@@ -271,9 +313,36 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         });
         onUpdated(res.bootstrap);
         setActionStatus(createDoneStatus(`${entry.entryNumber} updated to ${res.entry.status}.`));
+        logCommandFlow({
+          companyId: entry.companyId,
+          module: 'Finance & Accounts',
+          command: `${action.toUpperCase()} Finance Entry: ${entry.counterpartyName}`,
+          referenceNo: entry.entryNumber,
+          initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+          routedTo: deriveFinanceCostCenter(entry),
+          approvedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+          actionTaken: `Marked ${res.entry.status}`,
+          nextUser: action === 'void' ? 'Void Audit Archive' : 'General Ledger Closed',
+          status: action === 'void' ? 'Rejected' : 'Approved',
+          progressPct: 100,
+          reason: `${entry.entryNumber} transitioned to ${res.entry.status}.`,
+        });
       } catch (err) {
         const mapped = mapErrorToActionReason(err, 'Ledger state change failed.');
         setActionStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+        logCommandFlow({
+          companyId: entry.companyId,
+          module: 'Finance & Accounts',
+          command: `${action.toUpperCase()} Finance Entry`,
+          referenceNo: entry.entryNumber,
+          initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+          routedTo: deriveFinanceCostCenter(entry),
+          approvedBy: 'System',
+          actionTaken: 'Failed',
+          nextUser: `Returned to ${data.viewer.nameEn}`,
+          status: 'Failed',
+          reason: mapped.reason,
+        });
       }
     };
     setLastRetryAction(() => exec);
@@ -289,6 +358,20 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         onUpdated(res.bootstrap);
         setShowInterCoModal(false);
         setActionStatus(createDoneStatus(`Elimination ${res.transaction.referenceNumber} recorded.`));
+        logCommandFlow({
+          companyId: interCoDraft.fromCompanyId,
+          module: 'Finance & Accounts',
+          command: `Inter-Company Elimination (${interCoDraft.fromCompanyId} -> ${interCoDraft.toCompanyId})`,
+          referenceNo: res.transaction.referenceNumber,
+          initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+          routedTo: 'Consolidated Group Elimination Ledger',
+          approvedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+          actionTaken: 'Elimination Recorded',
+          nextUser: 'Group Consolidation Schedule',
+          status: 'Approved',
+          progressPct: 100,
+          reason: interCoDraft.description,
+        });
       } catch (err) {
         const mapped = mapErrorToActionReason(err, 'Could not record inter-company elimination.');
         setActionStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
@@ -319,6 +402,45 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
     a.download = `minmax-finance-ledger-${data.consolidatedMode ? 'consolidated' : data.activeCompanyId}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  function exportPdf() {
+    if (!dateFilterResult.ok) {
+      setActionStatus(
+        createFailedStatus(
+          dateFilterResult.error || 'Invalid date range selected.',
+          'VALIDATION_ERROR',
+          false
+        )
+      );
+      return;
+    }
+
+    setActionStatus(createProgressStatus(35, 'Generating Finance Ledger PDF report...'));
+    try {
+      const companyRecord = data.companies.find((c) => c.id === data.activeCompanyId);
+      const res = generateAndDownloadFinanceLedgerPdf({
+        entries: filteredEntries,
+        interCompanyTxs,
+        consolidatedMode: data.consolidatedMode,
+        activeCompanyId: data.activeCompanyId,
+        companyName: companyRecord?.nameEn || data.activeCompanyId,
+        companies: data.companies,
+        currency,
+        exchangeRates: data.exchangeRates,
+        dateFrom,
+        dateTo,
+        groupBy: pdfGroupBy,
+      });
+      setActionStatus(
+        createDoneStatus(
+          `Downloaded ${res.fileName} (${res.entryCount} rows · ${res.groupCount} group${res.groupCount > 1 ? 's' : ''} · ${res.dateRangeLabel} · ${res.pageCount} page${res.pageCount > 1 ? 's' : ''}).`
+        )
+      );
+    } catch (err) {
+      const mapped = mapErrorToActionReason(err, 'Could not export Finance Ledger PDF.');
+      setActionStatus(createFailedStatus(mapped.reason, mapped.code, false));
+    }
   }
 
   const isDark = theme === 'dark';
@@ -354,14 +476,25 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
           )}
 
           {data.roleCapabilities.canExportData && (
-            <button
-              type="button"
-              onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)]"
-            >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Export CSV</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={exportCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Export CSV</span>
+              </button>
+              <button
+                type="button"
+                data-testid="finance-export-pdf-btn"
+                onClick={exportPdf}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] whitespace-nowrap shrink-0"
+              >
+                <FileText className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
+                <span>Export PDF</span>
+              </button>
+            </>
           )}
 
           {canEditFinance && (
@@ -538,6 +671,82 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Custom PDF Export Date Range & Cost-Center Grouping Controls */}
+      {tab !== 'intercompany' && (
+        <div
+          data-testid="finance-pdf-filter-bar"
+          className="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-3 text-xs"
+        >
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="space-y-1">
+              <span className="block text-[11px] text-[var(--text-secondary)] font-medium">From Date (Due / Ledger)</span>
+              <input
+                type="date"
+                data-testid="finance-pdf-date-from"
+                aria-label="Finance PDF From Date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-mono"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[11px] text-[var(--text-secondary)] font-medium">To Date</span>
+              <input
+                type="date"
+                data-testid="finance-pdf-date-to"
+                aria-label="Finance PDF To Date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-mono"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[11px] text-[var(--text-secondary)] font-medium">PDF Cost-Center Grouping</span>
+              <select
+                data-testid="finance-pdf-group-by"
+                aria-label="PDF Cost-Center Grouping"
+                value={pdfGroupBy}
+                onChange={(e) => setPdfGroupBy(e.target.value as FinanceCostCenterGroupBy)}
+                className="px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+              >
+                <option value="cost_center">Group by Cost Center (CC-100..400)</option>
+                <option value="company">Group by Entity / Concern</option>
+                <option value="none">None (Chronological)</option>
+              </select>
+            </label>
+            {(dateFrom || dateTo) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+                className="px-2.5 py-1.5 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] text-[11px] whitespace-nowrap shrink-0"
+              >
+                Clear Dates
+              </button>
+            )}
+          </div>
+
+          <div className="text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
+            {dateFilterResult.ok ? (
+              <span>
+                PDF Scope: {filteredEntries.length} rows ·{' '}
+                {pdfGroupBy === 'cost_center'
+                  ? 'Grouped by Cost Center'
+                  : pdfGroupBy === 'company'
+                  ? 'Grouped by Entity'
+                  : 'Ungrouped'}
+              </span>
+            ) : (
+              <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                {dateFilterResult.error}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Ledger Table OR Inter-Company Table */}
       {tab === 'intercompany' ? (

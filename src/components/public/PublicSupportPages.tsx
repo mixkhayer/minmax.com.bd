@@ -141,10 +141,19 @@ export const PublicSupportPages: React.FC<SupportPageProps> = ({
     doc.setTextColor(30, 41, 59);
     doc.setFontSize(11);
     doc.text(item.summaryEn, 40, 198, { maxWidth: 515, lineHeightFactor: 1.5 });
+    if (item.technicalSpecsSummary) {
+      doc.setFontSize(10);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`Technical Specifications: ${item.technicalSpecsSummary}`, 40, 260, {
+        maxWidth: 515,
+        lineHeightFactor: 1.4,
+      });
+    }
     doc.setFontSize(10);
-    doc.text(`Head Office: ${companyProfile.hqAddress}`, 40, 310, { maxWidth: 515 });
-    doc.text(`Factory: ${companyProfile.factoryAddress}`, 40, 330, { maxWidth: 515 });
-    doc.text(`Hotline: ${companyProfile.hotline}   |   Email: ${companyProfile.emails.info}`, 40, 350);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Head Office: ${companyProfile.hqAddress}`, 40, 325, { maxWidth: 515 });
+    doc.text(`Factory: ${companyProfile.factoryAddress}`, 40, 345, { maxWidth: 515 });
+    doc.text(`Hotline: ${companyProfile.hotline}   |   Email: ${companyProfile.emails.info}`, 40, 365);
     doc.save(item.fileName || `${item.code}.pdf`);
     setDownloadBanner(`Generated and downloaded PDF brochure pack "${item.titleEn}".`);
   }
@@ -503,6 +512,11 @@ export const PublicSupportPages: React.FC<SupportPageProps> = ({
                 <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
                   {language === 'bn' ? doc.summaryBn : doc.summaryEn}
                 </p>
+                {doc.technicalSpecsSummary && (
+                  <p className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 pt-1">
+                    Specs: {doc.technicalSpecsSummary}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)]">

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCompanyFinanceBreakdown,
+  buildFinancePdfReportSummary,
   computeFinanceSummary,
+  filterFinanceEntriesByDateRange,
   validateFinanceEntryDraft,
 } from './financeLogic';
 import { CompanyEntity, FinanceEntry, InterCompanyTransaction } from './types';
@@ -124,3 +126,47 @@ test('validateFinanceEntryDraft blocks zero amounts and missing fields', () => {
   assert.equal(validateFinanceEntryDraft({ companyId: 'comp-rack', counterpartyName: 'Client', description: 'Rack', amount: 0 }).ok, false);
   assert.equal(validateFinanceEntryDraft({ companyId: 'comp-rack', counterpartyName: 'Client', description: 'Rack', amount: 50000 }).ok, true);
 });
+
+test('filterFinanceEntriesByDateRange filters inclusively and rejects inverted dates', () => {
+  const inverted = filterFinanceEntriesByDateRange(SAMPLE_ENTRIES, '2026-12-22', '2026-12-10');
+  assert.equal(inverted.ok, false);
+  assert.match(inverted.error || '', /cannot be after/);
+
+  const midDecember = filterFinanceEntriesByDateRange(SAMPLE_ENTRIES, '2026-12-15', '2026-12-20');
+  assert.equal(midDecember.ok, true);
+  assert.equal(midDecember.entries.length, 2);
+});
+
+test('buildFinancePdfReportSummary supports cost-center and company grouping with subtotals', () => {
+  const costGrouped = buildFinancePdfReportSummary({
+    entries: SAMPLE_ENTRIES,
+    interCompanyTxs: SAMPLE_IC,
+    consolidatedMode: true,
+    activeCompanyId: 'comp-rack',
+    dateFrom: '2026-12-01',
+    dateTo: '2026-12-31',
+    groupBy: 'cost_center',
+  });
+  assert.equal(costGrouped.dateRangeLabel, '2026-12-01 to 2026-12-31');
+  assert.equal(costGrouped.groups.length, 2);
+  assert.equal(costGrouped.groups[0].groupKey, 'CC-100 · Projects & Commercial');
+  assert.equal(costGrouped.groups[0].subtotalAmountBdt, 1300000);
+  assert.equal(costGrouped.groups[1].groupKey, 'CC-300 · Plant & Manufacturing');
+  assert.equal(costGrouped.groups[1].subtotalAmountBdt, 400000);
+
+  const entityGrouped = buildFinancePdfReportSummary({
+    entries: SAMPLE_ENTRIES,
+    interCompanyTxs: SAMPLE_IC,
+    consolidatedMode: true,
+    activeCompanyId: 'comp-rack',
+    companyNameMap: {
+      'comp-rack': 'MinMax Rack Industry Ltd.',
+      'comp-furn': 'MinMax Furniture',
+    },
+    groupBy: 'company',
+  });
+  assert.equal(entityGrouped.groups.length, 2);
+  assert.equal(entityGrouped.groups[0].groupLabel, 'MinMax Rack Industry Ltd.');
+  assert.equal(entityGrouped.groups[0].subtotalAmountBdt, 1400000);
+});
+

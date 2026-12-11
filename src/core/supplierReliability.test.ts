@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildVendorBreakdownRows,
   buildVendorReliabilityMetrics,
   buildVendorThresholdNotifications,
+  computeVendorBreakdownTotals,
   computeVendorTier,
   evaluateVendorSlaBreaches,
   filterVendorMetricsByRanking,
@@ -261,4 +263,29 @@ test('isTopPerformerVendor and filterVendorMetricsByRanking enforce strict >95% 
   assert.equal(below.length, 1);
   assert.equal(below[0].vendorCode, 'VND-COAT-02');
 });
+
+test('buildVendorBreakdownRows and computeVendorBreakdownTotals compute passed/defective units, late deliveries, and SLA delta', () => {
+  const metrics = buildVendorReliabilityMetrics(SAMPLE_VENDORS, 'all', 'reliability');
+  const rows = buildVendorBreakdownRows(metrics);
+  assert.equal(rows.length, 3);
+
+  const bsrm = rows.find((r) => r.vendorCode === 'VND-STEEL-01')!;
+  assert.equal(bsrm.lateDeliveries, 2);
+  assert.equal(bsrm.passedUnits, 9915);
+  assert.equal(bsrm.defectiveUnits, 85);
+  assert.equal(bsrm.slaDeltaPct, 4.0);
+
+  const jotun = rows.find((r) => r.vendorCode === 'VND-COAT-02')!;
+  assert.equal(jotun.lateDeliveries, 4);
+  assert.equal(jotun.passedUnits, 1910);
+  assert.equal(jotun.slaDeltaPct, -12.0);
+
+  const totals = computeVendorBreakdownTotals(rows);
+  assert.equal(totals.totalDeliveries, 95);
+  assert.equal(totals.totalLateDeliveries, 8);
+  assert.equal(totals.totalUnitsSupplied, 17000);
+  assert.equal(totals.totalDefectiveUnits, 215);
+  assert.equal(totals.totalPassedUnits, 16785);
+});
+
 

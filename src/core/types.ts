@@ -54,7 +54,8 @@ export type ModuleId =
   | 'admin'
   | 'documents'
   | 'website-cms'
-  | 'location-tracker';
+  | 'location-tracker'
+  | 'command-monitor';
 
 export interface BaseEntity {
   id: string;
@@ -210,6 +211,10 @@ export interface Employee extends BaseEntity {
   isVacant?: boolean;
   showOnWebsite?: boolean;
   photoDataUrl?: string | null;
+  bioEn?: string;
+  bioBn?: string;
+  credentials?: string;
+  leadershipOrder?: number;
 }
 
 export interface ApprovalRuleStage {
@@ -297,6 +302,7 @@ export interface AuditLogEntry {
     | 'CLIENT_SHOWCASE'
     | 'BRAND_UPDATE'
     | 'CMS_PUBLISH'
+    | 'DELETE'
     | 'QR_SCAN';
   entityType: string;
   entityId: string;
@@ -508,6 +514,8 @@ export interface CertificateItem extends BaseEntity {
   publishedToWeb: boolean;
 }
 
+export type BlogWorkflowStatus = 'draft' | 'pending_md_approval' | 'published' | 'rejected';
+
 export interface BlogArticle extends BaseEntity {
   slug: string;
   titleEn: string;
@@ -520,6 +528,14 @@ export interface BlogArticle extends BaseEntity {
   publishedToWeb: boolean;
   seoTitle: string;
   seoDescription: string;
+  workflowStatus?: BlogWorkflowStatus;
+  designatedAuthorId?: string | null;
+  submittedById?: string | null;
+  submittedByName?: string | null;
+  approvedByMdId?: string | null;
+  approvedByMdName?: string | null;
+  approvedAt?: string | null;
+  rejectionNote?: string | null;
 }
 
 export type CareerFieldType = 'text' | 'textarea' | 'number' | 'select' | 'url' | 'date';
@@ -605,6 +621,7 @@ export interface FaqEntry {
   questionBn: string;
   answerEn: string;
   answerBn: string;
+  category?: string;
   order: number;
   published: boolean;
 }
@@ -670,6 +687,7 @@ export interface BrochureAsset extends BaseEntity {
   category: 'Corporate Profile' | 'Product Catalog' | 'Engineering Spec' | 'Safety & QC';
   summaryEn: string;
   summaryBn: string;
+  technicalSpecsSummary?: string;
   version: string;
   fileSizeLabel: string;
   fileDataUrl: string | null;
@@ -698,6 +716,44 @@ export interface CustomerComplaint extends BaseEntity {
   resolvedAt: string | null;
 }
 
+export interface HeaderControlConfig {
+  showTopTrustStrip: boolean;
+  trustStripBadgeEn: string;
+  trustStripBadgeBn: string;
+  ctaLabelEn: string;
+  ctaLabelBn: string;
+  ctaPath: string;
+  showErpPortalButton: boolean;
+}
+
+export interface HomeHeroSectionConfig {
+  eyebrowEn: string;
+  eyebrowBn: string;
+  headlineEn: string;
+  headlineBn: string;
+  subheadlineEn: string;
+  subheadlineBn: string;
+  primaryCtaLabelEn: string;
+  primaryCtaLabelBn: string;
+  primaryCtaPath: string;
+  secondaryCtaLabelEn: string;
+  secondaryCtaLabelBn: string;
+  secondaryCtaPath: string;
+  heroImageUrl: string;
+  heroBadgeLocation: string;
+  heroBadgeIso: string;
+}
+
+export interface FooterControlConfig {
+  brandSummaryEn: string;
+  brandSummaryBn: string;
+  showPlantAddress: boolean;
+  showConcernsColumn: boolean;
+  copyrightText: string;
+  legalNoteEn: string;
+  legalNoteBn: string;
+}
+
 export interface SiteSettings {
   clientPublishMode: 'marketing_review_first' | 'auto_publish_with_permission';
   showTeamOnWebsite: boolean;
@@ -724,6 +780,9 @@ export interface SiteSettings {
   showConsultationBooking?: boolean;
   showComplaintsPortal?: boolean;
   commanderProfile?: ExecutiveCommanderProfile;
+  headerControl?: HeaderControlConfig;
+  heroSection?: HomeHeroSectionConfig;
+  footerControl?: FooterControlConfig;
 }
 
 export interface ExecutiveCommanderProfile {
@@ -1004,6 +1063,10 @@ export interface PublicSitePayload {
     role?: RoleLevel;
     location?: string;
     photoDataUrl?: string | null;
+    bioEn?: string;
+    bioBn?: string;
+    credentials?: string;
+    leadershipOrder?: number;
   }>;
   factoryLiveStats: {
     monthlyCapacityTons: string;

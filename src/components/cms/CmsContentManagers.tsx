@@ -9,6 +9,10 @@ import {
   Layers,
   Newspaper,
   Plus,
+  Send,
+  ShieldCheck,
+  Trash2,
+  XCircle,
 } from 'lucide-react';
 import {
   BlogArticle,
@@ -20,6 +24,12 @@ import {
   NewsUpdateItem,
   StorageSolutionItem,
 } from '../../core/types';
+import {
+  BlogWorkflowAction,
+  canApproveAndPublishBlog,
+  canAuthorBlogDraft,
+  getEffectiveBlogWorkflowStatus,
+} from '../../core/cmsWorkflow';
 import { ErpBootstrapPayload, storageService } from '../../services/storageService';
 
 interface SubManagerProps {
@@ -1083,7 +1093,24 @@ export const CaseStudiesAndCertsManager: React.FC<SubManagerProps> = ({ data, ca
   );
 };
 
+const FAQ_CATEGORIES = [
+  'Engineering & Load',
+  'Fabrication & Coating',
+  'Pricing & Delivery',
+  'Installation & Warranty',
+];
+
+const BLOG_STATUS_LABEL: Record<string, string> = {
+  draft: 'Draft',
+  pending_md_approval: 'Pending MD Approval',
+  published: 'Published (MD Approved)',
+  rejected: 'Returned / Rejected by MD',
+};
+
 export const BlogAndFaqManager: React.FC<SubManagerProps> = ({ data, canEdit, onSaved, onError }) => {
+  const isMd = canApproveAndPublishBlog(data.viewer);
+  const eligibleAuthors = data.orgNodes.filter((n) => !n.isVacant);
+
   const [articleDraft, setArticleDraft] = useState<BlogArticle>(
     data.blogArticles[0] ?? {
       id: '',
@@ -1093,9 +1120,11 @@ export const BlogAndFaqManager: React.FC<SubManagerProps> = ({ data, canEdit, on
       excerptEn: '',
       excerptBn: '',
       bodyEn: '',
-      authorName: 'MinMax Engineering Team',
+      authorName: data.viewer.nameEn || 'MinMax Engineering Team',
+      designatedAuthorId: data.viewer.id,
       publishedAt: new Date().toISOString().slice(0, 10),
-      publishedToWeb: true,
+      publishedToWeb: false,
+      workflowStatus: 'draft',
       seoTitle: '',
       seoDescription: '',
       createdAt: '',
@@ -1110,27 +1139,51 @@ export const BlogAndFaqManager: React.FC<SubManagerProps> = ({ data, canEdit, on
       questionBn: '',
       answerEn: '',
       answerBn: '',
+      category: FAQ_CATEGORIES[0],
       order: data.faqs.length + 1,
       published: true,
     }
   );
+  const [confirmDeleteArticleId, setConfirmDeleteArticleId] = useState<string | null>(null);
+  const [confirmDeleteFaqId, setConfirmDeleteFaqId] = useState<string | null>(null);
+  const [blogBusy, setBlogBusy] = useState(false);
 
-  async function saveArticle(e: React.FormEvent) {
-    e.preventDefault();
-    if (!canEdit || !articleDraft.titleEn.trim()) return;
+  const canAuthorThis = canEdit || canAuthorBlogDraft(data.viewer, articleDraft) || isMd;
+  const effectiveWorkflowStatus = getEffectiveBlogWorkflowStatus(articleDraft);
+
+  async function submitBlogAction(action: BlogWorkflowAction) {
+    if (!articleDraft.titleEn.trim()) {
+      onError('Article Title (EN) is required.');
+      return;
+    }
+    setBlogBusy(true);
     try {
-      const updated = await storageService.saveArticle({
-        ...articleDraft,
-        slug:
-          articleDraft.slug.trim() ||
-          articleDraft.titleEn
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-|-$/g, ''),
-      });
-      onSaved(updated, `Saved Blog & Insight "${articleDraft.titleEn}".`);
+      const res = await storageService.saveArticle(
+        {
+          ...articleDraft,
+          slug:
+            articleDraft.slug.trim() ||
+            articleDraft.titleEn
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-|-$/g, ''),
+        },
+        action
+      );
+      setArticleDraft(res.article);
+      const label =
+        action === 'approve_publish'
+          ? `MD Approved & Published "${res.article.titleEn}" to /blog.`
+          : action === 'submit_for_approval'
+          ? `Submitted "${res.article.titleEn}" for MD approval.`
+          : action === 'reject'
+          ? `Returned "${res.article.titleEn}" with MD review note.`
+          : `Saved draft "${res.article.titleEn}".`;
+      onSaved(res.bootstrap, label);
     } catch (err) {
       onError((err as Error).message);
+    } finally {
+      setBlogBusy(false);
     }
   }
 
@@ -1139,6 +1192,10 @@ export const BlogAndFaqManager: React.FC<SubManagerProps> = ({ data, canEdit, on
     if (!canEdit || !faqDraft.questionEn.trim()) return;
     try {
       const updated = await storageService.saveFaq(faqDraft);
+      const savedFaq =
+        updated.faqs.find((f) => f.id === faqDraft.id || f.questionEn === faqDraft.questionEn) ||
+        updated.faqs[0];
+      if (savedFaq) setFaqDraft(savedFaq);
       onSaved(updated, 'Saved FAQ entry.');
     } catch (err) {
       onError((err as Error).message);
@@ -1147,15 +1204,17 @@ export const BlogAndFaqManager: React.FC<SubManagerProps> = ({ data, canEdit, on
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Blog Control with Designated Author + MD Approval Gate */}
       <section className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-display font-semibold">
             <BookOpen className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
-            <span>Blog &amp; Engineering Insights ({data.blogArticles.length})</span>
+            <span>Blog Control ({data.blogArticles.length}) · MD Approval Gate</span>
           </div>
-          {canEdit && (
+          {canAuthorThis && (
             <button
               type="button"
+              data-testid="cms-new-blog-btn"
               onClick={() =>
                 setArticleDraft({
                   id: '',
@@ -1165,11 +1224,14 @@ export const BlogAndFaqManager: React.FC<SubManagerProps> = ({ data, canEdit, on
                   excerptEn: '',
                   excerptBn: '',
                   bodyEn: '',
-                  authorName: 'MinMax Structural Engineering',
+                  authorName: data.viewer.nameEn || 'MinMax Engineering Team',
+                  designatedAuthorId: data.viewer.id,
                   publishedAt: new Date().toISOString().slice(0, 10),
-                  publishedToWeb: true,
+                  publishedToWeb: false,
+                  workflowStatus: 'draft',
                   seoTitle: '',
                   seoDescription: '',
+                  rejectionNote: null,
                   createdAt: '',
                   updatedAt: '',
                   syncStatus: 'synced',
@@ -1183,6 +1245,28 @@ export const BlogAndFaqManager: React.FC<SubManagerProps> = ({ data, canEdit, on
           )}
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 text-[11px]">
+          <span
+            data-testid="blog-workflow-status-label"
+            className={`font-mono font-semibold ${
+              effectiveWorkflowStatus === 'published'
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : effectiveWorkflowStatus === 'pending_md_approval'
+                ? 'text-amber-600 dark:text-amber-400'
+                : effectiveWorkflowStatus === 'rejected'
+                ? 'text-rose-600 dark:text-rose-400'
+                : 'text-zinc-600 dark:text-zinc-300'
+            }`}
+          >
+            Workflow: {BLOG_STATUS_LABEL[effectiveWorkflowStatus] || effectiveWorkflowStatus}
+          </span>
+          <span className="font-mono text-zinc-500">
+            {isMd
+              ? 'MD Authority Active (Can Approve & Publish)'
+              : 'Author Mode (Submit to MD for Approval)'}
+          </span>
+        </div>
+
         <select
           aria-label="Select blog article"
           value={articleDraft.id}
@@ -1192,73 +1276,247 @@ export const BlogAndFaqManager: React.FC<SubManagerProps> = ({ data, canEdit, on
           }}
           className="w-full px-3 py-2 text-xs rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
         >
-          {!articleDraft.id && <option value="">+ Creating New Blog Insight</option>}
-          {data.blogArticles.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.titleEn} ({a.publishedAt})
-            </option>
-          ))}
+          {!articleDraft.id && <option value="">+ Creating New Blog Insight (Draft)</option>}
+          {data.blogArticles.map((a) => {
+            const st = getEffectiveBlogWorkflowStatus(a);
+            return (
+              <option key={a.id} value={a.id}>
+                [{st.toUpperCase()}] {a.titleEn} ({a.publishedAt})
+              </option>
+            );
+          })}
         </select>
 
-        <form onSubmit={saveArticle} className="space-y-3 text-xs">
-          <label className="block space-y-1">
-            <span className="text-zinc-500">Article Title (EN)</span>
-            <input
-              required
-              disabled={!canEdit}
-              value={articleDraft.titleEn}
-              onChange={(e) => setArticleDraft({ ...articleDraft, titleEn: e.target.value })}
-              className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
-            />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-zinc-500">Excerpt (EN)</span>
-            <textarea
-              rows={2}
-              disabled={!canEdit}
-              value={articleDraft.excerptEn}
-              onChange={(e) => setArticleDraft({ ...articleDraft, excerptEn: e.target.value })}
-              className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
-            />
-          </label>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitBlogAction('save_draft');
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="text-zinc-500">Designated Author (ERP User)</span>
+              <select
+                disabled={!canAuthorThis}
+                value={articleDraft.designatedAuthorId || ''}
+                onChange={(e) => {
+                  const chosen = eligibleAuthors.find((emp) => emp.id === e.target.value);
+                  setArticleDraft({
+                    ...articleDraft,
+                    designatedAuthorId: e.target.value || null,
+                    authorName: chosen ? chosen.nameEn : articleDraft.authorName,
+                  });
+                }}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              >
+                <option value="">Select ERP Author...</option>
+                {eligibleAuthors.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.nameEn} ({emp.role})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-zinc-500">Author Display Name</span>
+              <input
+                disabled={!canAuthorThis}
+                value={articleDraft.authorName}
+                onChange={(e) => setArticleDraft({ ...articleDraft, authorName: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="text-zinc-500">Article Title (EN) *</span>
+              <input
+                required
+                disabled={!canAuthorThis}
+                data-testid="blog-title-en-input"
+                value={articleDraft.titleEn}
+                onChange={(e) => setArticleDraft({ ...articleDraft, titleEn: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-zinc-500">Article Title (BN)</span>
+              <input
+                disabled={!canAuthorThis}
+                value={articleDraft.titleBn}
+                onChange={(e) => setArticleDraft({ ...articleDraft, titleBn: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="text-zinc-500">Excerpt (EN)</span>
+              <textarea
+                rows={2}
+                disabled={!canAuthorThis}
+                value={articleDraft.excerptEn}
+                onChange={(e) => setArticleDraft({ ...articleDraft, excerptEn: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-zinc-500">Excerpt (BN)</span>
+              <textarea
+                rows={2}
+                disabled={!canAuthorThis}
+                value={articleDraft.excerptBn}
+                onChange={(e) => setArticleDraft({ ...articleDraft, excerptBn: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              />
+            </label>
+          </div>
+
           <label className="block space-y-1">
             <span className="text-zinc-500">Technical Body (EN)</span>
             <textarea
               rows={3}
-              disabled={!canEdit}
+              disabled={!canAuthorThis}
+              data-testid="blog-body-en-input"
               value={articleDraft.bodyEn}
               onChange={(e) => setArticleDraft({ ...articleDraft, bodyEn: e.target.value })}
               className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
             />
           </label>
-          <div className="flex items-center justify-between pt-1">
-            <label className="inline-flex items-center gap-2">
+
+          {articleDraft.rejectionNote && (
+            <div className="p-2.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300">
+              <strong>MD Review Note:</strong> {articleDraft.rejectionNote}
+            </div>
+          )}
+
+          {isMd && (
+            <label className="block space-y-1">
+              <span className="text-zinc-500">MD Approval / Rejection Note (Optional)</span>
               <input
-                type="checkbox"
-                disabled={!canEdit}
-                checked={articleDraft.publishedToWeb}
-                onChange={(e) => setArticleDraft({ ...articleDraft, publishedToWeb: e.target.checked })}
+                value={articleDraft.rejectionNote || ''}
+                onChange={(e) => setArticleDraft({ ...articleDraft, rejectionNote: e.target.value })}
+                placeholder="Note for author if returning for revision..."
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
               />
-              <span>Published on /blog</span>
             </label>
-            {canEdit && (
-              <button type="submit" className="px-4 py-2 font-semibold rounded bg-[var(--brand-primary)] text-white">
-                Save Article
+          )}
+
+          {articleDraft.approvedByMdName && effectiveWorkflowStatus === 'published' && (
+            <div className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+              Approved &amp; Published by MD: {articleDraft.approvedByMdName}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center gap-2">
+              {canAuthorThis && (
+                <>
+                  <button
+                    type="submit"
+                    disabled={blogBusy}
+                    data-testid="blog-save-draft-btn"
+                    className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-semibold"
+                  >
+                    Save Draft
+                  </button>
+                  <button
+                    type="button"
+                    disabled={blogBusy}
+                    data-testid="blog-submit-md-btn"
+                    onClick={() => void submitBlogAction('submit_for_approval')}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                  >
+                    <Send className="w-3 h-3" aria-hidden="true" />
+                    <span>Submit for MD Approval</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                disabled={blogBusy || !isMd}
+                data-testid="blog-md-approve-btn"
+                title={isMd ? 'MD Authority: Approve and publish directly to /blog' : 'Requires Managing Director (MD) authority'}
+                onClick={() => void submitBlogAction('approve_publish')}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Approve &amp; Publish (MD)</span>
               </button>
+
+              {isMd && (
+                <button
+                  type="button"
+                  disabled={blogBusy}
+                  data-testid="blog-md-reject-btn"
+                  onClick={() => void submitBlogAction('reject')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-rose-500/40 text-rose-600 hover:bg-rose-500/10 font-semibold"
+                >
+                  <XCircle className="w-3 h-3" aria-hidden="true" />
+                  <span>Return</span>
+                </button>
+              )}
+            </div>
+
+            {articleDraft.id && (isMd || canAuthorThis) && (
+              <div className="flex items-center gap-1.5">
+                {confirmDeleteArticleId === articleDraft.id ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const updated = await storageService.deleteArticle(articleDraft.id);
+                          setConfirmDeleteArticleId(null);
+                          if (updated.blogArticles[0]) setArticleDraft(updated.blogArticles[0]);
+                          onSaved(updated, `Deleted blog article "${articleDraft.titleEn}".`);
+                        } catch (err) {
+                          onError((err as Error).message);
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded bg-rose-600 text-white font-semibold"
+                    >
+                      Confirm Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteArticleId(null)}
+                      className="px-2 py-1.5 rounded border border-zinc-300 dark:border-zinc-700"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteArticleId(articleDraft.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 text-rose-600 hover:bg-rose-500/10"
+                  >
+                    <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    <span>Delete</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </form>
       </section>
 
+      {/* FAQ Control */}
       <section className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-display font-semibold">
             <HelpCircle className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
-            <span>Public Engineering FAQs ({data.faqs.length})</span>
+            <span>FAQ Control ({data.faqs.length} Entries)</span>
           </div>
           {canEdit && (
             <button
               type="button"
+              data-testid="cms-new-faq-btn"
               onClick={() =>
                 setFaqDraft({
                   id: '',
@@ -1266,6 +1524,7 @@ export const BlogAndFaqManager: React.FC<SubManagerProps> = ({ data, canEdit, on
                   questionBn: '',
                   answerEn: '',
                   answerBn: '',
+                  category: FAQ_CATEGORIES[0],
                   order: data.faqs.length + 1,
                   published: true,
                 })
@@ -1290,33 +1549,89 @@ export const BlogAndFaqManager: React.FC<SubManagerProps> = ({ data, canEdit, on
           {!faqDraft.id && <option value="">+ Creating New FAQ Entry</option>}
           {data.faqs.map((f) => (
             <option key={f.id} value={f.id}>
-              {f.order}. {f.questionEn}
+              {f.order}. [{f.category || 'Engineering'}] {f.questionEn}
             </option>
           ))}
         </select>
 
         <form onSubmit={saveFaq} className="space-y-3 text-xs">
-          <label className="block space-y-1">
-            <span className="text-zinc-500">Question (EN)</span>
-            <input
-              required
-              disabled={!canEdit}
-              value={faqDraft.questionEn}
-              onChange={(e) => setFaqDraft({ ...faqDraft, questionEn: e.target.value })}
-              className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
-            />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-zinc-500">Answer (EN)</span>
-            <textarea
-              rows={3}
-              disabled={!canEdit}
-              value={faqDraft.answerEn}
-              onChange={(e) => setFaqDraft({ ...faqDraft, answerEn: e.target.value })}
-              className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
-            />
-          </label>
-          <div className="flex items-center justify-between pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="space-y-1 sm:col-span-2">
+              <span className="text-zinc-500">FAQ Category</span>
+              <select
+                disabled={!canEdit}
+                value={faqDraft.category || FAQ_CATEGORIES[0]}
+                onChange={(e) => setFaqDraft({ ...faqDraft, category: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              >
+                {FAQ_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-zinc-500">Display Order</span>
+              <input
+                type="number"
+                min={1}
+                disabled={!canEdit}
+                value={faqDraft.order}
+                onChange={(e) => setFaqDraft({ ...faqDraft, order: Number(e.target.value || 1) })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block space-y-1">
+              <span className="text-zinc-500">Question (EN) *</span>
+              <input
+                required
+                disabled={!canEdit}
+                data-testid="faq-question-en-input"
+                value={faqDraft.questionEn}
+                onChange={(e) => setFaqDraft({ ...faqDraft, questionEn: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-zinc-500">Question (BN)</span>
+              <input
+                disabled={!canEdit}
+                value={faqDraft.questionBn}
+                onChange={(e) => setFaqDraft({ ...faqDraft, questionBn: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block space-y-1">
+              <span className="text-zinc-500">Answer (EN) *</span>
+              <textarea
+                rows={3}
+                disabled={!canEdit}
+                data-testid="faq-answer-en-input"
+                value={faqDraft.answerEn}
+                onChange={(e) => setFaqDraft({ ...faqDraft, answerEn: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-zinc-500">Answer (BN)</span>
+              <textarea
+                rows={3}
+                disabled={!canEdit}
+                value={faqDraft.answerBn}
+                onChange={(e) => setFaqDraft({ ...faqDraft, answerBn: e.target.value })}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <label className="inline-flex items-center gap-2">
               <input
                 type="checkbox"
@@ -1324,12 +1639,55 @@ export const BlogAndFaqManager: React.FC<SubManagerProps> = ({ data, canEdit, on
                 checked={faqDraft.published}
                 onChange={(e) => setFaqDraft({ ...faqDraft, published: e.target.checked })}
               />
-              <span>Published on /about &amp; /service</span>
+              <span>Published on Home &amp; Support FAQ</span>
             </label>
             {canEdit && (
-              <button type="submit" className="px-4 py-2 font-semibold rounded bg-[var(--brand-primary)] text-white">
-                Save FAQ
-              </button>
+              <div className="flex items-center gap-2">
+                {faqDraft.id &&
+                  (confirmDeleteFaqId === faqDraft.id ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const updated = await storageService.deleteFaq(faqDraft.id);
+                            setConfirmDeleteFaqId(null);
+                            if (updated.faqs[0]) setFaqDraft(updated.faqs[0]);
+                            onSaved(updated, 'Deleted FAQ entry.');
+                          } catch (err) {
+                            onError((err as Error).message);
+                          }
+                        }}
+                        className="px-2.5 py-1.5 rounded bg-rose-600 text-white font-semibold"
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteFaqId(null)}
+                        className="px-2 py-1.5 rounded border border-zinc-300 dark:border-zinc-700"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteFaqId(faqDraft.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 text-rose-600 hover:bg-rose-500/10"
+                    >
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      <span>Delete</span>
+                    </button>
+                  ))}
+                <button
+                  type="submit"
+                  data-testid="faq-save-btn"
+                  className="px-4 py-2 font-semibold rounded bg-[var(--brand-primary)] text-white"
+                >
+                  Save FAQ
+                </button>
+              </div>
             )}
           </div>
         </form>

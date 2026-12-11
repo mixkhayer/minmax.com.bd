@@ -70,8 +70,16 @@ import {
   createSeedQualityInspections,
   createSeedStorageSolutions,
   DEFAULT_COMMANDER_PROFILE,
+  DEFAULT_FOOTER_CONTROL,
+  DEFAULT_HEADER_CONTROL,
+  DEFAULT_HERO_SECTION,
   DEFAULT_SITE_SETTINGS_EXTENSION,
 } from './src/core/publicPortalSeeds';
+import {
+  BlogWorkflowAction,
+  isPubliclyVisibleBlog,
+  resolveBlogSaveTransition,
+} from './src/core/cmsWorkflow';
 import { validateFinanceEntryDraft } from './src/core/financeLogic';
 import {
   ApprovalRule,
@@ -302,6 +310,27 @@ function loadOrSeedDb(): ErpDatabaseState {
             parsed.siteSettings.showTeamOnWebsite = true;
             migrated = true;
           }
+          if (!parsed.siteSettings.headerControl) {
+            parsed.siteSettings.headerControl = { ...DEFAULT_HEADER_CONTROL };
+            migrated = true;
+          }
+          if (!parsed.siteSettings.heroSection) {
+            parsed.siteSettings.heroSection = { ...DEFAULT_HERO_SECTION };
+            migrated = true;
+          }
+          if (!parsed.siteSettings.footerControl) {
+            parsed.siteSettings.footerControl = { ...DEFAULT_FOOTER_CONTROL };
+            migrated = true;
+          } else {
+            if (/^privacy\s*policy$/i.test(String(parsed.siteSettings.footerControl.legalNoteEn || '').trim())) {
+              parsed.siteSettings.footerControl.legalNoteEn = DEFAULT_FOOTER_CONTROL.legalNoteEn;
+              migrated = true;
+            }
+            if (/^গোপনীয়তা\s*নীতি$/.test(String(parsed.siteSettings.footerControl.legalNoteBn || '').trim())) {
+              parsed.siteSettings.footerControl.legalNoteBn = DEFAULT_FOOTER_CONTROL.legalNoteBn;
+              migrated = true;
+            }
+          }
         }
         if (!Array.isArray(parsed.newsUpdates) || parsed.newsUpdates.length === 0) {
           parsed.newsUpdates = createSeedNewsUpdates(nowSeed);
@@ -436,6 +465,7 @@ function buildPublicPayload(): PublicSitePayload {
   const teamSpotlight = db.siteSettings.showTeamOnWebsite
     ? db.employees
         .filter((e) => e.showOnWebsite && !e.isVacant)
+        .sort((a, b) => (a.leadershipOrder ?? 99) - (b.leadershipOrder ?? 99))
         .map((e) => ({
           id: e.id,
           nameEn: e.nameEn,
@@ -447,6 +477,10 @@ function buildPublicPayload(): PublicSitePayload {
           role: e.role,
           location: e.location,
           photoDataUrl: e.photoDataUrl ?? null,
+          bioEn: e.bioEn ?? '',
+          bioBn: e.bioBn ?? '',
+          credentials: e.credentials ?? '',
+          leadershipOrder: e.leadershipOrder ?? 99,
         }))
     : [];
 
@@ -461,7 +495,7 @@ function buildPublicPayload(): PublicSitePayload {
     clients: publishedClients,
     caseStudies: db.caseStudies.filter((cs) => cs.publishedToWeb),
     certificates: db.certificates.filter((cert) => cert.publishedToWeb),
-    blogArticles: db.blogArticles.filter((b) => b.publishedToWeb),
+    blogArticles: db.blogArticles.filter((b) => isPubliclyVisibleBlog(b)),
     newsUpdates: (db.newsUpdates || []).filter((n) => n.publishedToWeb),
     storageSolutions: (db.storageSolutions || [])
       .filter((s) => s.publishedToWeb)
@@ -599,6 +633,11 @@ function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', c
     status: e.status,
     isVacant: Boolean(e.isVacant),
     showOnWebsite: Boolean(e.showOnWebsite),
+    photoDataUrl: e.photoDataUrl ?? null,
+    bioEn: e.bioEn ?? '',
+    bioBn: e.bioBn ?? '',
+    credentials: e.credentials ?? '',
+    leadershipOrder: e.leadershipOrder ?? 99,
   }));
 
   const visibleRequests = scopedRequests.filter((r) => canViewRequest(viewer, r, db.employees));
@@ -2053,28 +2092,119 @@ async function startServer() {
   app.post('/api/cms/faq', authMiddleware, (req: AuthedRequest, res) => {
     const viewer = req.viewer!;
     if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
-      res.status(403).json({ error: 'Not authorized.' });
+      res.status(403).json({ error: 'Website CMS permission required to manage FAQs.' });
       return;
     }
     const faq = req.body as FaqEntry;
+    if (!faq?.questionEn?.trim() || !faq?.answerEn?.trim()) {
+      res.status(400).json({ error: 'FAQ English question and answer are required.' });
+      return;
+    }
     const exists = db.faqs.some((f) => f.id === faq.id);
-    db.faqs = exists ? db.faqs.map((f) => (f.id === faq.id ? faq : f)) : [...db.faqs, { ...faq, id: `faq-${Date.now()}` }];
+    const saved: FaqEntry = exists ? faq : { ...faq, id: faq.id || `faq-${Date.now()}` };
+    db.faqs = exists ? db.faqs.map((f) => (f.id === faq.id ? saved : f)) : [...db.faqs, saved];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CMS_PUBLISH',
+      entityType: 'FaqEntry',
+      entityId: saved.id,
+      summary: `${viewer.nameEn} ${exists ? 'updated' : 'created'} FAQ "${saved.questionEn}".`,
+    });
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.delete('/api/cms/faq/:id', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Website CMS permission required to delete FAQs.' });
+      return;
+    }
+    const target = db.faqs.find((f) => f.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'FAQ entry not found.' });
+      return;
+    }
+    db.faqs = db.faqs.filter((f) => f.id !== req.params.id);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'DELETE',
+      entityType: 'FaqEntry',
+      entityId: target.id,
+      summary: `${viewer.nameEn} deleted FAQ "${target.questionEn}".`,
+    });
     saveDb(db);
     res.json({ bootstrap: buildScopedBootstrap(viewer) });
   });
 
   app.post('/api/cms/article', authMiddleware, (req: AuthedRequest, res) => {
     const viewer = req.viewer!;
-    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
-      res.status(403).json({ error: 'Not authorized.' });
+    const body = req.body as BlogArticle & { action?: BlogWorkflowAction };
+    const existing = body.id ? db.blogArticles.find((b) => b.id === body.id) : undefined;
+    if (!body?.titleEn?.trim()) {
+      res.status(400).json({ error: 'Blog article English title is required.', code: 'VALIDATION_ERROR' });
       return;
     }
-    const article = req.body as BlogArticle;
-    const now = new Date().toISOString();
-    const exists = db.blogArticles.some((b) => b.id === article.id);
+    const transition = resolveBlogSaveTransition({
+      viewer,
+      incoming: body,
+      existing,
+      action: body.action,
+    });
+    if (!transition.ok || !transition.article) {
+      res.status(403).json({ error: transition.reason, code: transition.code || 'FORBIDDEN' });
+      return;
+    }
+    const saved = transition.article;
+    const exists = db.blogArticles.some((b) => b.id === saved.id);
     db.blogArticles = exists
-      ? db.blogArticles.map((b) => (b.id === article.id ? { ...article, updatedAt: now } : b))
-      : [{ ...article, id: `blog-${Date.now()}`, createdAt: now, updatedAt: now, syncStatus: 'synced' }, ...db.blogArticles];
+      ? db.blogArticles.map((b) => (b.id === saved.id ? saved : b))
+      : [saved, ...db.blogArticles];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CMS_PUBLISH',
+      entityType: 'BlogArticle',
+      entityId: saved.id,
+      summary: `${viewer.nameEn} (${viewer.role}) set Blog "${saved.titleEn}" -> ${saved.workflowStatus} (public: ${saved.publishedToWeb}).`,
+    });
+    saveDb(db);
+    res.json({ article: saved, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.delete('/api/cms/article/:id', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (viewer.role !== 'MD' && !getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Website CMS or MD authority required to delete blog articles.' });
+      return;
+    }
+    const target = db.blogArticles.find((b) => b.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Blog article not found.' });
+      return;
+    }
+    if (target.publishedToWeb && viewer.role !== 'MD') {
+      res.status(403).json({
+        error: 'Only the Managing Director (MD) can remove an already published blog article.',
+        code: 'MD_APPROVAL_REQUIRED',
+      });
+      return;
+    }
+    db.blogArticles = db.blogArticles.filter((b) => b.id !== req.params.id);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'DELETE',
+      entityType: 'BlogArticle',
+      entityId: target.id,
+      summary: `${viewer.nameEn} deleted blog article "${target.titleEn}".`,
+    });
     saveDb(db);
     res.json({ bootstrap: buildScopedBootstrap(viewer) });
   });
@@ -2295,6 +2425,32 @@ async function startServer() {
       auditEntry,
       bootstrap: buildScopedBootstrap(viewer, activeCompanyId),
     });
+  });
+
+  app.delete('/api/cms/brochure/:id', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Website CMS permission required to delete brochures.' });
+      return;
+    }
+    const list = Array.isArray(db.brochures) ? db.brochures : [];
+    const target = list.find((b) => b.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Brochure asset not found.' });
+      return;
+    }
+    db.brochures = list.filter((b) => b.id !== req.params.id);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'DELETE',
+      entityType: 'BrochureAsset',
+      entityId: target.id,
+      summary: `${viewer.nameEn} deleted brochure ${target.code} ("${target.titleEn}").`,
+    });
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
   });
 
   app.post('/api/complaints/:id/update', authMiddleware, (req: AuthedRequest, res) => {
@@ -2525,6 +2681,68 @@ async function startServer() {
     }
     const { employeeId, showOnWebsite } = req.body as { employeeId: string; showOnWebsite: boolean };
     db.employees = db.employees.map((e) => (e.id === employeeId ? { ...e, showOnWebsite: Boolean(showOnWebsite) } : e));
+    saveDb(db);
+    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/org/leadership-profile', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!ROLE_MATRIX[viewer.role].canEditOrgChart && !getRoleCapabilitiesForEmployee(viewer).canManageWebsiteCms) {
+      res.status(403).json({ error: 'Website CMS or Org Chart permission required.' });
+      return;
+    }
+    const {
+      employeeId,
+      showOnWebsite,
+      positionTitleEn,
+      positionTitleBn,
+      credentials,
+      bioEn,
+      bioBn,
+      leadershipOrder,
+    } = req.body as {
+      employeeId: string;
+      showOnWebsite?: boolean;
+      positionTitleEn?: string;
+      positionTitleBn?: string;
+      credentials?: string;
+      bioEn?: string;
+      bioBn?: string;
+      leadershipOrder?: number;
+    };
+    const existing = db.employees.find((e) => e.id === employeeId);
+    if (!existing) {
+      res.status(404).json({ error: 'Leader employee record not found.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.employees = db.employees.map((e) =>
+      e.id === employeeId
+        ? {
+            ...e,
+            showOnWebsite: showOnWebsite !== undefined ? Boolean(showOnWebsite) : e.showOnWebsite,
+            positionTitleEn: positionTitleEn?.trim() ? positionTitleEn.trim().slice(0, 120) : e.positionTitleEn,
+            positionTitleBn: positionTitleBn?.trim() ? positionTitleBn.trim().slice(0, 120) : e.positionTitleBn,
+            credentials: credentials !== undefined ? credentials.trim().slice(0, 180) : e.credentials,
+            bioEn: bioEn !== undefined ? bioEn.trim().slice(0, 600) : e.bioEn,
+            bioBn: bioBn !== undefined ? bioBn.trim().slice(0, 600) : e.bioBn,
+            leadershipOrder:
+              typeof leadershipOrder === 'number' && Number.isFinite(leadershipOrder)
+                ? Math.max(1, Math.round(leadershipOrder))
+                : e.leadershipOrder,
+            updatedAt: now,
+          }
+        : e
+    );
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CMS_PUBLISH',
+      entityType: 'EmployeeLeadershipProfile',
+      entityId: employeeId,
+      summary: `${viewer.nameEn} updated corporate leadership profile for ${existing.nameEn}.`,
+    });
     saveDb(db);
     res.json({ bootstrap: buildScopedBootstrap(viewer) });
   });
@@ -3282,34 +3500,49 @@ async function startServer() {
     res.json({ order: updatedOrder, scanEvent, bootstrap: buildScopedBootstrap(viewer) });
   });
 
-  // Guided Media Upload Endpoint (Employee Photo, Commander Portrait, QC Evidence Attachment)
+  // Guided Media Upload Endpoint (Employee/Team Photo, Commander Portrait, QC Evidence, Hero Banner, Product Image)
   app.post('/api/uploads/media', authMiddleware, async (req: AuthedRequest, res) => {
     const viewer = req.viewer!;
     const { targetType, targetId, companyId: bodyCompanyId, base64Data, filename } = req.body as {
-      targetType?: 'employee_photo' | 'commander_portrait' | 'qc_attachment';
+      targetType?:
+        | 'employee_photo'
+        | 'commander_portrait'
+        | 'qc_attachment'
+        | 'hero_banner'
+        | 'product_image'
+        | 'team_photo';
       targetId?: string;
       companyId?: string;
       base64Data?: string;
       filename?: string;
     };
 
-    if (!targetType || !['employee_photo', 'commander_portrait', 'qc_attachment'].includes(targetType)) {
+    const allowedTargetTypes = [
+      'employee_photo',
+      'commander_portrait',
+      'qc_attachment',
+      'hero_banner',
+      'product_image',
+      'team_photo',
+    ];
+    if (!targetType || !allowedTargetTypes.includes(targetType)) {
       res.status(400).json({ error: 'Valid upload targetType is required.', code: 'MISSING_RECORD_CONTEXT' });
       return;
     }
 
     const caps = getRoleCapabilitiesForEmployee(viewer);
     let existingRecordCompany: string | null = null;
-    if (targetType === 'employee_photo') {
-      const canEditHr =
+    if (targetType === 'employee_photo' || targetType === 'team_photo') {
+      const canEditPhoto =
         viewer.role === 'MD' ||
         viewer.role === 'IT_ADMIN' ||
         viewer.role === 'DIRECTOR' ||
         (viewer.departmentId === 'dept-hr' && viewer.role === 'DEPT_HEAD') ||
+        (targetType === 'team_photo' && caps.canManageWebsiteCms) ||
         (targetId && targetId === viewer.id);
-      if (!canEditHr) {
+      if (!canEditPhoto) {
         res.status(403).json({
-          error: 'HR Department Head, Director, MD, or IT Admin permission required to update employee photos.',
+          error: 'HR Department Head, Website CMS, Director, MD, or IT Admin permission required to update leadership photos.',
           code: 'FORBIDDEN',
         });
         return;
@@ -3322,10 +3555,10 @@ async function startServer() {
         }
         existingRecordCompany = empTarget.companyId;
       }
-    } else if (targetType === 'commander_portrait') {
+    } else if (targetType === 'commander_portrait' || targetType === 'hero_banner' || targetType === 'product_image') {
       if (!caps.canManageWebsiteCms && !caps.canEditBrandKit) {
         res.status(403).json({
-          error: 'Website CMS, MD, or IT Admin permission required to upload leadership portraits.',
+          error: 'Website CMS, MD, or IT Admin permission required to upload website visuals.',
           code: 'FORBIDDEN',
         });
         return;
@@ -3422,7 +3655,7 @@ async function startServer() {
     }
 
     const now = new Date().toISOString();
-    if (targetType === 'employee_photo' && targetId) {
+    if ((targetType === 'employee_photo' || targetType === 'team_photo') && targetId) {
       db.employees = db.employees.map((e) =>
         e.id === targetId ? { ...e, photoDataUrl: sanitizedDataUrl, updatedAt: now } : e
       );
@@ -3435,6 +3668,19 @@ async function startServer() {
           photoDataUrl: sanitizedDataUrl,
         },
       };
+    } else if (targetType === 'hero_banner') {
+      const existingHero = db.siteSettings.heroSection || { ...DEFAULT_HERO_SECTION };
+      db.siteSettings = {
+        ...db.siteSettings,
+        heroSection: {
+          ...existingHero,
+          heroImageUrl: sanitizedDataUrl,
+        },
+      };
+    } else if (targetType === 'product_image' && targetId) {
+      db.products = db.products.map((p) =>
+        p.id === targetId ? { ...p, imageUrl: sanitizedDataUrl, updatedAt: now } : p
+      );
     } else if (targetType === 'qc_attachment' && targetId) {
       db.qualityInspections = (db.qualityInspections || []).map((q) =>
         q.id === targetId

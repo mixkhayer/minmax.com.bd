@@ -25,6 +25,7 @@ import {
 import { storageService } from '../../services/storageService';
 import { t } from '../../core/i18n';
 import { formatWhatsAppTarget } from '../../lib/scrollHelper';
+import { resolveFooterControl, resolveHeaderControl } from '../../core/cmsWorkflow';
 import { BrandLogo } from '../BrandLogo';
 import { ScrollUpDownControl } from '../ScrollUpDownControl';
 
@@ -69,6 +70,8 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
 }) => {
   const copy = t(language);
   const { companyProfile, brandKit, environment, siteSettings } = siteData;
+  const headerCfg = resolveHeaderControl(siteSettings);
+  const footerCfg = resolveFooterControl(siteSettings, companyProfile);
   const headerRef = useRef<HTMLElement | null>(null);
   const hoverOpenedAtRef = useRef<{ key: 'company' | 'systems' | 'support'; ts: number } | null>(null);
   const [openMenu, setOpenMenu] = useState<'company' | 'systems' | 'support' | null>(null);
@@ -456,22 +459,26 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
           </nav>
 
           <div className="flex items-center gap-3 sm:gap-5 shrink-0">
-            <button
-              type="button"
-              onClick={onEnterErp}
-              className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-[var(--brand-interactive)] transition-colors whitespace-nowrap shrink-0"
-            >
-              {copy.publicNav.erpPortal}
-            </button>
+            {headerCfg.showErpPortalButton !== false && (
+              <button
+                type="button"
+                data-testid="public-header-erp-btn"
+                onClick={onEnterErp}
+                className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-[var(--brand-interactive)] transition-colors whitespace-nowrap shrink-0"
+              >
+                {copy.publicNav.erpPortal}
+              </button>
+            )}
             <a
-              href="/contact"
+              href={headerCfg.ctaPath || '/contact'}
+              data-testid="public-header-cta"
               onClick={(e) => {
                 e.preventDefault();
-                go('/contact');
+                go(headerCfg.ctaPath || '/contact');
               }}
               className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-xs font-semibold rounded-md bg-[#0F172A] dark:bg-slate-100 text-white dark:text-[#0F172A] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
             >
-              {language === 'bn' ? copy.publicNav.contact : 'Contact Us'}
+              {language === 'bn' ? headerCfg.ctaLabelBn : headerCfg.ctaLabelEn}
             </a>
           </div>
         </div>
@@ -553,18 +560,27 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       {/* Secondary Engineering Utility Bar */}
       <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)]/85 text-xs text-[var(--text-secondary)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
-              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-              {companyProfile.isoCertification}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{companyProfile.yearsExperience} Years</span>
-            <span aria-hidden="true">·</span>
-            <span>{companyProfile.completedProjects} Projects</span>
-            <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <span className="hidden sm:inline font-mono">{waTarget.displayNumber}</span>
-          </div>
+          {headerCfg.showTopTrustStrip !== false ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                data-testid="public-header-trust-badge"
+                className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                {language === 'bn' ? headerCfg.trustStripBadgeBn : headerCfg.trustStripBadgeEn}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{companyProfile.yearsExperience} Years</span>
+              <span aria-hidden="true">·</span>
+              <span>{companyProfile.completedProjects} Projects</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span className="hidden sm:inline font-mono">{waTarget.displayNumber}</span>
+            </div>
+          ) : (
+            <div className="font-mono text-[11px] text-slate-500">
+              {companyProfile.brandName} · {waTarget.displayNumber}
+            </div>
+          )}
 
           <div className="flex items-center gap-2">
             <select
@@ -616,7 +632,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       {/* Footer on logo-matched clean surface */}
       <footer className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] py-12 pb-24 md:pb-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 md:grid-cols-12 gap-8 text-xs text-slate-600 dark:text-slate-400">
-          <div className="md:col-span-4 space-y-3">
+          <div className={`${footerCfg.showConcernsColumn !== false ? 'md:col-span-4' : 'md:col-span-5'} space-y-3`}>
             <div className="py-1.5">
               <BrandLogo
                 variant="auto"
@@ -628,18 +644,18 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
               />
             </div>
             <p className="leading-relaxed">
-              {language === 'bn' ? companyProfile.summaryBn : companyProfile.summaryEn}
+              {language === 'bn' ? footerCfg.brandSummaryBn : footerCfg.brandSummaryEn}
             </p>
             <div className="space-y-1 font-mono text-[11px]">
               <div>HQ: {companyProfile.hqAddress}</div>
-              <div>Plant: {companyProfile.factoryAddress}</div>
+              {footerCfg.showPlantAddress !== false && <div>Plant: {companyProfile.factoryAddress}</div>}
               <div>
                 WhatsApp: {waTarget.displayNumber} · {companyProfile.emails.info}
               </div>
             </div>
           </div>
 
-          <div className="md:col-span-2 space-y-2">
+          <div className={`${footerCfg.showConcernsColumn !== false ? 'md:col-span-2' : 'md:col-span-3'} space-y-2`}>
             <div className="font-semibold text-slate-900 dark:text-slate-100">Systems &amp; Tools</div>
             <ul className="space-y-1.5">
               <li>
@@ -705,7 +721,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
             </ul>
           </div>
 
-          <div className="md:col-span-3 space-y-2">
+          <div className={`${footerCfg.showConcernsColumn !== false ? 'md:col-span-3' : 'md:col-span-4'} space-y-2`}>
             <div className="font-semibold text-slate-900 dark:text-slate-100">Company &amp; Support</div>
             <ul className="space-y-1.5">
               <li>
@@ -795,43 +811,50 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
             </ul>
           </div>
 
-          <div className="md:col-span-3 space-y-2">
-            <div className="font-semibold text-slate-900 dark:text-slate-100">MinMax Family Concerns</div>
-            <ul className="space-y-1.5">
-              {siteData.companies.map((c) => (
-                <li key={c.id} className="flex items-center gap-1.5">
-                  <Globe className="w-3 h-3 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+          {footerCfg.showConcernsColumn !== false && (
+            <div className="md:col-span-3 space-y-2">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">MinMax Family Concerns</div>
+              <ul className="space-y-1.5">
+                {siteData.companies.map((c) => (
+                  <li key={c.id} className="flex items-center gap-1.5">
+                    <Globe className="w-3 h-3 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                    <a
+                      href="/concern"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        go('/concern');
+                      }}
+                      className="hover:text-[var(--brand-interactive)]"
+                    >
+                      {c.nameEn}
+                    </a>
+                  </li>
+                ))}
+                <li className="pt-2">
                   <a
-                    href="/concern"
+                    href="/dealer-inquiry"
                     onClick={(e) => {
                       e.preventDefault();
-                      go('/concern');
+                      go('/dealer-inquiry');
                     }}
-                    className="hover:text-[var(--brand-interactive)]"
+                    className="text-[var(--brand-interactive)] font-medium hover:underline"
                   >
-                    {c.nameEn}
+                    Dealer / Export Inquiry
                   </a>
                 </li>
-              ))}
-              <li className="pt-2">
-                <a
-                  href="/dealer-inquiry"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/dealer-inquiry');
-                  }}
-                  className="text-[var(--brand-interactive)] font-medium hover:underline"
-                >
-                  Dealer / Export Inquiry
-                </a>
-              </li>
-            </ul>
-          </div>
+              </ul>
+            </div>
+          )}
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-8 pt-6 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-          <div>2007-2026 · MinMax Family</div>
-          <div className="flex items-center gap-4">
+          <div data-testid="public-footer-copyright">{footerCfg.copyrightText}</div>
+          <div className="flex flex-wrap items-center gap-4">
+            {(() => {
+              const rawLegalNote = (language === 'bn' ? footerCfg.legalNoteBn : footerCfg.legalNoteEn)?.trim() || '';
+              const duplicatesPrivacy = /^(privacy\s*policy|গোপনীয়তা\s*নীতি)$/i.test(rawLegalNote);
+              return rawLegalNote && !duplicatesPrivacy ? <span>{rawLegalNote}</span> : null;
+            })()}
             <a
               href="/privacy-policy"
               onClick={(e) => {

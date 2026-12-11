@@ -22,6 +22,7 @@ import {
   WeightUnit,
 } from '../../core/types';
 import { DEFAULT_COMMANDER_PROFILE } from '../../core/publicPortalSeeds';
+import { resolveHomeHeroSection } from '../../core/cmsWorkflow';
 import { ClientsAndPartners } from './ClientsAndPartners';
 import { PublicConfigurator } from './PublicTools';
 
@@ -55,7 +56,9 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
   const { companyProfile, products, faqs, siteSettings, factoryLiveStats } = siteData;
   const [openFaqId, setOpenFaqId] = useState<string>(faqs[0]?.id ?? '');
   const [commanderImgError, setCommanderImgError] = useState(false);
+  const [heroImgError, setHeroImgError] = useState(false);
 
+  const hero = resolveHomeHeroSection(siteSettings, companyProfile);
   const featuredProducts = products.filter((p) => p.featured).slice(0, 6);
   const commander = {
     ...DEFAULT_COMMANDER_PROFILE,
@@ -64,6 +67,19 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
   const showCommanderOnHome = commander.showOnHome !== false;
   const recentNews = (siteData.newsUpdates || []).slice(0, 2);
 
+  function handleHeroAction(targetPath: string) {
+    if (targetPath.startsWith('#')) {
+      const target = document.getElementById(targetPath.slice(1));
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      onNavigate('/configurator');
+      return;
+    }
+    onNavigate(targetPath || '/products');
+  }
+
   return (
     <div>
       {/* Hero Split */}
@@ -71,38 +87,36 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-center">
             <p className="text-xs font-mono font-semibold text-[var(--brand-interactive)] mb-3">
-              {language === 'en' ? companyProfile.taglineEn : companyProfile.taglineBn}
+              {language === 'en' ? hero.eyebrowEn : hero.eyebrowBn}
             </p>
-            <h1 className="text-3xl sm:text-5xl font-display font-bold tracking-tight text-slate-900 dark:text-slate-50 leading-tight [text-wrap:balance]">
-              {language === 'en' ? companyProfile.positioningEn : companyProfile.positioningBn}
+            <h1
+              data-testid="home-hero-headline"
+              className="text-3xl sm:text-5xl font-display font-bold tracking-tight text-slate-900 dark:text-slate-50 leading-tight [text-wrap:balance]"
+            >
+              {language === 'en' ? hero.headlineEn : hero.headlineBn}
             </h1>
             <p className="mt-5 text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-              {language === 'en' ? companyProfile.summaryEn : companyProfile.summaryBn}
+              {language === 'en' ? hero.subheadlineEn : hero.subheadlineBn}
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  const target = document.getElementById('home-rack-configurator');
-                  if (target) {
-                    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  } else {
-                    onNavigate('/configurator');
-                  }
-                }}
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-md text-white transition-colors hover:opacity-95"
+                data-testid="home-hero-primary-cta"
+                onClick={() => handleHeroAction(hero.primaryCtaPath)}
+                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-md text-white transition-colors hover:opacity-95 whitespace-nowrap"
                 style={{ backgroundColor: 'var(--brand-accent)' }}
               >
                 <Sliders className="w-4 h-4" aria-hidden="true" />
-                <span>{language === 'en' ? 'Launch Rack Configurator' : 'র‍্যাক কনফিগারেটর চালু করুন'}</span>
+                <span>{language === 'en' ? hero.primaryCtaLabelEn : hero.primaryCtaLabelBn}</span>
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('/products')}
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] transition-colors"
+                data-testid="home-hero-secondary-cta"
+                onClick={() => handleHeroAction(hero.secondaryCtaPath)}
+                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] transition-colors whitespace-nowrap"
               >
-                <span>{language === 'en' ? 'Browse Products' : 'সব পণ্য দেখুন'}</span>
+                <span>{language === 'en' ? hero.secondaryCtaLabelEn : hero.secondaryCtaLabelBn}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
@@ -111,13 +125,20 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
           <div className="lg:col-span-6">
             <div className="h-full min-h-[280px] rounded-lg overflow-hidden border border-[var(--border-subtle)] bg-[var(--brand-secondary)] relative">
               <img
-                src="/src/assets/images/rack_manufacturing_hero_1796579579387.jpg"
-                alt="MinMax Rack Industry Gazipur CNC steel rack fabrication plant"
+                data-testid="home-hero-image"
+                src={
+                  heroImgError
+                    ? '/src/assets/images/rack_manufacturing_hero_1796579579387.jpg'
+                    : hero.heroImageUrl
+                }
+                alt={hero.headlineEn || 'MinMax Rack Industry Gazipur CNC steel rack fabrication plant'}
+                referrerPolicy="no-referrer"
+                onError={() => setHeroImgError(true)}
                 className="w-full h-full object-cover"
               />
               <div className="absolute bottom-3 left-3 right-3 px-3 py-2 rounded bg-[#090F1E]/85 backdrop-blur-xs text-[11px] text-slate-100 flex items-center justify-between border border-[#498FCC]/30 gap-2">
-                <span className="truncate">{companyProfile.factoryAddress}</span>
-                <span className="font-mono text-[#9CD9E7] shrink-0">{companyProfile.isoCertification}</span>
+                <span className="truncate">{hero.heroBadgeLocation}</span>
+                <span className="font-mono text-[#9CD9E7] shrink-0">{hero.heroBadgeIso}</span>
               </div>
             </div>
           </div>

@@ -20,7 +20,9 @@ function makeAuditEntry(overrides: Partial<AuditLogEntry> = {}): AuditLogEntry {
     summary: '[comp-rack] Uploaded qc_attachment "coat.png" (14 KB).',
     ipAddress: '127.0.0.1',
     deviceInfo: 'Browser',
-    prevHash: 'GENESIS',
+    oldValue: null,
+    newValue: null,
+    previousHash: 'GENESIS',
     hash: 'a'.repeat(64),
     ...overrides,
   };
@@ -98,7 +100,7 @@ test('verifyUploadedFileAuditRecord requires matching companyId and hash-chained
   const missingAuditHash = verifyUploadedFileAuditRecord({
     expectedCompanyId: 'comp-rack',
     responseCompanyId: 'comp-rack',
-    auditLogs: [makeAuditEntry({ hash: '', prevHash: '' })],
+    auditLogs: [makeAuditEntry({ hash: '', previousHash: '' })],
     expectedEntityTypes: ['MediaUpload'],
     targetId: 'qc-801',
   });

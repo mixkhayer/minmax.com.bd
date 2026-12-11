@@ -351,3 +351,186 @@ export function reconcileAllVendorSlaAlerts(input: {
   return created;
 }
 
+export interface SupplierComplianceRatingRow {
+  id: string;
+  vendorCode: string;
+  shortName: string;
+  vendorName: string;
+  qualityScorePct: number;
+  onTimeDeliveryPct: number;
+  compositeCompliancePct: number;
+  defectRatePct: number;
+  complianceGrade: 'A+ Compliant' | 'B Standard' | 'C Watchlist';
+}
+
+export function computeSupplierQualityAndDeliveryRating(
+  metrics: VendorReliabilityMetric[]
+): SupplierComplianceRatingRow[] {
+  return metrics.map((m) => {
+    const qualityScorePct = Number(
+      Math.max(0, Math.min(100, 100 - m.defectRatePct * 10)).toFixed(1)
+    );
+    const onTimeDeliveryPct = Number(m.onTimeDeliveryPct.toFixed(1));
+    const compositeCompliancePct = Number(
+      Math.max(0, Math.min(100, onTimeDeliveryPct * 0.55 + qualityScorePct * 0.45)).toFixed(1)
+    );
+    const complianceGrade: SupplierComplianceRatingRow['complianceGrade'] =
+      compositeCompliancePct >= 95 && m.defectRatePct < 1
+        ? 'A+ Compliant'
+        : compositeCompliancePct >= 88
+        ? 'B Standard'
+        : 'C Watchlist';
+
+    return {
+      id: m.id,
+      vendorCode: m.vendorCode,
+      shortName: m.shortName,
+      vendorName: m.vendorName,
+      qualityScorePct,
+      onTimeDeliveryPct,
+      compositeCompliancePct,
+      defectRatePct: m.defectRatePct,
+      complianceGrade,
+    };
+  });
+}
+
+export interface VendorDetailedBreakdownRow {
+  id: string;
+  vendorCode: string;
+  vendorName: string;
+  materialCategory: VendorMaterialCategory;
+  location: string;
+  totalDeliveries: number;
+  onTimeDeliveries: number;
+  lateDeliveries: number;
+  onTimeDeliveryPct: number;
+  slaDeltaPct: number;
+  totalUnitsSupplied: number;
+  passedUnits: number;
+  defectiveUnits: number;
+  defectRatePct: number;
+  qualityScorePct: number;
+  compositeCompliancePct: number;
+  reliabilityScore: number;
+  complianceGrade: SupplierComplianceRatingRow['complianceGrade'];
+  tier: VendorReliabilityTier;
+  avgLeadTimeDays: number;
+  lastDeliveryAt: string;
+}
+
+export interface VendorBreakdownTotals {
+  vendorCount: number;
+  totalDeliveries: number;
+  totalOnTimeDeliveries: number;
+  totalLateDeliveries: number;
+  weightedOnTimePct: number;
+  totalUnitsSupplied: number;
+  totalPassedUnits: number;
+  totalDefectiveUnits: number;
+  weightedDefectRatePct: number;
+  avgQualityScorePct: number;
+  avgCompositeCompliancePct: number;
+}
+
+export function buildVendorBreakdownRows(
+  metrics: VendorReliabilityMetric[]
+): VendorDetailedBreakdownRow[] {
+  const complianceById = new Map(
+    computeSupplierQualityAndDeliveryRating(metrics).map((r) => [r.id, r])
+  );
+
+  return metrics.map((m) => {
+    const rating = complianceById.get(m.id);
+    const lateDeliveries = Math.max(0, m.totalDeliveries - m.onTimeDeliveries);
+    const passedUnits = Math.max(0, m.totalUnitsSupplied - m.defectiveUnits);
+    const slaDeltaPct = Number((m.onTimeDeliveryPct - SLA_ON_TIME_THRESHOLD_PCT).toFixed(1));
+    const qualityScorePct = rating
+      ? rating.qualityScorePct
+      : Number(Math.max(0, Math.min(100, 100 - m.defectRatePct * 10)).toFixed(1));
+    const compositeCompliancePct = rating
+      ? rating.compositeCompliancePct
+      : m.reliabilityScore;
+    const complianceGrade = rating
+      ? rating.complianceGrade
+      : m.tier === 'Preferred'
+      ? 'A+ Compliant'
+      : m.tier === 'Watchlist'
+      ? 'B Standard'
+      : 'C Watchlist';
+
+    return {
+      id: m.id,
+      vendorCode: m.vendorCode,
+      vendorName: m.vendorName,
+      materialCategory: m.materialCategory,
+      location: m.location,
+      totalDeliveries: m.totalDeliveries,
+      onTimeDeliveries: m.onTimeDeliveries,
+      lateDeliveries,
+      onTimeDeliveryPct: m.onTimeDeliveryPct,
+      slaDeltaPct,
+      totalUnitsSupplied: m.totalUnitsSupplied,
+      passedUnits,
+      defectiveUnits: m.defectiveUnits,
+      defectRatePct: m.defectRatePct,
+      qualityScorePct,
+      compositeCompliancePct,
+      reliabilityScore: m.reliabilityScore,
+      complianceGrade,
+      tier: m.tier,
+      avgLeadTimeDays: m.avgLeadTimeDays,
+      lastDeliveryAt: m.lastDeliveryAt,
+    };
+  });
+}
+
+export function computeVendorBreakdownTotals(
+  rows: VendorDetailedBreakdownRow[]
+): VendorBreakdownTotals {
+  if (rows.length === 0) {
+    return {
+      vendorCount: 0,
+      totalDeliveries: 0,
+      totalOnTimeDeliveries: 0,
+      totalLateDeliveries: 0,
+      weightedOnTimePct: 0,
+      totalUnitsSupplied: 0,
+      totalPassedUnits: 0,
+      totalDefectiveUnits: 0,
+      weightedDefectRatePct: 0,
+      avgQualityScorePct: 0,
+      avgCompositeCompliancePct: 0,
+    };
+  }
+
+  const totalDeliveries = rows.reduce((s, r) => s + r.totalDeliveries, 0);
+  const totalOnTimeDeliveries = rows.reduce((s, r) => s + r.onTimeDeliveries, 0);
+  const totalLateDeliveries = rows.reduce((s, r) => s + r.lateDeliveries, 0);
+  const totalUnitsSupplied = rows.reduce((s, r) => s + r.totalUnitsSupplied, 0);
+  const totalPassedUnits = rows.reduce((s, r) => s + r.passedUnits, 0);
+  const totalDefectiveUnits = rows.reduce((s, r) => s + r.defectiveUnits, 0);
+
+  return {
+    vendorCount: rows.length,
+    totalDeliveries,
+    totalOnTimeDeliveries,
+    totalLateDeliveries,
+    weightedOnTimePct:
+      totalDeliveries > 0 ? Number(((totalOnTimeDeliveries / totalDeliveries) * 100).toFixed(1)) : 0,
+    totalUnitsSupplied,
+    totalPassedUnits,
+    totalDefectiveUnits,
+    weightedDefectRatePct:
+      totalUnitsSupplied > 0 ? Number(((totalDefectiveUnits / totalUnitsSupplied) * 100).toFixed(2)) : 0,
+    avgQualityScorePct: Number(
+      (rows.reduce((s, r) => s + r.qualityScorePct, 0) / rows.length).toFixed(1)
+    ),
+    avgCompositeCompliancePct: Number(
+      (rows.reduce((s, r) => s + r.compositeCompliancePct, 0) / rows.length).toFixed(1)
+    ),
+  };
+}
+
+
+

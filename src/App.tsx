@@ -22,6 +22,7 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  Terminal,
   TrendingUp,
   Users,
   Wallet,
@@ -39,6 +40,12 @@ import {
 import { t } from './core/i18n';
 import { canAccessModule } from './core/rbac';
 import { normalizePublicRoutePath } from './core/publicPortal';
+import {
+  ENABLE_COMMAND_MONITOR,
+  buildApprovalRequestFlowEntry,
+  inferCommandModuleFromRequest,
+  logCommandFlow,
+} from './core/commandMonitor';
 import { applyBrandCssVariables, DEFAULT_LOGO_PALETTE, LOGO_BRAND_ASSETS } from './config/brand';
 import { DemoAccountHint, ErpBootstrapPayload, storageService } from './services/storageService';
 import { BrandLogo } from './components/BrandLogo';
@@ -69,6 +76,7 @@ import { HrCareersModuleView } from './components/HrCareersModuleView';
 import { ScrollUpDownControl } from './components/ScrollUpDownControl';
 import { SupplyChainQrView } from './components/SupplyChainQrView';
 import { ProductionQrView } from './components/ProductionQrView';
+import { CommandMonitorView } from './components/CommandMonitorView';
 
 const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', icon: Home },
@@ -93,6 +101,7 @@ const SUITE_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: s
   { id: 'hr', icon: Building2 },
   { id: 'admin', icon: FileText },
   { id: 'documents', icon: FileText },
+  ...(ENABLE_COMMAND_MONITOR ? [{ id: 'command-monitor' as ModuleId, icon: Terminal }] : []),
 ];
 
 function parseRouteFromPath(pathname: string): { isApp: boolean; moduleId: ModuleId; publicPath: string } {
@@ -617,7 +626,8 @@ export default function App() {
                     item.id === 'production' ||
                     item.id === 'admin' ||
                     item.id === 'documents' ||
-                    item.id === 'hr';
+                    item.id === 'hr' ||
+                    item.id === 'command-monitor';
                   return (
                     <button
                       key={item.id}
@@ -842,13 +852,139 @@ export default function App() {
                 currency={currency}
                 showNewModal={showNewRequestModal}
                 onSetShowNewModal={setShowNewRequestModal}
-                onCreateRequest={async (p) => handleBootstrapUpdated(await storageService.createRequest(p))}
-                onActOnRequest={async (id, action, comment) =>
-                  handleBootstrapUpdated(await storageService.actOnRequest(id, action, comment))
-                }
+                onCreateRequest={async (p) => {
+                  try {
+                    const nextBootstrap = await storageService.createRequest(p);
+                    handleBootstrapUpdated(nextBootstrap);
+                    try {
+                      const newest = nextBootstrap.requests[0];
+                      if (newest) {
+                        const flow = buildApprovalRequestFlowEntry(
+                          newest,
+                          nextBootstrap.orgNodes as any,
+                          nextBootstrap.departments
+                        );
+                        logCommandFlow({
+                          companyId: newest.companyId,
+                          module: flow.module,
+                          command: flow.command,
+                          referenceNo: flow.referenceNo,
+                          initiatedBy: flow.initiatedBy,
+                          routedTo: flow.routedTo,
+                          approvedBy: flow.approvedBy,
+                          actionTaken: 'Submitted',
+                          nextUser: flow.nextUser,
+                          status: flow.status,
+                          progressPct: flow.progressPct,
+                          reason: flow.reason,
+                          history: flow.history,
+                        });
+                      }
+                    } catch {
+                      // never block ERP request creation
+                    }
+                  } catch (err) {
+                    try {
+                      logCommandFlow({
+                        companyId: bootstrap.activeCompanyId,
+                        module: inferCommandModuleFromRequest({
+                          type: p.type,
+                          title: p.title,
+                          description: p.description,
+                          priority: p.priority,
+                        }),
+                        command: p.title || p.type,
+                        initiatedBy: `${bootstrap.viewer.nameEn} (${bootstrap.viewer.role})`,
+                        routedTo: 'Approval Engine',
+                        approvedBy: 'System',
+                        actionTaken: 'Failed',
+                        nextUser: `Returned to ${bootstrap.viewer.nameEn}`,
+                        status: 'Failed',
+                        reason: (err as Error).message || 'Request submission failed',
+                      });
+                    } catch {
+                      // non-blocking
+                    }
+                    throw err;
+                  }
+                }}
+                onActOnRequest={async (id, action, comment) => {
+                  const prevReq = bootstrap.requests.find((r) => r.id === id);
+                  try {
+                    const nextBootstrap = await storageService.actOnRequest(id, action, comment);
+                    handleBootstrapUpdated(nextBootstrap);
+                    try {
+                      const updatedReq = nextBootstrap.requests.find((r) => r.id === id);
+                      if (updatedReq) {
+                        const flow = buildApprovalRequestFlowEntry(
+                          updatedReq,
+                          nextBootstrap.orgNodes as any,
+                          nextBootstrap.departments
+                        );
+                        logCommandFlow({
+                          companyId: updatedReq.companyId,
+                          module: flow.module,
+                          command: flow.command,
+                          referenceNo: flow.referenceNo,
+                          initiatedBy: flow.initiatedBy,
+                          routedTo: flow.routedTo,
+                          approvedBy: `${bootstrap.viewer.nameEn} (${bootstrap.viewer.role})`,
+                          actionTaken: flow.actionTaken,
+                          nextUser: flow.nextUser,
+                          status: flow.status,
+                          progressPct: flow.progressPct,
+                          reason: comment.trim() || flow.reason,
+                          history: flow.history,
+                        });
+                      }
+                    } catch {
+                      // never block approval workflow
+                    }
+                  } catch (err) {
+                    try {
+                      if (prevReq) {
+                        logCommandFlow({
+                          companyId: prevReq.companyId,
+                          module: inferCommandModuleFromRequest(prevReq),
+                          command: prevReq.title,
+                          referenceNo: prevReq.requestNumber,
+                          initiatedBy: `${bootstrap.viewer.nameEn} (${bootstrap.viewer.role})`,
+                          routedTo: 'Approval Stage Check',
+                          approvedBy: `${bootstrap.viewer.nameEn} (${bootstrap.viewer.role})`,
+                          actionTaken: `Failed (${action})`,
+                          nextUser: 'Unchanged (Blocked)',
+                          status: 'Failed',
+                          reason: (err as Error).message || 'Approval action failed',
+                        });
+                      }
+                    } catch {
+                      // non-blocking
+                    }
+                    throw err;
+                  }
+                }}
                 onEscalateSla={async () => {
                   const res = await storageService.triggerSlaEscalation();
                   handleBootstrapUpdated(res.bootstrap);
+                  try {
+                    if (res.escalatedCount > 0) {
+                      logCommandFlow({
+                        companyId: bootstrap.activeCompanyId,
+                        module: 'Urgent Operational & HR',
+                        command: `SLA Escalation Sweep (${res.escalatedCount} overdue requests)`,
+                        initiatedBy: `${bootstrap.viewer.nameEn} (${bootstrap.viewer.role})`,
+                        routedTo: 'Next Authority in Chain of Command',
+                        approvedBy: 'SLA Escalation Engine',
+                        actionTaken: 'Escalated',
+                        nextUser: 'Managing Director / Supervisor',
+                        status: 'Pending',
+                        progressPct: 70,
+                        reason: `Auto-escalated ${res.escalatedCount} overdue approval step(s).`,
+                      });
+                    }
+                  } catch {
+                    // non-blocking
+                  }
                   return res.escalatedCount;
                 }}
                 onSaveRule={async (r) => handleBootstrapUpdated(await storageService.saveApprovalRule(r))}
@@ -995,6 +1131,10 @@ export default function App() {
                 theme={theme}
                 onUpdated={handleBootstrapUpdated}
               />
+            )}
+
+            {ENABLE_COMMAND_MONITOR && activeModule === 'command-monitor' && (
+              <CommandMonitorView data={bootstrap} />
             )}
           </main>
         </div>
