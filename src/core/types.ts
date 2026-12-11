@@ -803,6 +803,18 @@ export interface ExecutiveCommanderProfile {
   updatedAt: string;
 }
 
+export type FinanceAccountType = 'bank' | 'cash' | 'petty_cash';
+export type FinanceApprovalStatus = 'not_required' | 'pending_md' | 'md_approved' | 'rejected';
+
+export interface FinanceAccount extends BaseEntity {
+  companyId: string;
+  name: string;
+  type: FinanceAccountType;
+  openingBalanceBdt: number;
+  active: boolean;
+  notes?: string;
+}
+
 export type FinanceEntryType = 'invoice_ar' | 'bill_ap' | 'expense' | 'collection' | 'journal';
 export type FinanceEntryStatus = 'draft' | 'posted' | 'settled' | 'void';
 
@@ -821,6 +833,14 @@ export interface FinanceEntry extends BaseEntity {
   status: FinanceEntryStatus;
   dueDate: string;
   settledAt: string | null;
+  accountId?: string | null;
+  accountName?: string | null;
+  accountType?: FinanceAccountType | null;
+  approvalStatus?: FinanceApprovalStatus;
+  approvedById?: string | null;
+  approvedByName?: string | null;
+  approvedAt?: string | null;
+  mdApprovalLockReason?: string | null;
   createdById: string;
   createdByName: string;
 }
@@ -1010,6 +1030,7 @@ export interface ErpDatabaseState {
   manufacturingStages?: ManufacturingStageItem[];
   brochures?: BrochureAsset[];
   customerComplaints?: CustomerComplaint[];
+  financeAccounts?: FinanceAccount[];
   financeEntries?: FinanceEntry[];
   qualityInspections?: QualityInspectionRecord[];
 }

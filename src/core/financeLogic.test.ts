@@ -3,13 +3,53 @@ import assert from 'node:assert/strict';
 import {
   buildCompanyFinanceBreakdown,
   buildFinancePdfReportSummary,
+  computeAccountBalances,
   computeFinanceSummary,
   filterFinanceEntriesByDateRange,
+  resolveFinancePaymentExecution,
+  validateFinanceAccountDraft,
+  validateFinanceAccountSelection,
   validateFinanceEntryDraft,
 } from './financeLogic';
-import { CompanyEntity, FinanceEntry, InterCompanyTransaction } from './types';
+import { CompanyEntity, FinanceAccount, FinanceEntry, InterCompanyTransaction } from './types';
 
 const now = '2026-12-08T00:00:00.000Z';
+
+const SAMPLE_ACCOUNTS: FinanceAccount[] = [
+  {
+    id: 'acc-bank',
+    companyId: 'comp-rack',
+    name: 'Main Bank Account',
+    type: 'bank',
+    openingBalanceBdt: 1000000,
+    active: true,
+    createdAt: now,
+    updatedAt: now,
+    syncStatus: 'synced',
+  },
+  {
+    id: 'acc-petty',
+    companyId: 'comp-rack',
+    name: 'Factory Petty Cash',
+    type: 'petty_cash',
+    openingBalanceBdt: 50000,
+    active: true,
+    createdAt: now,
+    updatedAt: now,
+    syncStatus: 'synced',
+  },
+  {
+    id: 'acc-old',
+    companyId: 'comp-rack',
+    name: 'Closed Cash Desk',
+    type: 'cash',
+    openingBalanceBdt: 0,
+    active: false,
+    createdAt: now,
+    updatedAt: now,
+    syncStatus: 'synced',
+  },
+];
 
 const SAMPLE_ENTRIES: FinanceEntry[] = [
   {
@@ -18,7 +58,7 @@ const SAMPLE_ENTRIES: FinanceEntry[] = [
     companyId: 'comp-rack',
     type: 'invoice_ar',
     counterpartyName: 'Beximco Logistics',
-    category: 'Pallet Rack Supply',
+    category: 'Rack Sales',
     referenceNo: 'QT-2026-1042',
     description: 'Selective pallet rack phase 1',
     amount: 1000000,
@@ -28,6 +68,9 @@ const SAMPLE_ENTRIES: FinanceEntry[] = [
     status: 'posted',
     dueDate: '2026-12-20',
     settledAt: null,
+    accountId: 'acc-bank',
+    accountName: 'Main Bank Account',
+    accountType: 'bank',
     createdById: 'emp-1',
     createdByName: 'Accounts Head',
     createdAt: now,
@@ -40,7 +83,7 @@ const SAMPLE_ENTRIES: FinanceEntry[] = [
     companyId: 'comp-rack',
     type: 'bill_ap',
     counterpartyName: 'Chattogram Steel Rolling',
-    category: 'Raw Steel Coil',
+    category: 'Steel / Raw Materials',
     referenceNo: 'PO-2026-88',
     description: '2.0mm CRCA coils',
     amount: 400000,
@@ -50,6 +93,10 @@ const SAMPLE_ENTRIES: FinanceEntry[] = [
     status: 'posted',
     dueDate: '2026-12-18',
     settledAt: null,
+    accountId: 'acc-bank',
+    accountName: 'Main Bank Account',
+    accountType: 'bank',
+    approvalStatus: 'pending_md',
     createdById: 'emp-1',
     createdByName: 'Accounts Head',
     createdAt: now,
@@ -169,4 +216,125 @@ test('buildFinancePdfReportSummary supports cost-center and company grouping wit
   assert.equal(entityGrouped.groups[0].groupLabel, 'MinMax Rack Industry Ltd.');
   assert.equal(entityGrouped.groups[0].subtotalAmountBdt, 1400000);
 });
+
+test('validateFinanceAccountDraft & validateFinanceAccountSelection enforce active accounts and positive opening balances', () => {
+  assert.equal(validateFinanceAccountDraft({ companyId: 'comp-rack', name: '', type: 'bank', openingBalanceBdt: 0 }).ok, false);
+  assert.equal(validateFinanceAccountDraft({ companyId: 'comp-rack', name: 'Office Cash', type: 'cash', openingBalanceBdt: -100 }).ok, false);
+  assert.equal(validateFinanceAccountDraft({ companyId: 'comp-rack', name: 'Office Cash', type: 'cash', openingBalanceBdt: 25000 }).ok, true);
+
+  assert.equal(
+    validateFinanceAccountSelection({
+      companyId: 'comp-rack',
+      type: 'collection',
+      accountId: '',
+      accounts: SAMPLE_ACCOUNTS,
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateFinanceAccountSelection({
+      companyId: 'comp-rack',
+      type: 'expense',
+      accountId: 'acc-old',
+      accounts: SAMPLE_ACCOUNTS,
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateFinanceAccountSelection({
+      companyId: 'comp-rack',
+      type: 'collection',
+      accountId: 'acc-bank',
+      accounts: SAMPLE_ACCOUNTS,
+    }).ok,
+    true
+  );
+});
+
+test('computeAccountBalances adds settled income and deducts only MD-approved outflows', () => {
+  const colEntry: FinanceEntry = {
+    ...SAMPLE_ENTRIES[0],
+    id: 'fin-col-1',
+    type: 'collection',
+    status: 'settled',
+    amount: 250000,
+    amountBdt: 250000,
+    accountId: 'acc-bank',
+  };
+  const approvedExp: FinanceEntry = {
+    ...SAMPLE_ENTRIES[1],
+    id: 'fin-exp-approved',
+    type: 'expense',
+    status: 'settled',
+    approvalStatus: 'md_approved',
+    amount: 10000,
+    amountBdt: 10000,
+    accountId: 'acc-petty',
+  };
+  // SAMPLE_ENTRIES[1] is pending_md (400,000 BDT) -> must NOT deduct from acc-bank!
+  const summary = computeAccountBalances(SAMPLE_ACCOUNTS, [...SAMPLE_ENTRIES, colEntry, approvedExp]);
+
+  const bank = summary.accounts.find((a) => a.account.id === 'acc-bank')!;
+  assert.equal(bank.totalInflowBdt, 250000);
+  assert.equal(bank.totalOutflowBdt, 0);
+  assert.equal(bank.pendingOutflowBdt, 400000);
+  assert.equal(bank.currentBalanceBdt, 1250000);
+
+  const petty = summary.accounts.find((a) => a.account.id === 'acc-petty')!;
+  assert.equal(petty.totalOutflowBdt, 10000);
+  assert.equal(petty.currentBalanceBdt, 40000);
+  assert.equal(summary.pendingMdApprovalCount, 1);
+  assert.equal(summary.pendingMdApprovalOutflowBdt, 400000);
+});
+
+test('resolveFinancePaymentExecution enforces MD approval lock and guards against insufficient balance', () => {
+  const nonMdAttempt = resolveFinancePaymentExecution({
+    viewerRole: 'DEPT_HEAD',
+    viewerId: 'emp-009',
+    viewerName: 'Accounts Head',
+    entryType: 'expense',
+    requestedStatus: 'settled',
+    action: 'settle',
+    amountBdt: 20000,
+    accountId: 'acc-petty',
+    accounts: SAMPLE_ACCOUNTS,
+    entries: SAMPLE_ENTRIES,
+    existingEntry: SAMPLE_ENTRIES[1],
+  });
+  assert.equal(nonMdAttempt.ok, false);
+  assert.equal(nonMdAttempt.code, 'MD_APPROVAL_LOCKED');
+
+  const mdApproveOverdraft = resolveFinancePaymentExecution({
+    viewerRole: 'MD',
+    viewerId: 'emp-001',
+    viewerName: 'Ruhul Amin Shoayeb',
+    entryType: 'expense',
+    requestedStatus: 'settled',
+    action: 'md_approve_pay',
+    amountBdt: 90000, // exceeds acc-petty 50,000 opening balance
+    accountId: 'acc-petty',
+    accounts: SAMPLE_ACCOUNTS,
+    entries: SAMPLE_ENTRIES,
+  });
+  assert.equal(mdApproveOverdraft.ok, false);
+  assert.equal(mdApproveOverdraft.code, 'INSUFFICIENT_BALANCE');
+
+  const mdApproveValid = resolveFinancePaymentExecution({
+    viewerRole: 'MD',
+    viewerId: 'emp-001',
+    viewerName: 'Ruhul Amin Shoayeb',
+    entryType: 'bill_ap',
+    requestedStatus: 'settled',
+    action: 'md_approve_pay',
+    amountBdt: 400000,
+    accountId: 'acc-bank',
+    accounts: SAMPLE_ACCOUNTS,
+    entries: SAMPLE_ENTRIES,
+    existingEntry: SAMPLE_ENTRIES[1],
+  });
+  assert.equal(mdApproveValid.ok, true);
+  assert.equal(mdApproveValid.nextStatus, 'settled');
+  assert.equal(mdApproveValid.approvalStatus, 'md_approved');
+});
+
 

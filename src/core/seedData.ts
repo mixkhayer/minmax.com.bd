@@ -12,6 +12,7 @@ import {
   DEFAULT_SITE_SETTINGS_EXTENSION,
   createSeedBrochures,
   createSeedCustomerComplaints,
+  createSeedFinanceAccounts,
   createSeedFinanceEntries,
   createSeedIndustrySectors,
   createSeedManufacturingStages,
@@ -2368,6 +2369,7 @@ export function generateSeedState(): ErpDatabaseState {
     manufacturingStages: createSeedManufacturingStages(),
     brochures: createSeedBrochures(now),
     customerComplaints: createSeedCustomerComplaints(now),
+    financeAccounts: createSeedFinanceAccounts(now),
     financeEntries: createSeedFinanceEntries(now),
     qualityInspections: createSeedQualityInspections(now),
   };

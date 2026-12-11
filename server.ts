@@ -63,6 +63,7 @@ import {
 import {
   createSeedBrochures,
   createSeedCustomerComplaints,
+  createSeedFinanceAccounts,
   createSeedFinanceEntries,
   createSeedIndustrySectors,
   createSeedManufacturingStages,
@@ -80,7 +81,12 @@ import {
   isPubliclyVisibleBlog,
   resolveBlogSaveTransition,
 } from './src/core/cmsWorkflow';
-import { validateFinanceEntryDraft } from './src/core/financeLogic';
+import {
+  resolveFinancePaymentExecution,
+  validateFinanceAccountDraft,
+  validateFinanceAccountSelection,
+  validateFinanceEntryDraft,
+} from './src/core/financeLogic';
 import {
   ApprovalRule,
   BlogArticle,
@@ -100,6 +106,8 @@ import {
   Employee,
   ErpDatabaseState,
   FaqEntry,
+  FinanceAccount,
+  FinanceAccountType,
   FinanceEntry,
   FinanceEntryStatus,
   FinanceEntryType,
@@ -356,9 +364,45 @@ function loadOrSeedDb(): ErpDatabaseState {
           parsed.customerComplaints = createSeedCustomerComplaints(nowSeed);
           migrated = true;
         }
+        if (!Array.isArray(parsed.financeAccounts) || parsed.financeAccounts.length === 0) {
+          parsed.financeAccounts = createSeedFinanceAccounts(nowSeed);
+          migrated = true;
+        }
         if (!Array.isArray(parsed.financeEntries) || parsed.financeEntries.length === 0) {
           parsed.financeEntries = createSeedFinanceEntries(nowSeed);
           migrated = true;
+        } else {
+          const defaultAccByComp = new Map<string, FinanceAccount>();
+          for (const acc of parsed.financeAccounts || []) {
+            if (!defaultAccByComp.has(acc.companyId)) {
+              defaultAccByComp.set(acc.companyId, acc);
+            }
+          }
+          parsed.financeEntries = parsed.financeEntries.map((entry: FinanceEntry) => {
+            const defAcc = defaultAccByComp.get(entry.companyId);
+            let nextEntry = entry;
+            if (!entry.accountId && defAcc && entry.type !== 'journal') {
+              nextEntry = {
+                ...nextEntry,
+                accountId: defAcc.id,
+                accountName: defAcc.name,
+                accountType: defAcc.type,
+              };
+              migrated = true;
+            }
+            if ((nextEntry.type === 'expense' || nextEntry.type === 'bill_ap') && !nextEntry.approvalStatus) {
+              nextEntry = {
+                ...nextEntry,
+                approvalStatus: nextEntry.status === 'settled' ? 'md_approved' : 'pending_md',
+                mdApprovalLockReason:
+                  nextEntry.status === 'settled'
+                    ? null
+                    : 'Waiting Managing Director approval before deducting from account.',
+              };
+              migrated = true;
+            }
+            return nextEntry;
+          });
         }
         if (!Array.isArray(parsed.qualityInspections) || parsed.qualityInspections.length === 0) {
           parsed.qualityInspections = createSeedQualityInspections(nowSeed);
@@ -704,6 +748,12 @@ function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', c
     productionOrders: Array.isArray(db.productionOrders) ? db.productionOrders : [],
     qrScanEvents: Array.isArray(db.qrScanEvents) ? db.qrScanEvents : [],
     vendorReliabilities: Array.isArray(db.vendorReliabilities) ? db.vendorReliabilities : [],
+    financeAccounts: filterByCompanyScope(
+      Array.isArray(db.financeAccounts) ? db.financeAccounts : [],
+      activeCompanyId,
+      effectiveConsolidated,
+      viewer
+    ),
     financeEntries: filterByCompanyScope(
       Array.isArray(db.financeEntries) ? db.financeEntries : [],
       activeCompanyId,
@@ -3863,7 +3913,135 @@ async function startServer() {
     });
   });
 
-  // Finance & Consolidation Endpoints
+  // Finance & Accounts Endpoints (Custom Accounts + MD Approval Lock + Balance Routing)
+  app.post('/api/finance/accounts', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const canManageFinance =
+      !ROLE_MATRIX[viewer.role].isReadOnly &&
+      (viewer.role === 'MD' ||
+        viewer.role === 'DIRECTOR' ||
+        viewer.role === 'IT_ADMIN' ||
+        viewer.departmentId === 'dept-accounts');
+    if (!canManageFinance) {
+      res.status(403).json({
+        error: 'Accounts & Finance, Director, MD, or IT Admin permission required to manage accounts.',
+        code: 'FORBIDDEN',
+      });
+      return;
+    }
+
+    const body = req.body as Partial<FinanceAccount> & { action?: 'toggle' };
+    const accounts = Array.isArray(db.financeAccounts) ? db.financeAccounts : [];
+    const existing = body.id ? accounts.find((a) => a.id === body.id) : undefined;
+    if (body.id && !existing) {
+      res.status(404).json({ error: 'Finance account not found.', code: 'MISSING_RECORD_CONTEXT' });
+      return;
+    }
+
+    const resolvedCompanyId = resolveAndVerifyCompanyContext(
+      req,
+      res,
+      viewer,
+      body.companyId,
+      existing?.companyId
+    );
+    if (!resolvedCompanyId) return;
+
+    const now = new Date().toISOString();
+    if (existing && body.action === 'toggle') {
+      const toggled: FinanceAccount = {
+        ...existing,
+        active: !existing.active,
+        updatedAt: now,
+      };
+      db.financeAccounts = accounts.map((a) => (a.id === existing.id ? toggled : a));
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: 'UPDATE',
+        entityType: 'FinanceAccount',
+        entityId: toggled.id,
+        summary: `[${resolvedCompanyId}] ${toggled.active ? 'Activated' : 'Disabled'} finance account "${toggled.name}".`,
+      });
+      saveDb(db);
+      res.json({ account: toggled, bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId) });
+      return;
+    }
+
+    const name = String(body.name ?? existing?.name ?? '').trim().slice(0, 100);
+    const type = ((body.type ?? existing?.type ?? 'bank') as FinanceAccountType);
+    const openingBalanceBdt = Number(body.openingBalanceBdt ?? existing?.openingBalanceBdt ?? 0);
+    const active = body.active !== undefined ? Boolean(body.active) : existing ? existing.active : true;
+    const notes = String(body.notes ?? existing?.notes ?? '').trim().slice(0, 200);
+
+    const check = validateFinanceAccountDraft({
+      companyId: resolvedCompanyId,
+      name,
+      type,
+      openingBalanceBdt,
+    });
+    if (!check.ok) {
+      res.status(400).json({ error: check.reason || 'Invalid finance account.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+
+    const duplicate = accounts.find(
+      (a) =>
+        a.companyId === resolvedCompanyId &&
+        a.id !== existing?.id &&
+        a.name.trim().toLowerCase() === name.toLowerCase()
+    );
+    if (duplicate) {
+      res.status(400).json({
+        error: `An account named "${name}" already exists for this company.`,
+        code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+
+    const savedAccount: FinanceAccount = existing
+      ? {
+          ...existing,
+          name,
+          type,
+          openingBalanceBdt: Math.round(openingBalanceBdt),
+          active,
+          notes,
+          updatedAt: now,
+        }
+      : {
+          id: `acc-${Date.now()}`,
+          companyId: resolvedCompanyId,
+          name,
+          type,
+          openingBalanceBdt: Math.round(openingBalanceBdt),
+          active,
+          notes,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+        };
+
+    db.financeAccounts = existing
+      ? accounts.map((a) => (a.id === existing.id ? savedAccount : a))
+      : [...accounts, savedAccount];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: existing ? 'UPDATE' : 'CREATE',
+      entityType: 'FinanceAccount',
+      entityId: savedAccount.id,
+      summary: `[${resolvedCompanyId}] ${existing ? 'Updated' : 'Created'} ${savedAccount.type} account "${savedAccount.name}" (Opening BDT ${savedAccount.openingBalanceBdt.toLocaleString()}).`,
+    });
+    saveDb(db);
+    res.status(existing ? 200 : 201).json({
+      account: savedAccount,
+      bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId),
+    });
+  });
+
   app.post('/api/finance/entries', authMiddleware, (req: AuthedRequest, res) => {
     const viewer = req.viewer!;
     const canManageFinance =
@@ -3874,17 +4052,21 @@ async function startServer() {
         viewer.departmentId === 'dept-accounts');
     if (!canManageFinance) {
       res.status(403).json({
-        error: 'Accounts & Finance, Director, MD, or IT Admin permission required to post ledger entries.',
+        error: 'Accounts & Finance, Director, MD, or IT Admin permission required to record transactions.',
         code: 'FORBIDDEN',
       });
       return;
     }
 
-    const body = req.body as Partial<FinanceEntry> & { action?: 'settle' | 'void' | 'post' };
+    const body = req.body as Partial<FinanceEntry> & {
+      action?: 'settle' | 'void' | 'post' | 'md_approve_pay' | 'reject';
+      rejectionReason?: string;
+    };
     const entries = Array.isArray(db.financeEntries) ? db.financeEntries : [];
+    const accounts = Array.isArray(db.financeAccounts) ? db.financeAccounts : [];
     const existing = body.id ? entries.find((f) => f.id === body.id) : undefined;
     if (body.id && !existing) {
-      res.status(404).json({ error: 'Finance ledger entry not found.', code: 'MISSING_RECORD_CONTEXT' });
+      res.status(404).json({ error: 'Finance entry not found.', code: 'MISSING_RECORD_CONTEXT' });
       return;
     }
 
@@ -3899,15 +4081,43 @@ async function startServer() {
 
     const now = new Date().toISOString();
     if (existing && body.action) {
-      let nextStatus: FinanceEntryStatus = existing.status;
-      if (body.action === 'settle') nextStatus = 'settled';
-      else if (body.action === 'void') nextStatus = 'void';
-      else if (body.action === 'post') nextStatus = 'posted';
+      const resolution = resolveFinancePaymentExecution({
+        viewerRole: viewer.role,
+        viewerId: viewer.id,
+        viewerName: viewer.nameEn,
+        entryType: existing.type,
+        requestedStatus: existing.status,
+        action: body.action,
+        amountBdt: existing.amountBdt,
+        accountId: body.accountId ?? existing.accountId,
+        accounts,
+        entries,
+        existingEntry: existing,
+        rejectionReason: body.rejectionReason,
+        nowIso: now,
+      });
 
+      if (!resolution.ok) {
+        res.status(resolution.code === 'MD_APPROVAL_LOCKED' ? 403 : 400).json({
+          error: resolution.reason || 'Payment action blocked.',
+          code: resolution.code || 'VALIDATION_ERROR',
+        });
+        return;
+      }
+
+      const matchedAccount = accounts.find((a) => a.id === (body.accountId ?? existing.accountId));
       const updatedEntry: FinanceEntry = {
         ...existing,
-        status: nextStatus,
-        settledAt: nextStatus === 'settled' ? now.slice(0, 10) : null,
+        accountId: matchedAccount?.id ?? existing.accountId ?? null,
+        accountName: matchedAccount?.name ?? existing.accountName ?? null,
+        accountType: matchedAccount?.type ?? existing.accountType ?? null,
+        status: resolution.nextStatus || existing.status,
+        settledAt: resolution.nextStatus === 'settled' ? now.slice(0, 10) : null,
+        approvalStatus: resolution.approvalStatus ?? existing.approvalStatus,
+        mdApprovalLockReason: resolution.mdApprovalLockReason ?? null,
+        approvedById: resolution.approvedById ?? existing.approvedById ?? null,
+        approvedByName: resolution.approvedByName ?? existing.approvedByName ?? null,
+        approvedAt: resolution.approvedAt ?? existing.approvedAt ?? null,
         updatedAt: now,
       };
       db.financeEntries = entries.map((f) => (f.id === existing.id ? updatedEntry : f));
@@ -3915,10 +4125,10 @@ async function startServer() {
         actorId: viewer.id,
         actorName: viewer.nameEn,
         actorRole: viewer.role,
-        action: 'UPDATE',
+        action: body.action === 'md_approve_pay' ? 'APPROVE' : body.action === 'reject' ? 'REJECT' : 'UPDATE',
         entityType: 'FinanceEntry',
         entityId: updatedEntry.id,
-        summary: `[${resolvedCompanyId}] Marked finance entry ${updatedEntry.entryNumber} as ${nextStatus}.`,
+        summary: `[${resolvedCompanyId}] ${body.action} on ${updatedEntry.entryNumber} -> ${updatedEntry.status} (${updatedEntry.accountName || 'Unassigned Account'}).`,
       });
       saveDb(db);
       res.json({ entry: updatedEntry, bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId) });
@@ -3937,13 +4147,53 @@ async function startServer() {
       return;
     }
 
+    const nextType: FinanceEntryType = (body.type as FinanceEntryType) || existing?.type || 'collection';
+    const targetAccountId = body.accountId !== undefined ? body.accountId : existing?.accountId;
+    const accCheck = validateFinanceAccountSelection({
+      companyId: resolvedCompanyId,
+      type: nextType,
+      accountId: targetAccountId,
+      accounts,
+    });
+    if (!accCheck.ok) {
+      res.status(400).json({ error: accCheck.reason || 'Select an active account.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+
     const curr: CurrencyCode = (body.currency as CurrencyCode) || existing?.currency || 'BDT';
     const amount = Number(body.amount ?? existing?.amount ?? 0);
     const amountBdt = convertToBdt(amount, curr, db.exchangeRates);
     const vatBdt = Math.max(0, Math.round(Number(body.vatBdt ?? existing?.vatBdt ?? 0)));
-    const nextType: FinanceEntryType = (body.type as FinanceEntryType) || existing?.type || 'invoice_ar';
-    const nextStatus: FinanceEntryStatus = (body.status as FinanceEntryStatus) || existing?.status || 'posted';
+    const requestedStatus: FinanceEntryStatus = (body.status as FinanceEntryStatus) || existing?.status || 'posted';
 
+    // When non-MD submits a new expense/bill, keep it safely in Pending MD Approval rather than deducting immediately
+    const effectiveRequestedStatus =
+      viewer.role !== 'MD' && (nextType === 'expense' || nextType === 'bill_ap') && requestedStatus === 'settled'
+        ? 'posted'
+        : requestedStatus;
+
+    const resolution = resolveFinancePaymentExecution({
+      viewerRole: viewer.role,
+      viewerId: viewer.id,
+      viewerName: viewer.nameEn,
+      entryType: nextType,
+      requestedStatus: effectiveRequestedStatus,
+      amountBdt,
+      accountId: accCheck.account?.id ?? null,
+      accounts,
+      entries,
+      existingEntry: existing,
+      nowIso: now,
+    });
+    if (!resolution.ok) {
+      res.status(resolution.code === 'MD_APPROVAL_LOCKED' ? 403 : 400).json({
+        error: resolution.reason || 'Could not process transaction.',
+        code: resolution.code || 'VALIDATION_ERROR',
+      });
+      return;
+    }
+
+    const finalStatus = resolution.nextStatus || effectiveRequestedStatus;
     const saved: FinanceEntry = existing
       ? {
           ...existing,
@@ -3956,27 +4206,43 @@ async function startServer() {
           currency: curr,
           amountBdt,
           vatBdt,
-          status: nextStatus,
+          status: finalStatus,
           dueDate: String(body.dueDate || existing.dueDate),
-          settledAt: nextStatus === 'settled' ? existing.settledAt || now.slice(0, 10) : null,
+          settledAt: finalStatus === 'settled' ? existing.settledAt || now.slice(0, 10) : null,
+          accountId: accCheck.account?.id ?? existing.accountId ?? null,
+          accountName: accCheck.account?.name ?? existing.accountName ?? null,
+          accountType: accCheck.account?.type ?? existing.accountType ?? null,
+          approvalStatus: resolution.approvalStatus ?? existing.approvalStatus,
+          approvedById: resolution.approvedById ?? existing.approvedById ?? null,
+          approvedByName: resolution.approvedByName ?? existing.approvedByName ?? null,
+          approvedAt: resolution.approvedAt ?? existing.approvedAt ?? null,
+          mdApprovalLockReason: resolution.mdApprovalLockReason ?? null,
           updatedAt: now,
         }
       : {
           id: `fin-${Date.now()}`,
-          entryNumber: `FIN-2026-${String(entries.length + 1).padStart(3, '0')}`,
+          entryNumber: `${nextType === 'collection' ? 'RCV' : nextType === 'expense' || nextType === 'bill_ap' ? 'PAY' : 'INV'}-2026-${String(entries.length + 1).padStart(3, '0')}`,
           companyId: resolvedCompanyId,
           type: nextType,
           counterpartyName: String(body.counterpartyName || '').trim().slice(0, 140),
-          category: String(body.category || 'Operations Ledger').trim().slice(0, 80),
+          category: String(body.category || 'Rack Operations').trim().slice(0, 80),
           referenceNo: String(body.referenceNo || `REF-${Date.now().toString().slice(-5)}`).trim().slice(0, 80),
           description: String(body.description || '').trim().slice(0, 300),
           amount,
           currency: curr,
           amountBdt,
           vatBdt,
-          status: nextStatus,
+          status: finalStatus,
           dueDate: String(body.dueDate || now.slice(0, 10)),
-          settledAt: nextStatus === 'settled' ? now.slice(0, 10) : null,
+          settledAt: finalStatus === 'settled' ? now.slice(0, 10) : null,
+          accountId: accCheck.account?.id ?? null,
+          accountName: accCheck.account?.name ?? null,
+          accountType: accCheck.account?.type ?? null,
+          approvalStatus: resolution.approvalStatus ?? 'not_required',
+          approvedById: resolution.approvedById ?? null,
+          approvedByName: resolution.approvedByName ?? null,
+          approvedAt: resolution.approvedAt ?? null,
+          mdApprovalLockReason: resolution.mdApprovalLockReason ?? null,
           createdById: viewer.id,
           createdByName: viewer.nameEn,
           createdAt: now,
@@ -3994,7 +4260,7 @@ async function startServer() {
       action: existing ? 'UPDATE' : 'CREATE',
       entityType: 'FinanceEntry',
       entityId: saved.id,
-      summary: `[${resolvedCompanyId}] ${existing ? 'Updated' : 'Posted'} ${saved.entryNumber} (${saved.type}: ${saved.counterpartyName}, BDT ${saved.amountBdt.toLocaleString()}).`,
+      summary: `[${resolvedCompanyId}] ${existing ? 'Updated' : 'Recorded'} ${saved.entryNumber} (${saved.type}: ${saved.counterpartyName}, BDT ${saved.amountBdt.toLocaleString()}, Account: ${saved.accountName || 'N/A'}, Approval: ${saved.approvalStatus || 'n/a'}).`,
     });
     saveDb(db);
     res.status(existing ? 200 : 201).json({ entry: saved, bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId) });

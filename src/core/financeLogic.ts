@@ -1,4 +1,14 @@
-import { CompanyEntity, FinanceEntry, InterCompanyTransaction } from './types';
+import {
+  CompanyEntity,
+  FinanceAccount,
+  FinanceAccountType,
+  FinanceApprovalStatus,
+  FinanceEntry,
+  FinanceEntryStatus,
+  FinanceEntryType,
+  InterCompanyTransaction,
+  RoleLevel,
+} from './types';
 
 export interface FinanceSummaryMetrics {
   receivablesPostedBdt: number;
@@ -344,5 +354,394 @@ export function buildFinancePdfReportSummary(input: {
     totalVatBdt,
   };
 }
+
+export const FINANCE_ACCOUNT_TYPE_LABELS: Record<FinanceAccountType, string> = {
+  bank: 'Bank Account',
+  cash: 'Cash Account',
+  petty_cash: 'Petty Cash',
+};
+
+export const FINANCE_ACCOUNT_TYPE_LABELS_BN: Record<FinanceAccountType, string> = {
+  bank: 'ব্যাংক অ্যাকাউন্ট',
+  cash: 'নগদ ক্যাশ',
+  petty_cash: 'পেটি ক্যাশ',
+};
+
+export const RACK_INCOME_CATEGORIES = [
+  'Rack Sales',
+  'Client Advance',
+  'Scrap / Wastage Sales',
+  'Installation & Erection',
+  'Other Income',
+] as const;
+
+export const RACK_EXPENSE_CATEGORIES = [
+  'Steel / Raw Materials',
+  'Coating / Hardware',
+  'Transport / Delivery',
+  'Factory Petty Expenses',
+  'Labor & Overtime',
+  'Utilities & Plant Overhead',
+] as const;
+
+export function isFinanceIncomeType(type: FinanceEntryType): boolean {
+  return type === 'collection' || type === 'invoice_ar';
+}
+
+export function isFinanceOutflowType(type: FinanceEntryType): boolean {
+  return type === 'expense' || type === 'bill_ap';
+}
+
+export function validateFinanceAccountDraft(draft: {
+  companyId?: string;
+  name?: string;
+  type?: string;
+  openingBalanceBdt?: number;
+}): { ok: boolean; reason?: string } {
+  if (!String(draft.companyId || '').trim()) {
+    return { ok: false, reason: 'Select an active company entity before creating an account.' };
+  }
+  const cleanName = String(draft.name || '').trim();
+  if (cleanName.length < 2) {
+    return { ok: false, reason: 'Account Name must be at least 2 characters (e.g., Main Bank Account).' };
+  }
+  if (draft.type !== 'bank' && draft.type !== 'cash' && draft.type !== 'petty_cash') {
+    return { ok: false, reason: 'Account Type must be Bank Account, Cash Account, or Petty Cash.' };
+  }
+  const opening = Number(draft.openingBalanceBdt ?? 0);
+  if (!Number.isFinite(opening) || opening < 0) {
+    return { ok: false, reason: 'Opening Balance cannot be negative.' };
+  }
+  return { ok: true };
+}
+
+export function validateFinanceAccountSelection(input: {
+  companyId: string;
+  type: FinanceEntryType;
+  accountId?: string | null;
+  accounts: FinanceAccount[];
+}): { ok: boolean; account?: FinanceAccount; reason?: string } {
+  if (input.type === 'journal') {
+    const matched = input.accountId
+      ? input.accounts.find((a) => a.id === input.accountId && a.companyId === input.companyId)
+      : undefined;
+    return { ok: true, account: matched };
+  }
+
+  const targetId = String(input.accountId || '').trim();
+  if (!targetId) {
+    return {
+      ok: false,
+      reason: isFinanceIncomeType(input.type)
+        ? 'Please select which active account receives this money (Bank Account, Cash Account, or Petty Cash).'
+        : 'Please select which active account pays this expense (Bank Account, Cash Account, or Petty Cash).',
+    };
+  }
+
+  const account = input.accounts.find((a) => a.id === targetId && a.companyId === input.companyId);
+  if (!account) {
+    return {
+      ok: false,
+      reason: 'Selected account does not belong to the active company. Pick a valid account.',
+    };
+  }
+  if (!account.active) {
+    return {
+      ok: false,
+      reason: `Account "${account.name}" is disabled (Inactive). Activate it or choose another active account.`,
+    };
+  }
+  return { ok: true, account };
+}
+
+export interface FinanceAccountBalanceSummary {
+  account: FinanceAccount;
+  openingBalanceBdt: number;
+  totalInflowBdt: number;
+  totalOutflowBdt: number;
+  pendingOutflowBdt: number;
+  currentBalanceBdt: number;
+  settledCount: number;
+  pendingCount: number;
+}
+
+export interface FinanceLiquidBalancesSummary {
+  accounts: FinanceAccountBalanceSummary[];
+  bankBalanceBdt: number;
+  cashBalanceBdt: number;
+  pettyCashBalanceBdt: number;
+  totalLiquidBalanceBdt: number;
+  pendingMdApprovalOutflowBdt: number;
+  pendingMdApprovalCount: number;
+  pendingCustomerCollectionsBdt: number;
+}
+
+export function isFinanceOutflowDeductible(entry: Pick<FinanceEntry, 'type' | 'status' | 'approvalStatus'>): boolean {
+  if (!isFinanceOutflowType(entry.type)) return false;
+  if (entry.status !== 'settled') return false;
+  if (entry.approvalStatus === 'pending_md' || entry.approvalStatus === 'rejected') return false;
+  return true;
+}
+
+export function isFinanceEntryPendingMdApproval(
+  entry: Pick<FinanceEntry, 'type' | 'status' | 'approvalStatus'>
+): boolean {
+  if (!isFinanceOutflowType(entry.type)) return false;
+  if (entry.status === 'void' || entry.status === 'draft' || entry.status === 'settled') return false;
+  return entry.approvalStatus !== 'md_approved' && entry.approvalStatus !== 'rejected';
+}
+
+export function computeAccountBalances(
+  accounts: FinanceAccount[],
+  entries: FinanceEntry[]
+): FinanceLiquidBalancesSummary {
+  const summaries: FinanceAccountBalanceSummary[] = accounts.map((account) => {
+    const openingBalanceBdt = Math.max(0, Number(account.openingBalanceBdt || 0));
+    let totalInflowBdt = 0;
+    let totalOutflowBdt = 0;
+    let pendingOutflowBdt = 0;
+    let settledCount = 0;
+    let pendingCount = 0;
+
+    for (const e of entries) {
+      if (e.accountId !== account.id) continue;
+      if (e.status === 'void' || e.status === 'draft') continue;
+      const amt = Number(e.amountBdt || 0);
+      if (isFinanceIncomeType(e.type)) {
+        if (e.status === 'settled') {
+          totalInflowBdt += amt;
+          settledCount += 1;
+        } else {
+          pendingCount += 1;
+        }
+      } else if (isFinanceOutflowType(e.type)) {
+        if (isFinanceOutflowDeductible(e)) {
+          totalOutflowBdt += amt;
+          settledCount += 1;
+        } else if (e.status === 'posted') {
+          pendingOutflowBdt += amt;
+          pendingCount += 1;
+        }
+      }
+    }
+
+    return {
+      account,
+      openingBalanceBdt,
+      totalInflowBdt,
+      totalOutflowBdt,
+      pendingOutflowBdt,
+      currentBalanceBdt: openingBalanceBdt + totalInflowBdt - totalOutflowBdt,
+      settledCount,
+      pendingCount,
+    };
+  });
+
+  let bankBalanceBdt = 0;
+  let cashBalanceBdt = 0;
+  let pettyCashBalanceBdt = 0;
+  for (const s of summaries) {
+    if (s.account.type === 'bank') bankBalanceBdt += s.currentBalanceBdt;
+    else if (s.account.type === 'cash') cashBalanceBdt += s.currentBalanceBdt;
+    else if (s.account.type === 'petty_cash') pettyCashBalanceBdt += s.currentBalanceBdt;
+  }
+
+  let pendingMdApprovalOutflowBdt = 0;
+  let pendingMdApprovalCount = 0;
+  let pendingCustomerCollectionsBdt = 0;
+
+  for (const e of entries) {
+    if (e.status === 'void' || e.status === 'draft') continue;
+    const amt = Number(e.amountBdt || 0);
+    if (isFinanceEntryPendingMdApproval(e)) {
+      pendingMdApprovalOutflowBdt += amt;
+      pendingMdApprovalCount += 1;
+    } else if (e.type === 'invoice_ar' && e.status === 'posted') {
+      pendingCustomerCollectionsBdt += amt;
+    }
+  }
+
+  return {
+    accounts: summaries,
+    bankBalanceBdt,
+    cashBalanceBdt,
+    pettyCashBalanceBdt,
+    totalLiquidBalanceBdt: bankBalanceBdt + cashBalanceBdt + pettyCashBalanceBdt,
+    pendingMdApprovalOutflowBdt,
+    pendingMdApprovalCount,
+    pendingCustomerCollectionsBdt,
+  };
+}
+
+export interface FinancePaymentResolution {
+  ok: boolean;
+  code?: 'MD_APPROVAL_LOCKED' | 'INSUFFICIENT_BALANCE' | 'VALIDATION_ERROR';
+  reason?: string;
+  nextStatus?: FinanceEntryStatus;
+  approvalStatus?: FinanceApprovalStatus;
+  mdApprovalLockReason?: string | null;
+  approvedById?: string | null;
+  approvedByName?: string | null;
+  approvedAt?: string | null;
+}
+
+export function resolveFinancePaymentExecution(input: {
+  viewerRole: RoleLevel;
+  viewerId: string;
+  viewerName: string;
+  entryType: FinanceEntryType;
+  requestedStatus: FinanceEntryStatus;
+  action?: 'settle' | 'void' | 'post' | 'md_approve_pay' | 'reject';
+  amountBdt: number;
+  accountId?: string | null;
+  accounts: FinanceAccount[];
+  entries: FinanceEntry[];
+  existingEntry?: FinanceEntry;
+  rejectionReason?: string;
+  nowIso?: string;
+}): FinancePaymentResolution {
+  const now = input.nowIso || new Date().toISOString();
+  const isMd = input.viewerRole === 'MD';
+
+  // MD Reject flow for outgoing payments
+  if (input.action === 'reject') {
+    if (!isMd) {
+      return {
+        ok: false,
+        code: 'MD_APPROVAL_LOCKED',
+        reason: 'MD approval lock active: only Managing Director (MD) can reject or release pending payments.',
+      };
+    }
+    const cleanReason = String(input.rejectionReason || '').trim() || 'Rejected by Managing Director.';
+    return {
+      ok: true,
+      nextStatus: 'void',
+      approvalStatus: 'rejected',
+      mdApprovalLockReason: cleanReason,
+      approvedById: input.viewerId,
+      approvedByName: input.viewerName,
+      approvedAt: now,
+    };
+  }
+
+  // Incoming money (Receive Money Into / Customer Bills)
+  if (isFinanceIncomeType(input.entryType)) {
+    return {
+      ok: true,
+      nextStatus:
+        input.action === 'settle'
+          ? 'settled'
+          : input.action === 'void'
+          ? 'void'
+          : input.action === 'post'
+          ? 'posted'
+          : input.requestedStatus,
+      approvalStatus: 'not_required',
+      mdApprovalLockReason: null,
+      approvedById: input.existingEntry?.approvedById ?? null,
+      approvedByName: input.existingEntry?.approvedByName ?? null,
+      approvedAt: input.existingEntry?.approvedAt ?? null,
+    };
+  }
+
+  if (!isFinanceOutflowType(input.entryType)) {
+    return {
+      ok: true,
+      nextStatus: input.requestedStatus,
+      approvalStatus: 'not_required',
+      mdApprovalLockReason: null,
+    };
+  }
+
+  if (input.action === 'void') {
+    return {
+      ok: true,
+      nextStatus: 'void',
+      approvalStatus: input.existingEntry?.approvalStatus || 'not_required',
+      mdApprovalLockReason: input.existingEntry?.mdApprovalLockReason ?? null,
+    };
+  }
+
+  const wantsDeduction =
+    input.action === 'settle' ||
+    input.action === 'md_approve_pay' ||
+    input.requestedStatus === 'settled';
+
+  if (wantsDeduction) {
+    const alreadyMdApproved = input.existingEntry?.approvalStatus === 'md_approved';
+    if (!isMd && !alreadyMdApproved) {
+      return {
+        ok: false,
+        code: 'MD_APPROVAL_LOCKED',
+        reason:
+          'MD approval lock active: Managing Director approval is required before paying and deducting money from this account.',
+      };
+    }
+
+    // Verify account exists, is active, and has enough balance
+    const targetAccId = input.accountId ?? input.existingEntry?.accountId;
+    const targetAccount = input.accounts.find((a) => a.id === targetAccId);
+    if (!targetAccount) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        reason: 'Select a valid Bank, Cash, or Petty Cash account to pay from.',
+      };
+    }
+    if (!targetAccount.active) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        reason: `Account "${targetAccount.name}" is inactive. Activate it before paying.`,
+      };
+    }
+
+    const balances = computeAccountBalances(
+      [targetAccount],
+      input.existingEntry
+        ? input.entries.filter((e) => e.id !== input.existingEntry!.id)
+        : input.entries
+    );
+    const available = balances.accounts[0]?.currentBalanceBdt ?? 0;
+    if (input.amountBdt > available) {
+      return {
+        ok: false,
+        code: 'INSUFFICIENT_BALANCE',
+        reason: `Insufficient balance in "${targetAccount.name}" (Available: BDT ${available.toLocaleString()}, Required: BDT ${input.amountBdt.toLocaleString()}).`,
+      };
+    }
+
+    return {
+      ok: true,
+      nextStatus: 'settled',
+      approvalStatus: 'md_approved',
+      mdApprovalLockReason: null,
+      approvedById: isMd ? input.viewerId : input.existingEntry?.approvedById || input.viewerId,
+      approvedByName: isMd ? input.viewerName : input.existingEntry?.approvedByName || input.viewerName,
+      approvedAt: isMd ? now : input.existingEntry?.approvedAt || now,
+    };
+  }
+
+  // Creating/updating an outgoing expense/bill without immediate settlement
+  if (input.requestedStatus === 'draft') {
+    return {
+      ok: true,
+      nextStatus: 'draft',
+      approvalStatus: 'pending_md',
+      mdApprovalLockReason: 'Draft expense · requires MD approval before payment deduction.',
+    };
+  }
+
+  return {
+    ok: true,
+    nextStatus: 'posted',
+    approvalStatus: isMd && input.existingEntry?.approvalStatus === 'md_approved' ? 'md_approved' : 'pending_md',
+    mdApprovalLockReason:
+      isMd && input.existingEntry?.approvalStatus === 'md_approved'
+        ? null
+        : 'Locked for payment until Managing Director (MD) approves deduction.',
+  };
+}
+
 
 

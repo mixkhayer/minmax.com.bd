@@ -1,6 +1,6 @@
 {
   "version": "2.0.0-minmax",
-  "lastUpdated": "2026-12-11T10:36:46.076Z",
+  "lastUpdated": "2026-12-11T10:57:58.142Z",
   "companies": [
     {
       "id": "comp-rack",
@@ -6330,6 +6330,150 @@
       "newValue": null,
       "previousHash": "90a8887458482918a8a00dabf4e85f9c2dcfffed58f0e0a36695eb8aa59e5ce9",
       "hash": "8a532ea3a8b457ed3e71fca765f556d687424915c569d1bcf47d9f936b081747"
+    },
+    {
+      "id": "aud-00106",
+      "sequence": 106,
+      "timestamp": "2026-12-11T10:55:25.673Z",
+      "actorId": "emp-009",
+      "actorName": "Abdullah Al Nizam",
+      "actorRole": "DEPT_HEAD",
+      "action": "ROLE_SWITCH",
+      "entityType": "Session",
+      "entityId": "emp-009",
+      "summary": "Trial workspace switched persona to Abdullah Al Nizam (DEPT_HEAD).",
+      "ipAddress": "127.0.0.1",
+      "deviceInfo": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like ",
+      "oldValue": null,
+      "newValue": null,
+      "previousHash": "8a532ea3a8b457ed3e71fca765f556d687424915c569d1bcf47d9f936b081747",
+      "hash": "e135618f63552db69093a46149ff5ca21741699ea5bbaa67ff7c3ccd75fe1b00"
+    },
+    {
+      "id": "aud-00107",
+      "sequence": 107,
+      "timestamp": "2026-12-11T10:55:27.538Z",
+      "actorId": "emp-009",
+      "actorName": "Abdullah Al Nizam",
+      "actorRole": "DEPT_HEAD",
+      "action": "CREATE",
+      "entityType": "FinanceEntry",
+      "entityId": "fin-1796986527514",
+      "summary": "[comp-rack] Recorded PAY-2026-007 (expense: Gazipur Steel Transport, BDT 25,000, Account: Main Bank Account (BRAC / BEFTN), Approval: pending_md).",
+      "ipAddress": "10.24.8.14",
+      "deviceInfo": "ERP Web Client",
+      "oldValue": null,
+      "newValue": null,
+      "previousHash": "e135618f63552db69093a46149ff5ca21741699ea5bbaa67ff7c3ccd75fe1b00",
+      "hash": "8938f83b92665269d840651123a9b90ef7c695b1ad74437c1f3ebf45757fc842"
+    },
+    {
+      "id": "aud-00108",
+      "sequence": 108,
+      "timestamp": "2026-12-11T10:55:28.273Z",
+      "actorId": "emp-001",
+      "actorName": "Managing Director (Unassigned)",
+      "actorRole": "MD",
+      "action": "ROLE_SWITCH",
+      "entityType": "Session",
+      "entityId": "emp-001",
+      "summary": "Trial workspace switched persona to Managing Director (Unassigned) (MD).",
+      "ipAddress": "127.0.0.1",
+      "deviceInfo": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like ",
+      "oldValue": null,
+      "newValue": null,
+      "previousHash": "8938f83b92665269d840651123a9b90ef7c695b1ad74437c1f3ebf45757fc842",
+      "hash": "f35ec88593dfbbd7198c660d827af693ec0a92f99cf5f2318f54e5e10b4296a8"
+    },
+    {
+      "id": "aud-00109",
+      "sequence": 109,
+      "timestamp": "2026-12-11T10:55:35.675Z",
+      "actorId": "emp-001",
+      "actorName": "Managing Director (Unassigned)",
+      "actorRole": "MD",
+      "action": "CREATE",
+      "entityType": "FinanceAccount",
+      "entityId": "acc-1796986535675",
+      "summary": "[comp-rack] Created bank account \"Islami Bank Trade A/C\" (Opening BDT 100,000).",
+      "ipAddress": "10.24.8.14",
+      "deviceInfo": "ERP Web Client",
+      "oldValue": null,
+      "newValue": null,
+      "previousHash": "f35ec88593dfbbd7198c660d827af693ec0a92f99cf5f2318f54e5e10b4296a8",
+      "hash": "f08234da9616cba4fc730e87072a60d9ae59b9e455baa8da4117e2cd219e6138"
+    },
+    {
+      "id": "aud-00110",
+      "sequence": 110,
+      "timestamp": "2026-12-11T10:55:36.706Z",
+      "actorId": "emp-001",
+      "actorName": "Managing Director (Unassigned)",
+      "actorRole": "MD",
+      "action": "CREATE",
+      "entityType": "FinanceEntry",
+      "entityId": "fin-1796986536706",
+      "summary": "[comp-rack] Recorded RCV-2026-008 (collection: Walton Hi-Tech Industries, BDT 250,000, Account: Islami Bank Trade A/C, Approval: not_required).",
+      "ipAddress": "10.24.8.14",
+      "deviceInfo": "ERP Web Client",
+      "oldValue": null,
+      "newValue": null,
+      "previousHash": "f08234da9616cba4fc730e87072a60d9ae59b9e455baa8da4117e2cd219e6138",
+      "hash": "87da609b6f73a405af2baa34e8bb77451e65181ea63bbef93b8d2220e737608c"
+    },
+    {
+      "id": "aud-00111",
+      "sequence": 111,
+      "timestamp": "2026-12-11T10:55:37.658Z",
+      "actorId": "emp-001",
+      "actorName": "Managing Director (Unassigned)",
+      "actorRole": "MD",
+      "action": "APPROVE",
+      "entityType": "FinanceEntry",
+      "entityId": "fin-1796986527514",
+      "summary": "[comp-rack] md_approve_pay on PAY-2026-007 -> settled (Main Bank Account (BRAC / BEFTN)).",
+      "ipAddress": "10.24.8.14",
+      "deviceInfo": "ERP Web Client",
+      "oldValue": null,
+      "newValue": null,
+      "previousHash": "87da609b6f73a405af2baa34e8bb77451e65181ea63bbef93b8d2220e737608c",
+      "hash": "2bc3ce970a35ba88fd10fd08f9f65e01f8f9de63fcd46e73a2bc722f204a1f88"
+    },
+    {
+      "id": "aud-00112",
+      "sequence": 112,
+      "timestamp": "2026-12-11T10:56:51.214Z",
+      "actorId": "emp-001",
+      "actorName": "Managing Director (Unassigned)",
+      "actorRole": "MD",
+      "action": "ROLE_SWITCH",
+      "entityType": "Session",
+      "entityId": "emp-001",
+      "summary": "Trial workspace switched persona to Managing Director (Unassigned) (MD).",
+      "ipAddress": "127.0.0.1",
+      "deviceInfo": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like ",
+      "oldValue": null,
+      "newValue": null,
+      "previousHash": "2bc3ce970a35ba88fd10fd08f9f65e01f8f9de63fcd46e73a2bc722f204a1f88",
+      "hash": "6727e2a87cc89049563ab23d8e317d7cd549e4e0daa0142f31b8f1ac86ef0f66"
+    },
+    {
+      "id": "aud-00113",
+      "sequence": 113,
+      "timestamp": "2026-12-11T10:57:58.141Z",
+      "actorId": "emp-001",
+      "actorName": "Managing Director (Unassigned)",
+      "actorRole": "MD",
+      "action": "ROLE_SWITCH",
+      "entityType": "Session",
+      "entityId": "emp-001",
+      "summary": "Trial workspace switched persona to Managing Director (Unassigned) (MD).",
+      "ipAddress": "127.0.0.1",
+      "deviceInfo": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like ",
+      "oldValue": null,
+      "newValue": null,
+      "previousHash": "6727e2a87cc89049563ab23d8e317d7cd549e4e0daa0142f31b8f1ac86ef0f66",
+      "hash": "6e36e9390309020d1502e1dedcdb5baf9a0d585790098cb343464da213d4778c"
     }
   ],
   "notifications": [
@@ -10544,7 +10688,10 @@
       "createdByName": "Managing Director",
       "createdAt": "2026-12-02T10:00:00.000Z",
       "updatedAt": "2026-12-10T08:38:16.433Z",
-      "syncStatus": "synced"
+      "syncStatus": "synced",
+      "accountId": "acc-mmri-bank",
+      "accountName": "Main Bank Account (BRAC / BEFTN)",
+      "accountType": "bank"
     },
     {
       "id": "fin-seed-2",
@@ -10566,7 +10713,10 @@
       "createdByName": "Managing Director",
       "createdAt": "2026-12-03T11:30:00.000Z",
       "updatedAt": "2026-12-10T08:38:16.433Z",
-      "syncStatus": "synced"
+      "syncStatus": "synced",
+      "accountId": "acc-mmri-bank",
+      "accountName": "Main Bank Account (BRAC / BEFTN)",
+      "accountType": "bank"
     },
     {
       "id": "fin-seed-3",
@@ -10588,7 +10738,12 @@
       "createdByName": "Managing Director",
       "createdAt": "2026-12-04T09:15:00.000Z",
       "updatedAt": "2026-12-10T08:38:16.433Z",
-      "syncStatus": "synced"
+      "syncStatus": "synced",
+      "accountId": "acc-mmri-bank",
+      "accountName": "Main Bank Account (BRAC / BEFTN)",
+      "accountType": "bank",
+      "approvalStatus": "pending_md",
+      "mdApprovalLockReason": "Waiting Managing Director approval before deducting from account."
     },
     {
       "id": "fin-seed-4",
@@ -10610,7 +10765,12 @@
       "createdByName": "Managing Director",
       "createdAt": "2026-12-05T14:00:00.000Z",
       "updatedAt": "2026-12-10T08:38:16.433Z",
-      "syncStatus": "synced"
+      "syncStatus": "synced",
+      "accountId": "acc-mmri-bank",
+      "accountName": "Main Bank Account (BRAC / BEFTN)",
+      "accountType": "bank",
+      "approvalStatus": "md_approved",
+      "mdApprovalLockReason": null
     },
     {
       "id": "fin-seed-5",
@@ -10632,7 +10792,10 @@
       "createdByName": "Managing Director",
       "createdAt": "2026-12-05T16:00:00.000Z",
       "updatedAt": "2026-12-10T08:38:16.433Z",
-      "syncStatus": "synced"
+      "syncStatus": "synced",
+      "accountId": "acc-corp-bank",
+      "accountName": "Corporate Operations Bank",
+      "accountType": "bank"
     },
     {
       "id": "fin-seed-6",
@@ -10654,7 +10817,10 @@
       "createdByName": "Managing Director",
       "createdAt": "2026-12-06T12:00:00.000Z",
       "updatedAt": "2026-12-10T08:38:16.433Z",
-      "syncStatus": "synced"
+      "syncStatus": "synced",
+      "accountId": "acc-furn-bank",
+      "accountName": "Furniture & Lab Bank Account",
+      "accountType": "bank"
     }
   ],
   "qualityInspections": [
@@ -10754,6 +10920,80 @@
       "publishSummaryToWeb": false,
       "createdAt": "2026-12-08T08:10:00.000Z",
       "updatedAt": "2026-12-10T08:38:16.433Z",
+      "syncStatus": "synced"
+    }
+  ],
+  "financeAccounts": [
+    {
+      "id": "acc-mmri-bank",
+      "companyId": "comp-rack",
+      "name": "Main Bank Account (BRAC / BEFTN)",
+      "type": "bank",
+      "openingBalanceBdt": 3500000,
+      "active": true,
+      "notes": "Primary rack sales collection & steel coil vendor payments",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "updatedAt": "2026-12-11T10:54:54.018Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "acc-mmri-cash",
+      "companyId": "comp-rack",
+      "name": "Office Cash (Motijheel HQ)",
+      "type": "cash",
+      "openingBalanceBdt": 450000,
+      "active": true,
+      "notes": "Head office client cash receipts & transport advances",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "updatedAt": "2026-12-11T10:54:54.018Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "acc-mmri-petty",
+      "companyId": "comp-rack",
+      "name": "Factory Petty Cash (Gazipur Plant)",
+      "type": "petty_cash",
+      "openingBalanceBdt": 120000,
+      "active": true,
+      "notes": "Daily welding consumables, loading labor & plant petty expenses",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "updatedAt": "2026-12-11T10:54:54.018Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "acc-corp-bank",
+      "companyId": "comp-corp",
+      "name": "Corporate Operations Bank",
+      "type": "bank",
+      "openingBalanceBdt": 1200000,
+      "active": true,
+      "notes": "MinMax Corporation primary settlement account",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "updatedAt": "2026-12-11T10:54:54.018Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "acc-furn-bank",
+      "companyId": "comp-furn",
+      "name": "Furniture & Lab Bank Account",
+      "type": "bank",
+      "openingBalanceBdt": 950000,
+      "active": true,
+      "notes": "MinMax Furniture & Lab collections",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "updatedAt": "2026-12-11T10:54:54.018Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "acc-eng-bank",
+      "companyId": "comp-eng",
+      "name": "Engineering Design Bank Account",
+      "type": "bank",
+      "openingBalanceBdt": 680000,
+      "active": true,
+      "notes": "Consultancy & layout design retainers",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "updatedAt": "2026-12-11T10:54:54.018Z",
       "syncStatus": "synced"
     }
   ]

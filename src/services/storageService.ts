@@ -22,6 +22,7 @@ import {
   Employee,
   ExchangeRate,
   FaqEntry,
+  FinanceAccount,
   FinanceEntry,
   IndustrySectorItem,
   InterCompanyTransaction,
@@ -148,6 +149,7 @@ export interface ErpBootstrapPayload {
   productionOrders: ProductionWorkOrder[];
   qrScanEvents: QrScanEvent[];
   vendorReliabilities?: VendorReliabilityRecord[];
+  financeAccounts: FinanceAccount[];
   financeEntries: FinanceEntry[];
   qualityInspections: QualityInspectionRecord[];
   websiteHealth: WebsiteHealthReport;
@@ -1418,8 +1420,20 @@ export const storageService = {
     });
   },
 
+  async saveFinanceAccount(
+    payload: Partial<FinanceAccount> & { action?: 'toggle' }
+  ): Promise<{ account: FinanceAccount; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/finance/accounts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   async saveFinanceEntry(
-    payload: Partial<FinanceEntry> & { action?: 'settle' | 'void' | 'post' }
+    payload: Partial<FinanceEntry> & {
+      action?: 'settle' | 'void' | 'post' | 'md_approve_pay' | 'reject';
+      rejectionReason?: string;
+    }
   ): Promise<{ entry: FinanceEntry; bootstrap: ErpBootstrapPayload }> {
     return apiFetch('/api/finance/entries', {
       method: 'POST',

@@ -10,12 +10,16 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  ArrowDownLeft,
   ArrowLeftRight,
+  ArrowUpRight,
   Building2,
   CheckCircle2,
   Download,
   Edit3,
   FileText,
+  Landmark,
+  Lock,
   Plus,
   Search,
   Wallet,
@@ -23,6 +27,8 @@ import {
 } from 'lucide-react';
 import {
   CurrencyCode,
+  FinanceAccount,
+  FinanceAccountType,
   FinanceEntry,
   FinanceEntryStatus,
   FinanceEntryType,
@@ -32,11 +38,21 @@ import {
 import { formatMoney } from '../core/currency';
 import { formatDateDDMMYYYY } from '../core/locale';
 import {
+  FINANCE_ACCOUNT_TYPE_LABELS,
+  FINANCE_ACCOUNT_TYPE_LABELS_BN,
   FinanceCostCenterGroupBy,
+  RACK_EXPENSE_CATEGORIES,
+  RACK_INCOME_CATEGORIES,
   buildCompanyFinanceBreakdown,
+  computeAccountBalances,
   computeFinanceSummary,
   deriveFinanceCostCenter,
   filterFinanceEntriesByDateRange,
+  isFinanceEntryPendingMdApproval,
+  isFinanceIncomeType,
+  isFinanceOutflowType,
+  validateFinanceAccountDraft,
+  validateFinanceAccountSelection,
   validateFinanceEntryDraft,
 } from '../core/financeLogic';
 import { logCommandFlow } from '../core/commandMonitor';
@@ -62,30 +78,26 @@ interface FinanceModuleViewProps {
   onToggleConsolidated?: (next: boolean) => void;
 }
 
-type FinanceTab = 'all' | FinanceEntryType | 'intercompany';
+type FinanceTab =
+  | 'all'
+  | 'money_in'
+  | 'money_out'
+  | 'customer_bills'
+  | 'pending_md'
+  | 'intercompany';
 
-const TYPE_LABELS: Record<FinanceEntryType, string> = {
-  invoice_ar: 'Receivable (AR)',
-  collection: 'Collection',
-  bill_ap: 'Payable (AP)',
-  expense: 'Operating Expense',
-  journal: 'Journal Entry',
-};
-
-const STATUS_CLASS: Record<FinanceEntryStatus, string> = {
-  draft: 'text-slate-600 dark:text-slate-400',
-  posted: 'text-amber-600 dark:text-amber-400 font-semibold',
-  settled: 'text-emerald-600 dark:text-emerald-400 font-semibold',
-  void: 'text-rose-600 dark:text-rose-400 line-through',
-};
+type FlowDirection = 'in' | 'out';
 
 export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
   data,
+  language,
   currency,
   theme = 'light',
   onUpdated,
   onToggleConsolidated,
 }) => {
+  const isBn = language === 'bn';
+  const isMd = data.viewer.role === 'MD';
   const canEditFinance =
     !data.roleCapabilities.isReadOnly &&
     (data.viewer.role === 'MD' ||
@@ -100,22 +112,49 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
   const [dateTo, setDateTo] = useState('');
   const [pdfGroupBy, setPdfGroupBy] = useState<FinanceCostCenterGroupBy>('cost_center');
   const [actionStatus, setActionStatus] = useState<ActionStatusState>(createIdleStatus());
-  const [showEntryModal, setShowEntryModal] = useState(false);
-  const [editingEntry, setEditingEntry] = useState<FinanceEntry | null>(null);
-  const [showInterCoModal, setShowInterCoModal] = useState(false);
   const [lastRetryAction, setLastRetryAction] = useState<(() => Promise<void>) | null>(null);
 
+  // Modals
+  const [showEntryModal, setShowEntryModal] = useState(false);
+  const [flowDirection, setFlowDirection] = useState<FlowDirection>('in');
+  const [editingEntry, setEditingEntry] = useState<FinanceEntry | null>(null);
+
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<FinanceAccount | null>(null);
+
+  const [showInterCoModal, setShowInterCoModal] = useState(false);
+
+  const accounts = data.financeAccounts || [];
+  const entries = data.financeEntries || [];
+  const interCompanyTxs = data.interCompanyTransactions || [];
+
+  const activeCompanyAccounts = useMemo(
+    () => accounts.filter((a) => a.companyId === data.activeCompanyId && a.active),
+    [accounts, data.activeCompanyId]
+  );
+
+  const defaultBankOrFirstActive = activeCompanyAccounts[0]?.id || '';
+
   const [draft, setDraft] = useState({
-    type: 'invoice_ar' as FinanceEntryType,
+    type: 'collection' as FinanceEntryType,
+    accountId: defaultBankOrFirstActive,
     counterpartyName: '',
-    category: 'Racking Project Billing',
+    category: 'Rack Sales',
     referenceNo: '',
     description: '',
     amount: 150000,
     currency: 'BDT' as CurrencyCode,
     vatBdt: 0,
-    status: 'posted' as FinanceEntryStatus,
-    dueDate: new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 10),
+    status: 'settled' as FinanceEntryStatus,
+    dueDate: new Date().toISOString().slice(0, 10),
+  });
+
+  const [accountDraft, setAccountDraft] = useState({
+    name: '',
+    type: 'bank' as FinanceAccountType,
+    openingBalanceBdt: 0,
+    active: true,
+    notes: '',
   });
 
   const [interCoDraft, setInterCoDraft] = useState({
@@ -125,12 +164,19 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
     description: 'Group steel fabrication & showroom racking transfer',
   });
 
-  const entries = data.financeEntries || [];
-  const interCompanyTxs = data.interCompanyTransactions || [];
-
   const summary = useMemo(
     () => computeFinanceSummary(entries, interCompanyTxs, data.consolidatedMode),
     [entries, interCompanyTxs, data.consolidatedMode]
+  );
+
+  const accountBalances = useMemo(
+    () => computeAccountBalances(accounts, entries),
+    [accounts, entries]
+  );
+
+  const accountBalanceMap = useMemo(
+    () => new Map(accountBalances.accounts.map((item) => [item.account.id, item])),
+    [accountBalances]
   );
 
   const breakdownData = useMemo(
@@ -157,7 +203,12 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
     const q = search.trim().toLowerCase();
     const dateScoped = dateFilterResult.ok ? dateFilterResult.entries : [];
     return dateScoped.filter((item) => {
-      if (tab !== 'all' && tab !== 'intercompany' && item.type !== tab) return false;
+      if (tab === 'money_in' && item.type !== 'collection' && !(item.type === 'invoice_ar' && item.status === 'settled')) {
+        return false;
+      }
+      if (tab === 'money_out' && !isFinanceOutflowType(item.type)) return false;
+      if (tab === 'customer_bills' && item.type !== 'invoice_ar') return false;
+      if (tab === 'pending_md' && !isFinanceEntryPendingMdApproval(item)) return false;
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -165,32 +216,63 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         item.counterpartyName.toLowerCase().includes(q) ||
         item.referenceNo.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
+        String(item.category || '').toLowerCase().includes(q) ||
+        String(item.accountName || '').toLowerCase().includes(q) ||
         deriveFinanceCostCenter(item).toLowerCase().includes(q)
       );
     });
   }, [dateFilterResult, tab, statusFilter, search]);
 
-  function openCreateModal() {
+  function openReceiveMoneyModal() {
     setEditingEntry(null);
+    setFlowDirection('in');
+    const preferredAccount =
+      activeCompanyAccounts.find((a) => a.type === 'bank')?.id || activeCompanyAccounts[0]?.id || '';
     setDraft({
-      type: 'invoice_ar',
+      type: 'collection',
+      accountId: preferredAccount,
       counterpartyName: '',
-      category: 'Racking Project Billing',
-      referenceNo: `INV-MM-${new Date().getFullYear()}-${String(entries.length + 11).padStart(3, '0')}`,
+      category: RACK_INCOME_CATEGORIES[0],
+      referenceNo: `RCV-MM-${new Date().getFullYear()}-${String(entries.length + 11).padStart(3, '0')}`,
       description: '',
-      amount: 250000,
+      amount: 150000,
       currency: 'BDT',
       vatBdt: 0,
-      status: 'posted',
-      dueDate: new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 10),
+      status: 'settled',
+      dueDate: new Date().toISOString().slice(0, 10),
+    });
+    setShowEntryModal(true);
+  }
+
+  function openPayMoneyModal() {
+    setEditingEntry(null);
+    setFlowDirection('out');
+    const preferredAccount =
+      activeCompanyAccounts.find((a) => a.type === 'bank' || a.type === 'petty_cash')?.id ||
+      activeCompanyAccounts[0]?.id ||
+      '';
+    setDraft({
+      type: 'expense',
+      accountId: preferredAccount,
+      counterpartyName: '',
+      category: RACK_EXPENSE_CATEGORIES[0],
+      referenceNo: `PAY-MM-${new Date().getFullYear()}-${String(entries.length + 11).padStart(3, '0')}`,
+      description: '',
+      amount: 35000,
+      currency: 'BDT',
+      vatBdt: 0,
+      status: isMd ? 'settled' : 'posted',
+      dueDate: new Date().toISOString().slice(0, 10),
     });
     setShowEntryModal(true);
   }
 
   function openEditModal(entry: FinanceEntry) {
     setEditingEntry(entry);
+    setFlowDirection(isFinanceOutflowType(entry.type) ? 'out' : 'in');
     setDraft({
       type: entry.type,
+      accountId: entry.accountId || defaultBankOrFirstActive,
       counterpartyName: entry.counterpartyName,
       category: entry.category,
       referenceNo: entry.referenceNo,
@@ -204,14 +286,162 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
     setShowEntryModal(true);
   }
 
-  async function runSaveEntry() {
+  function openCreateAccountModal() {
+    setEditingAccount(null);
+    setAccountDraft({
+      name: '',
+      type: 'bank',
+      openingBalanceBdt: 0,
+      active: true,
+      notes: '',
+    });
+    setShowAccountModal(true);
+  }
+
+  function openEditAccountModal(account: FinanceAccount) {
+    setEditingAccount(account);
+    setAccountDraft({
+      name: account.name,
+      type: account.type,
+      openingBalanceBdt: account.openingBalanceBdt,
+      active: account.active,
+      notes: account.notes || '',
+    });
+    setShowAccountModal(true);
+  }
+
+  async function runSaveAccount() {
+    const targetCompany = editingAccount?.companyId ?? data.activeCompanyId;
     const ctxCheck = validateActionExecutionContext({
       authenticated: Boolean(data.viewer?.id),
       hasPermission: canEditFinance,
       isReadOnly: data.roleCapabilities.isReadOnly,
       permissionReason: 'Accounts & Finance, Director, MD, or IT Admin permission required.',
       activeCompanyId: data.activeCompanyId,
-      targetCompanyId: editingEntry?.companyId ?? data.activeCompanyId,
+      targetCompanyId: targetCompany,
+      consolidatedMode: data.consolidatedMode,
+      allowCrossCompany: data.roleCapabilities.canViewConsolidatedGroup,
+    });
+    if (!ctxCheck.ok) {
+      setActionStatus(createFailedStatus(ctxCheck.reason!, ctxCheck.code, false));
+      return;
+    }
+
+    const check = validateFinanceAccountDraft({
+      companyId: targetCompany,
+      name: accountDraft.name,
+      type: accountDraft.type,
+      openingBalanceBdt: Number(accountDraft.openingBalanceBdt || 0),
+    });
+    if (!check.ok) {
+      setActionStatus(createFailedStatus(check.reason!, 'VALIDATION_ERROR', false));
+      return;
+    }
+
+    setActionStatus(
+      createProgressStatus(
+        35,
+        editingAccount ? `Updating account "${accountDraft.name}"...` : `Creating "${accountDraft.name}"...`
+      )
+    );
+    try {
+      const res = await storageService.saveFinanceAccount({
+        id: editingAccount?.id,
+        companyId: targetCompany,
+        name: accountDraft.name.trim(),
+        type: accountDraft.type,
+        openingBalanceBdt: Number(accountDraft.openingBalanceBdt || 0),
+        active: accountDraft.active,
+        notes: accountDraft.notes.trim(),
+      });
+      onUpdated(res.bootstrap);
+      setShowAccountModal(false);
+      setActionStatus(
+        createDoneStatus(
+          `Account "${res.account.name}" (${FINANCE_ACCOUNT_TYPE_LABELS[res.account.type]}) saved.`
+        )
+      );
+      logCommandFlow({
+        companyId: res.account.companyId,
+        module: 'Finance & Accounts',
+        command: `${editingAccount ? 'Update' : 'Add'} Account: ${res.account.name}`,
+        referenceNo: res.account.id,
+        initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+        routedTo: FINANCE_ACCOUNT_TYPE_LABELS[res.account.type],
+        approvedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+        actionTaken: editingAccount ? 'Account Updated' : 'Account Created',
+        nextUser: res.account.active ? 'Active for Receive/Pay Routing' : 'Inactive',
+        status: 'Approved',
+        progressPct: 100,
+        reason: `Opening balance BDT ${res.account.openingBalanceBdt.toLocaleString()}.`,
+      });
+    } catch (err) {
+      const mapped = mapErrorToActionReason(err, 'Could not save account.');
+      setActionStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+    }
+  }
+
+  async function handleToggleAccount(account: FinanceAccount) {
+    const exec = async () => {
+      const ctxCheck = validateActionExecutionContext({
+        authenticated: Boolean(data.viewer?.id),
+        hasPermission: canEditFinance,
+        isReadOnly: data.roleCapabilities.isReadOnly,
+        permissionReason: 'Accounts & Finance or Executive role required.',
+        activeCompanyId: data.activeCompanyId,
+        targetCompanyId: account.companyId,
+        consolidatedMode: data.consolidatedMode,
+        allowCrossCompany: data.roleCapabilities.canViewConsolidatedGroup,
+      });
+      if (!ctxCheck.ok) {
+        setActionStatus(createFailedStatus(ctxCheck.reason!, ctxCheck.code, false));
+        return;
+      }
+      setActionStatus(createProgressStatus(45, `Updating ${account.name} status...`));
+      try {
+        const res = await storageService.saveFinanceAccount({
+          id: account.id,
+          companyId: account.companyId,
+          action: 'toggle',
+        });
+        onUpdated(res.bootstrap);
+        setActionStatus(
+          createDoneStatus(
+            `"${res.account.name}" is now ${res.account.active ? 'Active' : 'Inactive (Disabled)'}.`
+          )
+        );
+        logCommandFlow({
+          companyId: res.account.companyId,
+          module: 'Finance & Accounts',
+          command: `${res.account.active ? 'Enable' : 'Disable'} Account: ${res.account.name}`,
+          referenceNo: res.account.id,
+          initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+          routedTo: 'Accounts & Balances',
+          approvedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+          actionTaken: res.account.active ? 'Activated Account' : 'Disabled Account',
+          nextUser: res.account.active ? 'Ready for Payments & Receipts' : 'Disabled',
+          status: 'Approved',
+          progressPct: 100,
+          reason: `Account status changed to ${res.account.active ? 'Active' : 'Inactive'}.`,
+        });
+      } catch (err) {
+        const mapped = mapErrorToActionReason(err, 'Could not update account status.');
+        setActionStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+      }
+    };
+    setLastRetryAction(() => exec);
+    await exec();
+  }
+
+  async function runSaveEntry() {
+    const targetCompany = editingEntry?.companyId ?? data.activeCompanyId;
+    const ctxCheck = validateActionExecutionContext({
+      authenticated: Boolean(data.viewer?.id),
+      hasPermission: canEditFinance,
+      isReadOnly: data.roleCapabilities.isReadOnly,
+      permissionReason: 'Accounts & Finance, Director, MD, or IT Admin permission required.',
+      activeCompanyId: data.activeCompanyId,
+      targetCompanyId: targetCompany,
       consolidatedMode: data.consolidatedMode,
       allowCrossCompany: data.roleCapabilities.canViewConsolidatedGroup,
     });
@@ -221,7 +451,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
     }
 
     const validation = validateFinanceEntryDraft({
-      companyId: editingEntry?.companyId ?? data.activeCompanyId,
+      companyId: targetCompany,
       counterpartyName: draft.counterpartyName,
       description: draft.description,
       amount: Number(draft.amount),
@@ -232,13 +462,29 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
       return;
     }
 
-    setActionStatus(createProgressStatus(25, editingEntry ? 'Validating ledger update...' : 'Validating new ledger entry...'));
+    const accCheck = validateFinanceAccountSelection({
+      companyId: targetCompany,
+      type: draft.type,
+      accountId: draft.accountId,
+      accounts,
+    });
+    if (!accCheck.ok) {
+      setActionStatus(createFailedStatus(accCheck.reason!, 'VALIDATION_ERROR', false));
+      return;
+    }
+
+    const stepLabel =
+      flowDirection === 'in'
+        ? `Routing incoming money to ${accCheck.account?.name || 'account'}...`
+        : `Checking MD approval lock & account routing (${accCheck.account?.name || 'account'})...`;
+    setActionStatus(createProgressStatus(35, stepLabel));
+
     try {
-      setActionStatus(createProgressStatus(65, `Posting to ${data.activeCompanyId} general ledger...`));
       const res = await storageService.saveFinanceEntry({
         id: editingEntry?.id,
-        companyId: editingEntry?.companyId ?? data.activeCompanyId,
+        companyId: targetCompany,
         type: draft.type,
+        accountId: accCheck.account?.id || draft.accountId,
         counterpartyName: draft.counterpartyName.trim(),
         category: draft.category.trim(),
         referenceNo: draft.referenceNo.trim(),
@@ -249,35 +495,39 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         status: draft.status,
         dueDate: draft.dueDate,
       });
-      setActionStatus(createProgressStatus(92, 'Updating financial summary & audit trail...'));
+      setActionStatus(createProgressStatus(90, 'Updating account balances & audit trail...'));
       onUpdated(res.bootstrap);
       setShowEntryModal(false);
-      setActionStatus(
-        createDoneStatus(`${res.entry.entryNumber} saved to ${res.entry.companyId} ledger.`)
-      );
+
+      const pendingMd = isFinanceEntryPendingMdApproval(res.entry);
+      const doneMsg = pendingMd
+        ? `${res.entry.entryNumber} saved as Pending MD Approval — balance will deduct from ${res.entry.accountName} after MD approves.`
+        : `${res.entry.entryNumber} saved (${res.entry.accountName || 'Account'} updated cleanly).`;
+      setActionStatus(createDoneStatus(doneMsg));
+
       logCommandFlow({
         companyId: res.entry.companyId,
         module: 'Finance & Accounts',
-        command: `${editingEntry ? 'Update' : 'Post'} ${TYPE_LABELS[res.entry.type]}: ${res.entry.counterpartyName}`,
+        command: `${flowDirection === 'in' ? 'Receive Money Into' : 'Pay Money From'} (${res.entry.accountName || 'Account'}): ${res.entry.counterpartyName}`,
         referenceNo: res.entry.entryNumber,
         initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
-        routedTo: `${deriveFinanceCostCenter(res.entry)}`,
-        approvedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
-        actionTaken: editingEntry ? 'Updated Ledger Entry' : 'Posted Ledger Entry',
-        nextUser: res.entry.status === 'settled' ? 'Reconciled (Closed)' : 'Accounts & Audit Review',
-        status: 'Approved',
-        progressPct: 100,
-        reason: `${res.entry.entryNumber} saved cleanly (${res.entry.status}).`,
+        routedTo: pendingMd ? 'Managing Director (MD Approval Lock)' : res.entry.accountName || 'Finance',
+        approvedBy: pendingMd ? 'Awaiting MD Approval' : `${data.viewer.nameEn} (${data.viewer.role})`,
+        actionTaken: pendingMd ? 'Submitted · Locked Pending MD' : res.entry.status === 'settled' ? 'Posted & Updated Balance' : 'Recorded Open Bill',
+        nextUser: pendingMd ? 'Ruhul Amin Shoayeb (MD)' : 'Accounts & Balances Updated',
+        status: pendingMd ? 'Pending' : 'Approved',
+        progressPct: pendingMd ? 55 : 100,
+        reason: doneMsg,
       });
     } catch (err) {
-      const mapped = mapErrorToActionReason(err, 'Could not save finance entry.');
+      const mapped = mapErrorToActionReason(err, 'Could not save transaction.');
       setActionStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
       logCommandFlow({
-        companyId: editingEntry?.companyId ?? data.activeCompanyId,
+        companyId: targetCompany,
         module: 'Finance & Accounts',
-        command: `Post Finance Entry (${draft.counterpartyName || 'Draft'})`,
+        command: `${flowDirection === 'in' ? 'Receive' : 'Pay'} Transaction (${draft.counterpartyName || 'Draft'})`,
         initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
-        routedTo: 'General Ledger (Accounts)',
+        routedTo: 'Finance & Accounts',
         approvedBy: 'System Validator',
         actionTaken: 'Failed',
         nextUser: `Returned to ${data.viewer.nameEn}`,
@@ -287,13 +537,16 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
     }
   }
 
-  async function handleQuickEntryAction(entry: FinanceEntry, action: 'settle' | 'void' | 'post') {
+  async function handleQuickEntryAction(
+    entry: FinanceEntry,
+    action: 'settle' | 'void' | 'post' | 'md_approve_pay' | 'reject'
+  ) {
     const exec = async () => {
       const ctxCheck = validateActionExecutionContext({
         authenticated: Boolean(data.viewer?.id),
         hasPermission: canEditFinance,
         isReadOnly: data.roleCapabilities.isReadOnly,
-        permissionReason: 'Accounts & Finance or Executive role required to change ledger status.',
+        permissionReason: 'Accounts & Finance or Executive role required to change payment status.',
         activeCompanyId: data.activeCompanyId,
         targetCompanyId: entry.companyId,
         consolidatedMode: data.consolidatedMode,
@@ -304,39 +557,78 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         return;
       }
 
-      setActionStatus(createProgressStatus(45, `Updating ${entry.entryNumber} -> ${action}...`));
+      if ((action === 'md_approve_pay' || action === 'settle' || action === 'reject') && isFinanceOutflowType(entry.type) && !isMd) {
+        const lockReason =
+          'MD approval lock active: Only the Managing Director (MD) can approve and deduct payments from Bank, Cash, or Petty Cash accounts.';
+        setActionStatus(createFailedStatus(lockReason, 'MD_APPROVAL_LOCKED', false));
+        logCommandFlow({
+          companyId: entry.companyId,
+          module: 'Finance & Accounts',
+          command: `Attempt Deduct ${entry.entryNumber} (${entry.accountName || 'Account'})`,
+          referenceNo: entry.entryNumber,
+          initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+          routedTo: 'Managing Director (MD Approval Lock)',
+          approvedBy: 'MD Lock Guard',
+          actionTaken: 'Blocked · MD Lock',
+          nextUser: 'Ruhul Amin Shoayeb (MD)',
+          status: 'Failed',
+          reason: lockReason,
+        });
+        return;
+      }
+
+      setActionStatus(
+        createProgressStatus(
+          45,
+          action === 'md_approve_pay'
+            ? `Verifying balance & deducting ${entry.entryNumber} from ${entry.accountName || 'account'}...`
+            : `Updating ${entry.entryNumber}...`
+        )
+      );
+
       try {
         const res = await storageService.saveFinanceEntry({
           id: entry.id,
           companyId: entry.companyId,
           action,
+          rejectionReason:
+            action === 'reject' ? `Payment declined by ${data.viewer.nameEn} (MD).` : undefined,
         });
         onUpdated(res.bootstrap);
-        setActionStatus(createDoneStatus(`${entry.entryNumber} updated to ${res.entry.status}.`));
+        const message =
+          action === 'md_approve_pay'
+            ? `Approved & paid ${entry.entryNumber} — deducted from ${res.entry.accountName || 'account'}.`
+            : action === 'settle' && isFinanceIncomeType(entry.type)
+            ? `Received ${entry.entryNumber} — added to ${res.entry.accountName || 'account'}.`
+            : action === 'reject'
+            ? `${entry.entryNumber} rejected by MD — account balance untouched.`
+            : `${entry.entryNumber} updated to ${res.entry.status}.`;
+
+        setActionStatus(createDoneStatus(message));
         logCommandFlow({
           companyId: entry.companyId,
           module: 'Finance & Accounts',
-          command: `${action.toUpperCase()} Finance Entry: ${entry.counterpartyName}`,
+          command: `${action.toUpperCase()} ${entry.entryNumber}: ${entry.counterpartyName}`,
           referenceNo: entry.entryNumber,
           initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
-          routedTo: deriveFinanceCostCenter(entry),
+          routedTo: entry.accountName || deriveFinanceCostCenter(entry),
           approvedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
-          actionTaken: `Marked ${res.entry.status}`,
-          nextUser: action === 'void' ? 'Void Audit Archive' : 'General Ledger Closed',
-          status: action === 'void' ? 'Rejected' : 'Approved',
+          actionTaken: action === 'md_approve_pay' ? 'MD Approved & Paid' : `Marked ${res.entry.status}`,
+          nextUser: action === 'void' || action === 'reject' ? 'Closed (No Balance Impact)' : 'Account Balance Updated',
+          status: action === 'void' || action === 'reject' ? 'Rejected' : 'Approved',
           progressPct: 100,
-          reason: `${entry.entryNumber} transitioned to ${res.entry.status}.`,
+          reason: message,
         });
       } catch (err) {
-        const mapped = mapErrorToActionReason(err, 'Ledger state change failed.');
+        const mapped = mapErrorToActionReason(err, 'Payment action failed.');
         setActionStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
         logCommandFlow({
           companyId: entry.companyId,
           module: 'Finance & Accounts',
-          command: `${action.toUpperCase()} Finance Entry`,
+          command: `${action.toUpperCase()} ${entry.entryNumber}`,
           referenceNo: entry.entryNumber,
           initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
-          routedTo: deriveFinanceCostCenter(entry),
+          routedTo: entry.accountName || 'Accounts',
           approvedBy: 'System',
           actionTaken: 'Failed',
           nextUser: `Returned to ${data.viewer.nameEn}`,
@@ -382,15 +674,31 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
   }
 
   function exportCsv() {
-    const headers = ['EntryNo', 'Company', 'Type', 'Counterparty', 'Reference', 'AmountBDT', 'VatBDT', 'Status', 'DueDate'];
+    const headers = [
+      'EntryNo',
+      'Company',
+      'FlowType',
+      'Category',
+      'Party',
+      'Account',
+      'Reference',
+      'AmountBDT',
+      'VatBDT',
+      'ApprovalStatus',
+      'Status',
+      'DueDate',
+    ];
     const rows = filteredEntries.map((f) => [
       f.entryNumber,
       f.companyId,
       f.type,
+      `"${String(f.category || '').replace(/"/g, '""')}"`,
       `"${f.counterpartyName.replace(/"/g, '""')}"`,
+      `"${String(f.accountName || '').replace(/"/g, '""')}"`,
       `"${f.referenceNo.replace(/"/g, '""')}"`,
       String(f.amountBdt),
       String(f.vatBdt),
+      f.approvalStatus || 'not_required',
       f.status,
       f.dueDate,
     ]);
@@ -416,7 +724,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
       return;
     }
 
-    setActionStatus(createProgressStatus(35, 'Generating Finance Ledger PDF report...'));
+    setActionStatus(createProgressStatus(35, 'Generating Finance PDF report...'));
     try {
       const companyRecord = data.companies.find((c) => c.id === data.activeCompanyId);
       const res = generateAndDownloadFinanceLedgerPdf({
@@ -438,24 +746,94 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         )
       );
     } catch (err) {
-      const mapped = mapErrorToActionReason(err, 'Could not export Finance Ledger PDF.');
+      const mapped = mapErrorToActionReason(err, 'Could not export Finance PDF.');
       setActionStatus(createFailedStatus(mapped.reason, mapped.code, false));
     }
   }
 
   const isDark = theme === 'dark';
 
+  const modalAccounts = useMemo(() => {
+    const targetComp = editingEntry?.companyId ?? data.activeCompanyId;
+    return accounts.filter((a) => a.companyId === targetComp && (a.active || a.id === editingEntry?.accountId));
+  }, [accounts, editingEntry, data.activeCompanyId]);
+
+  const activeCategoryOptions: readonly string[] =
+    flowDirection === 'in' ? RACK_INCOME_CATEGORIES : RACK_EXPENSE_CATEGORIES;
+
+  function formatFriendlyType(item: FinanceEntry): string {
+    if (item.type === 'collection') return isBn ? 'টাকা জমা (আয়)' : 'Money Received';
+    if (item.type === 'invoice_ar') return isBn ? 'কাস্টমার বিল (পাওনা)' : 'Customer Bill';
+    if (item.type === 'expense') return isBn ? 'খরচ / পেমেন্ট' : 'Direct Expense';
+    if (item.type === 'bill_ap') return isBn ? 'সাপ্লায়ার বিল (দেনা)' : 'Supplier Bill';
+    return 'Adjustment';
+  }
+
+  function formatFriendlyStatus(item: FinanceEntry): { text: string; cls: string; sub?: string } {
+    if (item.status === 'void') {
+      if (item.approvalStatus === 'rejected') {
+        return {
+          text: isBn ? 'MD দ্বারা প্রত্যাখ্যাত' : 'Rejected by MD',
+          cls: 'text-rose-600 dark:text-rose-400 font-semibold',
+          sub: item.mdApprovalLockReason || undefined,
+        };
+      }
+      return {
+        text: isBn ? 'বাতিল (Void)' : 'Cancelled',
+        cls: 'text-rose-600 dark:text-rose-400 line-through',
+      };
+    }
+    if (item.status === 'draft') {
+      return {
+        text: isBn ? 'খসড়া (Draft)' : 'Draft',
+        cls: 'text-slate-600 dark:text-slate-400',
+      };
+    }
+    if (isFinanceIncomeType(item.type)) {
+      if (item.status === 'settled') {
+        return {
+          text: isBn ? 'জমা সম্পন্ন' : 'Received · Balance Added',
+          cls: 'text-emerald-600 dark:text-emerald-400 font-semibold',
+        };
+      }
+      return {
+        text: isBn ? 'বাকি (পাওনা)' : 'Unpaid Customer Bill',
+        cls: 'text-amber-600 dark:text-amber-400 font-semibold',
+      };
+    }
+    if (isFinanceEntryPendingMdApproval(item)) {
+      return {
+        text: isBn ? 'MD অনুমোদন বাকি · লকড' : 'Pending MD Approval · Locked',
+        cls: 'text-amber-600 dark:text-amber-400 font-semibold',
+        sub: item.mdApprovalLockReason || 'Waiting MD approval before deducting balance',
+      };
+    }
+    if (item.status === 'settled') {
+      return {
+        text: isBn ? 'MD অনুমোদিত · পরিশোধিত' : 'MD Approved · Paid',
+        cls: 'text-emerald-600 dark:text-emerald-400 font-semibold',
+        sub: item.approvedByName ? `Approved by ${item.approvedByName}` : undefined,
+      };
+    }
+    return {
+      text: item.status,
+      cls: 'text-[var(--text-secondary)]',
+    };
+  }
+
   return (
-    <div className="space-y-6">
+    <div data-testid="finance-module-view" className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
           <h1 className="text-xl font-display font-bold flex items-center gap-2">
             <Wallet className="w-5 h-5 text-[var(--brand-interactive)]" aria-hidden="true" />
-            <span>Finance &amp; Consolidation</span>
+            <span>{isBn ? 'অর্থ ও হিসাব (ফ্যাক্টরি ও অফিস)' : 'Finance & Accounts'}</span>
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Multi-entity Receivables (AR), Payables (AP), Operating Expenses, VAT Ledger &amp; Group Inter-Company Eliminations across MinMax Family.
+            {isBn
+              ? 'ব্যাংক, ক্যাশ ও পেটি ক্যাশ ব্যালেন্স পরিচালনা করুন — টাকা জমা ও MD অনুমোদন সাপেক্ষে খরচ/পেমেন্ট সহজভাবে ট্র্যাক করুন।'
+              : 'Simple rack-factory accounts & cashflow: track Bank, Cash & Petty Cash balances, receive sales/advances into accounts, and pay expenses with MD approval lock.'}
           </p>
         </div>
 
@@ -464,7 +842,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
             <button
               type="button"
               onClick={() => onToggleConsolidated(!data.consolidatedMode)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border ${
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border whitespace-nowrap shrink-0 ${
                 data.consolidatedMode
                   ? 'border-[var(--brand-primary)] bg-[var(--brand-tint)] text-[var(--brand-interactive)] font-semibold'
                   : 'border-[var(--border-subtle)] bg-[var(--surface-card)]'
@@ -498,16 +876,36 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
           )}
 
           {canEditFinance && (
-            <button
-              type="button"
-              data-testid="finance-new-entry-btn"
-              onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md text-white"
-              style={{ backgroundColor: 'var(--brand-primary)' }}
-            >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Post Ledger Entry</span>
-            </button>
+            <>
+              <button
+                type="button"
+                data-testid="finance-add-account-btn"
+                onClick={openCreateAccountModal}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] whitespace-nowrap shrink-0"
+              >
+                <Landmark className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
+                <span>{isBn ? 'অ্যাকাউন্ট যোগ করুন' : 'Add Account'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="finance-pay-money-btn"
+                onClick={openPayMoneyModal}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 whitespace-nowrap shrink-0"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{isBn ? 'খরচ / পেমেন্ট করুন' : 'Pay Money From'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="finance-receive-money-btn"
+                onClick={openReceiveMoneyModal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md text-white whitespace-nowrap shrink-0"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{isBn ? 'টাকা জমা নিন' : 'Receive Money Into'}</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -518,84 +916,227 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         onDismiss={() => setActionStatus(createIdleStatus())}
       />
 
-      {/* Executive Finance KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Live Balance Summary Cards (Bank, Cash, Petty Cash + Pending MD Approval) */}
+      <div
+        data-testid="finance-account-summary-cards"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+      >
         <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-          <div className="text-xs text-[var(--text-secondary)]">Open Receivables (AR)</div>
-          <div className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums text-[var(--brand-interactive)]">
-            {formatMoney(summary.receivablesPostedBdt, currency, data.exchangeRates)}
+          <div className="text-xs text-[var(--text-secondary)]">
+            {isBn ? 'ব্যাংক অ্যাকাউন্ট ব্যালেন্স' : 'Bank Account Balance'}
+          </div>
+          <div
+            data-testid="balance-card-bank"
+            className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums text-[var(--brand-interactive)]"
+          >
+            {formatMoney(accountBalances.bankBalanceBdt, currency, data.exchangeRates)}
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
-            Collected: {formatMoney(summary.receivablesCollectedBdt, currency, data.exchangeRates)}
-          </div>
-        </div>
-
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-          <div className="text-xs text-[var(--text-secondary)]">Payables &amp; OpEx</div>
-          <div className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
-            {formatMoney(summary.payablesOpenBdt + summary.operatingExpensesBdt, currency, data.exchangeRates)}
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
-            Unpaid AP: {formatMoney(summary.payablesOpenBdt, currency, data.exchangeRates)}
-          </div>
-        </div>
-
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-          <div className="text-xs text-[var(--text-secondary)]">VAT Provision</div>
-          <div className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums">
-            {formatMoney(summary.vatCollectedBdt, currency, data.exchangeRates)}
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
-            Scoped: {data.consolidatedMode ? 'All Group Concerns' : companyNameMap.get(data.activeCompanyId)}
+            {accounts.filter((a) => a.type === 'bank' && a.active).length} active bank account(s)
           </div>
         </div>
 
         <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">
-            {data.consolidatedMode ? 'Consolidated Net Position' : 'Entity Net Position'}
+            {isBn ? 'নগদ ক্যাশ ব্যালেন্স' : 'Cash Account Balance'}
           </div>
           <div
-            className={`mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums ${
-              summary.netOperatingPositionBdt >= 0
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-rose-600 dark:text-rose-400'
-            }`}
+            data-testid="balance-card-cash"
+            className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400"
           >
-            {formatMoney(summary.netOperatingPositionBdt, currency, data.exchangeRates)}
+            {formatMoney(accountBalances.cashBalanceBdt, currency, data.exchangeRates)}
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
-            {data.consolidatedMode
-              ? `Eliminated: -${formatMoney(summary.eliminatedInterCompanyBdt, currency, data.exchangeRates)}`
-              : `${summary.entryCount} ledger lines`}
+            {accounts.filter((a) => a.type === 'cash' && a.active).length} active cash account(s)
+          </div>
+        </div>
+
+        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+          <div className="text-xs text-[var(--text-secondary)]">
+            {isBn ? 'কারখানা পেটি ক্যাশ' : 'Petty Cash Balance'}
+          </div>
+          <div
+            data-testid="balance-card-petty"
+            className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums text-[var(--text-primary)]"
+          >
+            {formatMoney(accountBalances.pettyCashBalanceBdt, currency, data.exchangeRates)}
+          </div>
+          <div className="mt-1 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
+            {accounts.filter((a) => a.type === 'petty_cash' && a.active).length} active petty cash box(es)
+          </div>
+        </div>
+
+        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+          <div className="text-xs text-[var(--text-secondary)]">
+            {isBn ? 'MD অনুমোদন বাকি (লকড পেমেন্ট)' : 'Pending MD Approval (Locked)'}
+          </div>
+          <div
+            data-testid="balance-card-pending-md"
+            className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400"
+          >
+            {formatMoney(accountBalances.pendingMdApprovalOutflowBdt, currency, data.exchangeRates)}
+          </div>
+          <div className="mt-1 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
+            {accountBalances.pendingMdApprovalCount} payment(s) locked · To collect:{' '}
+            {formatMoney(accountBalances.pendingCustomerCollectionsBdt, currency, data.exchangeRates)}
           </div>
         </div>
       </div>
 
-      {/* Concern Breakdown Chart */}
+      {/* Accounts & Balances Management Section */}
+      <section
+        data-testid="finance-accounts-section"
+        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border-subtle)]">
+          <div>
+            <h2 className="text-sm font-display font-bold">
+              {isBn ? 'অ্যাকাউন্ট ও ব্যালেন্স তালিকা' : 'Accounts & Balances'}
+            </h2>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              {isBn
+                ? 'মোট তরল ব্যালেন্স: টাকা জমা হলে বাড়ে এবং শুধুমাত্র MD অনুমোদিত খরচ/পেমেন্টে কমে।'
+                : `Total Available Across Accounts: ${formatMoney(accountBalances.totalLiquidBalanceBdt, currency, data.exchangeRates)} · Balances update automatically on received income and MD-approved payments.`}
+            </p>
+          </div>
+          {canEditFinance && (
+            <button
+              type="button"
+              onClick={openCreateAccountModal}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{isBn ? 'নতুন অ্যাকাউন্ট' : 'Add Account'}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="overflow-x-auto">
+          <table data-testid="finance-accounts-table" className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]">
+                <th className="py-2.5 px-3 font-semibold">Account Name</th>
+                <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Type</th>
+                <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Opening</th>
+                <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">In (+)</th>
+                <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Paid (-)</th>
+                <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">MD Locked</th>
+                <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Balance</th>
+                <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Status</th>
+                <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {accountBalances.accounts.map((row) => (
+                <tr key={row.account.id} className="hover:bg-[var(--surface-elevated)]/50">
+                  <td className="py-2.5 px-3 max-w-[230px]">
+                    <div className="font-semibold text-[var(--text-primary)] truncate" title={row.account.name}>
+                      {row.account.name}
+                    </div>
+                    {row.account.notes && (
+                      <div className="text-[11px] text-[var(--text-secondary)] truncate" title={row.account.notes}>
+                        {row.account.notes}
+                      </div>
+                    )}
+                  </td>
+                  <td className="py-2.5 px-3 whitespace-nowrap text-[var(--text-secondary)]">
+                    {isBn
+                      ? FINANCE_ACCOUNT_TYPE_LABELS_BN[row.account.type]
+                      : FINANCE_ACCOUNT_TYPE_LABELS[row.account.type]}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                    {formatMoney(row.openingBalanceBdt, currency, data.exchangeRates)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                    +{formatMoney(row.totalInflowBdt, currency, data.exchangeRates)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                    -{formatMoney(row.totalOutflowBdt, currency, data.exchangeRates)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                    {row.pendingOutflowBdt > 0
+                      ? formatMoney(row.pendingOutflowBdt, currency, data.exchangeRates)
+                      : '—'}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums whitespace-nowrap text-[var(--text-primary)]">
+                    {formatMoney(row.currentBalanceBdt, currency, data.exchangeRates)}
+                  </td>
+                  <td className="py-2.5 px-3 whitespace-nowrap">
+                    <span
+                      className={
+                        row.account.active
+                          ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                          : 'text-[var(--text-secondary)]'
+                      }
+                    >
+                      {row.account.active ? 'Active' : 'Inactive'}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-2">
+                    {canEditFinance && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={`Edit ${row.account.name}`}
+                          onClick={() => openEditAccountModal(row.account)}
+                          className="text-[var(--brand-interactive)] hover:underline font-medium"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`${row.account.active ? 'Disable' : 'Enable'} ${row.account.name}`}
+                          onClick={() => void handleToggleAccount(row.account)}
+                          className={
+                            row.account.active
+                              ? 'text-amber-600 dark:text-amber-400 hover:underline'
+                              : 'text-emerald-600 dark:text-emerald-400 hover:underline'
+                          }
+                        >
+                          {row.account.active ? 'Disable' : 'Enable'}
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {accountBalances.accounts.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="py-8 text-center text-[var(--text-secondary)]">
+                    No bank, cash, or petty cash accounts configured yet. Click &ldquo;Add Account&rdquo; to begin.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Concern Breakdown Chart (Preserved) */}
       <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-display font-bold">
-              Concern-Wise Revenue vs. Outflow (BDT Millions)
+              Concern-Wise Money In vs. Money Out (BDT Millions)
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Toggle &ldquo;Consolidated&rdquo; in the top bar or above to inspect all 4 MinMax Family concerns together with inter-company eliminations.
+              Toggle &ldquo;Consolidated View&rdquo; to inspect all 4 MinMax Family concerns together with inter-company eliminations.
             </p>
           </div>
           {canEditFinance && data.roleCapabilities.canViewConsolidatedGroup && (
             <button
               type="button"
               onClick={() => setShowInterCoModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] whitespace-nowrap shrink-0"
             >
               <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
-              <span>Record Inter-Company Elimination</span>
+              <span>Record Group Elimination</span>
             </button>
           )}
         </div>
 
-        <div className="h-60 w-full">
-          <ResponsiveContainer width="100%" height={240}>
+        <div className="h-56 w-full">
+          <ResponsiveContainer width="100%" height={224}>
             <BarChart data={breakdownData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#27272a' : '#e2e8f0'} />
               <XAxis dataKey="name" tick={{ fontSize: 11, fill: isDark ? '#a1a1aa' : '#475569' }} />
@@ -608,8 +1149,8 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
                 }}
               />
               <Legend wrapperStyle={{ fontSize: '12px' }} />
-              <Bar dataKey="RevenueM" name="Inflow / AR (M BDT)" fill="#375F9C" radius={[3, 3, 0, 0]} />
-              <Bar dataKey="OutflowM" name="Payables & OpEx (M BDT)" fill="#F97316" radius={[3, 3, 0, 0]} />
+              <Bar dataKey="RevenueM" name="Money In / Billed (M BDT)" fill="#375F9C" radius={[3, 3, 0, 0]} />
+              <Bar dataKey="OutflowM" name="Expenses & Bills (M BDT)" fill="#F97316" radius={[3, 3, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -620,19 +1161,25 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         <div className="flex flex-wrap gap-1.5 text-xs">
           {(
             [
-              { id: 'all', label: `All Entries (${entries.length})` },
-              { id: 'invoice_ar', label: 'Receivables (AR)' },
-              { id: 'collection', label: 'Collections' },
-              { id: 'bill_ap', label: 'Payables (AP)' },
-              { id: 'expense', label: 'Expenses' },
-              { id: 'intercompany', label: `Eliminations (${interCompanyTxs.length})` },
+              { id: 'all', label: `All Activity (${entries.length})` },
+              { id: 'money_in', label: isBn ? 'টাকা জমা (আয়)' : 'Money In (Income)' },
+              { id: 'money_out', label: isBn ? 'খরচ ও পেমেন্ট' : 'Money Out (Expenses)' },
+              { id: 'customer_bills', label: isBn ? 'কাস্টমার বিল' : 'Customer Bills' },
+              {
+                id: 'pending_md',
+                label: isBn
+                  ? `MD অনুমোদন বাকি (${accountBalances.pendingMdApprovalCount})`
+                  : `Pending MD Approval (${accountBalances.pendingMdApprovalCount})`,
+              },
+              { id: 'intercompany', label: `Group Eliminations (${interCompanyTxs.length})` },
             ] as const
           ).map((item) => (
             <button
               key={item.id}
               type="button"
+              data-testid={`finance-tab-${item.id}`}
               onClick={() => setTab(item.id)}
-              className={`px-3 py-1.5 rounded border whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded border whitespace-nowrap shrink-0 ${
                 tab === item.id
                   ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white font-semibold'
                   : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)]'
@@ -649,24 +1196,24 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
               <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2.5" aria-hidden="true" />
               <input
                 type="text"
-                aria-label="Search finance ledger"
+                aria-label="Search finance activity"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search entry, party, invoice..."
+                placeholder="Search party, account, ref..."
                 className="pl-8 pr-3 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-card)]"
               />
             </div>
             <select
-              aria-label="Filter ledger status"
+              aria-label="Filter transaction status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | FinanceEntryStatus)}
               className="px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-card)]"
             >
               <option value="all">All Statuses</option>
-              <option value="posted">Posted (Open)</option>
-              <option value="settled">Settled</option>
+              <option value="posted">Open / Pending Approval</option>
+              <option value="settled">Received / Paid</option>
               <option value="draft">Draft</option>
-              <option value="void">Void</option>
+              <option value="void">Cancelled / Rejected</option>
             </select>
           </div>
         )}
@@ -680,7 +1227,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         >
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1">
-              <span className="block text-[11px] text-[var(--text-secondary)] font-medium">From Date (Due / Ledger)</span>
+              <span className="block text-[11px] text-[var(--text-secondary)] font-medium">From Date</span>
               <input
                 type="date"
                 data-testid="finance-pdf-date-from"
@@ -702,7 +1249,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
               />
             </label>
             <label className="space-y-1">
-              <span className="block text-[11px] text-[var(--text-secondary)] font-medium">PDF Cost-Center Grouping</span>
+              <span className="block text-[11px] text-[var(--text-secondary)] font-medium">PDF Grouping</span>
               <select
                 data-testid="finance-pdf-group-by"
                 aria-label="PDF Cost-Center Grouping"
@@ -748,13 +1295,13 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         </div>
       )}
 
-      {/* Ledger Table OR Inter-Company Table */}
+      {/* Activity Table OR Inter-Company Table */}
       {tab === 'intercompany' ? (
         <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
           {!data.consolidatedMode ? (
             <div className="p-8 text-center text-xs text-[var(--text-secondary)] space-y-3">
               <div>
-                Inter-company elimination journal is active when <strong>Consolidated View</strong> is enabled (MD / Director / Internal Audit / IT Admin).
+                Group inter-company elimination records appear when <strong>Consolidated View</strong> is active (MD / Director / Internal Audit / IT Admin).
               </div>
               {data.roleCapabilities.canViewConsolidatedGroup && onToggleConsolidated && (
                 <button
@@ -803,88 +1350,161 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
       ) : (
         <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table data-testid="finance-transactions-table" className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]">
-                  <th className="py-2.5 px-4 font-semibold">Entry #</th>
-                  <th className="py-2.5 px-4 font-semibold">Type &amp; Entity</th>
-                  <th className="py-2.5 px-4 font-semibold">Counterparty &amp; Ref</th>
-                  <th className="py-2.5 px-4 font-semibold">Due Date</th>
-                  <th className="py-2.5 px-4 font-semibold text-right">Amount</th>
-                  <th className="py-2.5 px-4 font-semibold">Status</th>
-                  <th className="py-2.5 px-4 font-semibold text-right">Actions</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Ref # &amp; Date</th>
+                  <th className="py-2.5 px-3 font-semibold">Purpose</th>
+                  <th className="py-2.5 px-3 font-semibold">Party</th>
+                  <th className="py-2.5 px-3 font-semibold">Account</th>
+                  <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Amount</th>
+                  <th className="py-2.5 px-3 font-semibold">Status</th>
+                  <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {filteredEntries.map((item) => (
-                  <tr key={item.id} className="hover:bg-[var(--surface-elevated)]/50">
-                    <td className="py-2.5 px-4 font-mono font-semibold text-[var(--brand-interactive)] whitespace-nowrap">
-                      {item.entryNumber}
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <div className="font-semibold">{TYPE_LABELS[item.type]}</div>
-                      <div className="text-[11px] text-[var(--text-secondary)] font-mono">
-                        {item.companyId} · {item.category}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <div className="font-medium">{item.counterpartyName}</div>
-                      <div className="text-[11px] text-[var(--text-secondary)] truncate max-w-xs">
-                        {item.referenceNo} · {item.description}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-4 font-mono whitespace-nowrap">
-                      {formatDateDDMMYYYY(item.dueDate)}
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                      <div>{formatMoney(item.amountBdt, currency, data.exchangeRates)}</div>
-                      {item.vatBdt > 0 && (
-                        <div className="text-[10px] text-[var(--text-secondary)]">
-                          VAT: {formatMoney(item.vatBdt, currency, data.exchangeRates)}
+                {filteredEntries.map((item) => {
+                  const isIncome = isFinanceIncomeType(item.type);
+                  const isOutflow = isFinanceOutflowType(item.type);
+                  const pendingMd = isFinanceEntryPendingMdApproval(item);
+                  const friendlyStatus = formatFriendlyStatus(item);
+                  const accountLabel =
+                    item.accountName ||
+                    accountBalanceMap.get(item.accountId || '')?.account.name ||
+                    'Unassigned Account';
+
+                  return (
+                    <tr key={item.id} className="hover:bg-[var(--surface-elevated)]/50 align-top">
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="font-mono font-semibold text-[var(--brand-interactive)]">
+                          {item.entryNumber}
                         </div>
-                      )}
-                    </td>
-                    <td className={`py-2.5 px-4 font-mono uppercase whitespace-nowrap ${STATUS_CLASS[item.status]}`}>
-                      {item.status}
-                    </td>
-                    <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-2">
-                      {canEditFinance && item.status !== 'settled' && item.status !== 'void' && (
-                        <button
-                          type="button"
-                          onClick={() => void handleQuickEntryAction(item, 'settle')}
-                          className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:underline font-medium"
+                        <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                          {formatDateDDMMYYYY(item.dueDate)}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 max-w-[165px]">
+                        <div className="font-semibold text-[var(--text-primary)] truncate" title={`${formatFriendlyType(item)} · ${item.category}`}>
+                          {formatFriendlyType(item)} · {item.category}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-secondary)] truncate" title={`${item.referenceNo} · ${item.description}`}>
+                          {item.referenceNo} · {item.description}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 font-medium max-w-[135px] truncate" title={item.counterpartyName}>
+                        {item.counterpartyName}
+                      </td>
+                      <td className="py-2.5 px-3 max-w-[155px]">
+                        <div className="font-medium text-[var(--text-primary)] truncate" title={accountLabel}>
+                          {isIncome ? 'Into: ' : 'From: '}
+                          {accountLabel}
+                        </div>
+                        {item.accountType && (
+                          <div className="text-[11px] text-[var(--text-secondary)]">
+                            {FINANCE_ACCOUNT_TYPE_LABELS[item.accountType]}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        <div
+                          className={
+                            item.status === 'void'
+                              ? 'line-through text-[var(--text-secondary)]'
+                              : isIncome
+                              ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                              : 'text-[var(--text-primary)] font-semibold'
+                          }
                         >
-                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                          <span>Settle</span>
-                        </button>
-                      )}
-                      {canEditFinance && (
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(item)}
-                          className="inline-flex items-center gap-1 text-[var(--brand-interactive)] hover:underline font-medium"
-                        >
-                          <Edit3 className="w-3 h-3" aria-hidden="true" />
-                          <span>Edit</span>
-                        </button>
-                      )}
-                      {canEditFinance && item.status !== 'void' && (
-                        <button
-                          type="button"
-                          onClick={() => void handleQuickEntryAction(item, 'void')}
-                          className="text-rose-600 dark:text-rose-400 hover:underline"
-                        >
-                          Void
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                          {isIncome ? '+' : '-'}
+                          {formatMoney(item.amountBdt, currency, data.exchangeRates)}
+                        </div>
+                        {item.vatBdt > 0 && (
+                          <div className="text-[10px] text-[var(--text-secondary)]">
+                            VAT: {formatMoney(item.vatBdt, currency, data.exchangeRates)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 max-w-[165px]">
+                        <div className={friendlyStatus.cls}>{friendlyStatus.text}</div>
+                        {friendlyStatus.sub && (
+                          <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate" title={friendlyStatus.sub}>
+                            {friendlyStatus.sub}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <div className="flex flex-wrap justify-end items-center gap-x-2.5 gap-y-1">
+                          {canEditFinance && isIncome && item.status === 'posted' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleQuickEntryAction(item, 'settle')}
+                              className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:underline font-medium whitespace-nowrap shrink-0"
+                            >
+                              <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                              <span>Mark Received</span>
+                            </button>
+                          )}
+                          {canEditFinance && isOutflow && pendingMd && (
+                            isMd ? (
+                              <>
+                                <button
+                                  type="button"
+                                  data-testid={`finance-md-approve-${item.id}`}
+                                  onClick={() => void handleQuickEntryAction(item, 'md_approve_pay')}
+                                  className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:underline font-semibold whitespace-nowrap shrink-0"
+                                >
+                                  <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                  <span>MD Approve &amp; Pay</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleQuickEntryAction(item, 'reject')}
+                                  className="text-rose-600 dark:text-rose-400 hover:underline whitespace-nowrap shrink-0"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void handleQuickEntryAction(item, 'md_approve_pay')}
+                                title="Locked until Managing Director (MD) approves this payment"
+                                className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:underline font-medium whitespace-nowrap shrink-0"
+                              >
+                                <Lock className="w-3 h-3" aria-hidden="true" />
+                                <span>MD Locked</span>
+                              </button>
+                            )
+                          )}
+                          {canEditFinance && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(item)}
+                              className="inline-flex items-center gap-1 text-[var(--brand-interactive)] hover:underline font-medium whitespace-nowrap shrink-0"
+                            >
+                              <Edit3 className="w-3 h-3" aria-hidden="true" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                          {canEditFinance && item.status !== 'void' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleQuickEntryAction(item, 'void')}
+                              className="text-rose-600 dark:text-rose-400 hover:underline whitespace-nowrap shrink-0"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
 
                 {filteredEntries.length === 0 && (
                   <tr>
                     <td colSpan={7} className="py-10 text-center text-[var(--text-secondary)]">
-                      No finance ledger entries match the current entity scope or filter.
+                      No transactions match the current tab, search query, or date filter.
                     </td>
                   </tr>
                 )}
@@ -894,18 +1514,81 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         </div>
       )}
 
-      {/* Create / Edit Entry Modal */}
+      {/* Receive Money Into / Pay Money From Modal */}
       {showEntryModal && (
-        <div role="dialog" aria-modal="true" aria-label="Finance Ledger Entry Form" className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Record Money Movement"
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-lg rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-              <h2 className="text-base font-display font-bold">
-                {editingEntry ? `Edit ${editingEntry.entryNumber}` : `Post Finance Entry (${data.activeCompanyId})`}
-              </h2>
+              <div>
+                <h2 className="text-base font-display font-bold">
+                  {editingEntry
+                    ? `Edit ${editingEntry.entryNumber}`
+                    : flowDirection === 'in'
+                    ? isBn
+                      ? 'টাকা জমা নিন (Receive Money Into)'
+                      : 'Receive Money Into Account'
+                    : isBn
+                    ? 'খরচ / পেমেন্ট করুন (Pay Money From)'
+                    : 'Pay Money From Account'}
+                </h2>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  {flowDirection === 'in'
+                    ? 'টাকা কোন অ্যাকাউন্টে ঢুকবে · Select the Bank, Cash, or Petty Cash account receiving money.'
+                    : 'টাকা কোন অ্যাকাউন্ট থেকে যাবে · Select the account paying this expense (MD approval lock applies).'}
+                </p>
+              </div>
               <button type="button" onClick={() => setShowEntryModal(false)} aria-label="Close modal">
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {!editingEntry && (
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFlowDirection('in');
+                    setDraft((prev) => ({
+                      ...prev,
+                      type: 'collection',
+                      status: 'settled',
+                      category: RACK_INCOME_CATEGORIES[0],
+                    }));
+                  }}
+                  className={`py-1.5 px-3 rounded font-medium ${
+                    flowDirection === 'in'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Receive Money Into
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFlowDirection('out');
+                    setDraft((prev) => ({
+                      ...prev,
+                      type: 'expense',
+                      status: isMd ? 'settled' : 'posted',
+                      category: RACK_EXPENSE_CATEGORIES[0],
+                    }));
+                  }}
+                  className={`py-1.5 px-3 rounded font-medium ${
+                    flowDirection === 'out'
+                      ? 'bg-amber-600 text-white'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Pay Money From
+                </button>
+              </div>
+            )}
 
             <form
               onSubmit={(e) => {
@@ -915,49 +1598,134 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
               }}
               className="space-y-3 text-xs"
             >
+              {/* Required Account Routing Select */}
+              <label className="block space-y-1">
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {flowDirection === 'in'
+                    ? 'Receive Money Into (টাকা কোন অ্যাকাউন্টে ঢুকবে) *'
+                    : 'Pay Money From (টাকা কোন অ্যাকাউন্ট থেকে যাবে) *'}
+                </span>
+                <select
+                  required
+                  data-testid="finance-entry-account-select"
+                  value={draft.accountId}
+                  onChange={(e) => setDraft({ ...draft, accountId: e.target.value })}
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-medium"
+                >
+                  <option value="">-- Select Active Account --</option>
+                  {modalAccounts.map((acc) => {
+                    const bal = accountBalanceMap.get(acc.id)?.currentBalanceBdt ?? acc.openingBalanceBdt;
+                    return (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} ({FINANCE_ACCOUNT_TYPE_LABELS[acc.type]}) · Bal:{' '}
+                        {formatMoney(bal, currency, data.exchangeRates)}
+                        {!acc.active ? ' [INACTIVE]' : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1">
-                  <span className="text-[var(--text-secondary)]">Entry Type</span>
+                  <span className="text-[var(--text-secondary)]">Transaction Type</span>
                   <select
                     value={draft.type}
-                    onChange={(e) => setDraft({ ...draft, type: e.target.value as FinanceEntryType })}
+                    onChange={(e) => {
+                      const nextType = e.target.value as FinanceEntryType;
+                      const nextFlow: FlowDirection = isFinanceOutflowType(nextType) ? 'out' : 'in';
+                      setFlowDirection(nextFlow);
+                      setDraft({
+                        ...draft,
+                        type: nextType,
+                        status:
+                          nextType === 'collection'
+                            ? 'settled'
+                            : nextType === 'invoice_ar'
+                            ? 'posted'
+                            : isMd
+                            ? 'settled'
+                            : 'posted',
+                      });
+                    }}
                     className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
                   >
-                    <option value="invoice_ar">Receivable Invoice (AR)</option>
-                    <option value="collection">Customer Collection</option>
-                    <option value="bill_ap">Vendor Payable (AP)</option>
-                    <option value="expense">Operating Expense</option>
+                    {flowDirection === 'in' ? (
+                      <>
+                        <option value="collection">Money Received Now (Adds to Balance)</option>
+                        <option value="invoice_ar">Customer Bill (Collect Later)</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="expense">Direct Expense / Payment</option>
+                        <option value="bill_ap">Supplier Bill / Payable</option>
+                      </>
+                    )}
                   </select>
                 </label>
 
                 <label className="space-y-1">
-                  <span className="text-[var(--text-secondary)]">Status</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {flowDirection === 'in' ? 'Income Purpose' : 'Expense Purpose'}
+                  </span>
                   <select
-                    value={draft.status}
-                    onChange={(e) => setDraft({ ...draft, status: e.target.value as FinanceEntryStatus })}
+                    value={
+                      activeCategoryOptions.includes(draft.category as any)
+                        ? draft.category
+                        : 'custom'
+                    }
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        category: e.target.value === 'custom' ? '' : e.target.value,
+                      })
+                    }
                     className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
                   >
-                    <option value="posted">Posted (Active)</option>
-                    <option value="settled">Settled / Paid</option>
-                    <option value="draft">Draft</option>
+                    {activeCategoryOptions.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                    <option value="custom">Custom Category...</option>
                   </select>
                 </label>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1">
-                  <span className="text-[var(--text-secondary)]">Counterparty / Vendor / Client *</span>
+              {!activeCategoryOptions.includes(draft.category as any) && (
+                <label className="block space-y-1">
+                  <span className="text-[var(--text-secondary)]">Custom Category Name</span>
                   <input
                     required
+                    value={draft.category}
+                    onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                    placeholder="Enter purpose/category..."
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                  />
+                </label>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="text-[var(--text-secondary)]">
+                    {flowDirection === 'in' ? 'Client / Customer Name *' : 'Supplier / Payee Name *'}
+                  </span>
+                  <input
+                    required
+                    data-testid="finance-entry-party-input"
                     value={draft.counterpartyName}
                     onChange={(e) => setDraft({ ...draft, counterpartyName: e.target.value })}
-                    placeholder="e.g., BSRM Steels Ltd. or Walton Hi-Tech"
+                    placeholder={
+                      flowDirection === 'in'
+                        ? 'e.g., Walton Hi-Tech or Beximco Logistics'
+                        : 'e.g., Abul Khair Steel or Gazipur Transport'
+                    }
                     className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
                   />
                 </label>
 
                 <label className="space-y-1">
-                  <span className="text-[var(--text-secondary)]">Reference / Invoice #</span>
+                  <span className="text-[var(--text-secondary)]">Voucher / Challan / Invoice #</span>
                   <input
                     value={draft.referenceNo}
                     onChange={(e) => setDraft({ ...draft, referenceNo: e.target.value })}
@@ -971,6 +1739,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
                   <span className="text-[var(--text-secondary)]">Amount *</span>
                   <input
                     required
+                    data-testid="finance-entry-amount-input"
                     type="number"
                     min={1}
                     value={draft.amount}
@@ -991,28 +1760,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
                   </select>
                 </label>
                 <label className="space-y-1">
-                  <span className="text-[var(--text-secondary)]">VAT (BDT)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={draft.vatBdt}
-                    onChange={(e) => setDraft({ ...draft, vatBdt: Number(e.target.value || 0) })}
-                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-mono"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1">
-                  <span className="text-[var(--text-secondary)]">Cost / Revenue Category</span>
-                  <input
-                    value={draft.category}
-                    onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-[var(--text-secondary)]">Due / Settlement Date</span>
+                  <span className="text-[var(--text-secondary)]">Date</span>
                   <input
                     type="date"
                     value={draft.dueDate}
@@ -1022,14 +1770,42 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
                 </label>
               </div>
 
+              {flowDirection === 'out' && (
+                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3 space-y-2">
+                  {isMd ? (
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.status === 'settled'}
+                        onChange={(e) =>
+                          setDraft({ ...draft, status: e.target.checked ? 'settled' : 'posted' })
+                        }
+                      />
+                      <span className="font-medium text-[var(--text-primary)]">
+                        MD Approve &amp; Pay Immediately (Deducts from selected account now)
+                      </span>
+                    </label>
+                  ) : (
+                    <div className="flex items-start gap-2 text-amber-700 dark:text-amber-300">
+                      <Lock className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>
+                        <strong>MD Approval Lock:</strong> This payment will be saved as{' '}
+                        <em>Pending MD Approval</em>. Balance will only deduct once the Managing Director approves it.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <label className="block space-y-1">
-                <span className="text-[var(--text-secondary)]">Audit Description *</span>
+                <span className="text-[var(--text-secondary)]">Note / Work Details *</span>
                 <textarea
                   required
+                  data-testid="finance-entry-desc-input"
                   rows={2}
                   value={draft.description}
                   onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-                  placeholder="Describe work order, coil batch, or service milestone..."
+                  placeholder="Describe rack order, steel coil lot, or factory expense..."
                   className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
                 />
               </label>
@@ -1044,10 +1820,140 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
                 </button>
                 <button
                   type="submit"
+                  data-testid="finance-entry-submit-btn"
                   className="px-4 py-2 rounded text-white font-semibold"
                   style={{ backgroundColor: 'var(--brand-primary)' }}
                 >
-                  {editingEntry ? 'Save Ledger Changes' : 'Post Entry'}
+                  {editingEntry
+                    ? 'Save Changes'
+                    : flowDirection === 'in'
+                    ? draft.type === 'collection'
+                      ? 'Receive & Add Balance'
+                      : 'Save Customer Bill'
+                    : isMd && draft.status === 'settled'
+                    ? 'Approve & Deduct Balance'
+                    : 'Submit for MD Approval'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Custom Account Modal */}
+      {showAccountModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Manage Finance Account"
+          data-testid="finance-account-modal"
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+              <h2 className="text-base font-display font-bold">
+                {editingAccount
+                  ? `Edit Account: ${editingAccount.name}`
+                  : isBn
+                  ? 'নতুন অ্যাকাউন্ট যোগ করুন'
+                  : 'Add Bank / Cash / Petty Cash Account'}
+              </h2>
+              <button type="button" onClick={() => setShowAccountModal(false)} aria-label="Close modal">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setLastRetryAction(() => runSaveAccount);
+                void runSaveAccount();
+              }}
+              className="space-y-3 text-xs"
+            >
+              <label className="block space-y-1">
+                <span className="text-[var(--text-secondary)]">Account Name *</span>
+                <input
+                  required
+                  data-testid="finance-account-name-input"
+                  value={accountDraft.name}
+                  onChange={(e) => setAccountDraft({ ...accountDraft, name: e.target.value })}
+                  placeholder="e.g., Main Bank Account, Office Cash, Factory Petty Cash"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="text-[var(--text-secondary)]">Account Type *</span>
+                  <select
+                    data-testid="finance-account-type-select"
+                    value={accountDraft.type}
+                    onChange={(e) =>
+                      setAccountDraft({ ...accountDraft, type: e.target.value as FinanceAccountType })
+                    }
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                  >
+                    <option value="bank">Bank Account</option>
+                    <option value="cash">Cash Account</option>
+                    <option value="petty_cash">Petty Cash</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-[var(--text-secondary)]">Opening Balance (BDT) *</span>
+                  <input
+                    required
+                    data-testid="finance-account-opening-input"
+                    type="number"
+                    min={0}
+                    value={accountDraft.openingBalanceBdt}
+                    onChange={(e) =>
+                      setAccountDraft({
+                        ...accountDraft,
+                        openingBalanceBdt: Number(e.target.value || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-mono"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="text-[var(--text-secondary)]">Notes (Optional)</span>
+                <input
+                  value={accountDraft.notes}
+                  onChange={(e) => setAccountDraft({ ...accountDraft, notes: e.target.value })}
+                  placeholder="e.g., Gazipur factory daily expenses & coil bills"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                />
+              </label>
+
+              <label className="flex items-center gap-2 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="finance-account-active-checkbox"
+                  checked={accountDraft.active}
+                  onChange={(e) => setAccountDraft({ ...accountDraft, active: e.target.checked })}
+                />
+                <span>Active (Allow Receive Money Into &amp; Pay Money From this account)</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                <button
+                  type="button"
+                  onClick={() => setShowAccountModal(false)}
+                  className="px-4 py-2 rounded border border-[var(--border-subtle)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  data-testid="finance-account-submit-btn"
+                  className="px-4 py-2 rounded text-white font-semibold"
+                  style={{ backgroundColor: 'var(--brand-primary)' }}
+                >
+                  {editingAccount ? 'Save Account' : 'Create Account'}
                 </button>
               </div>
             </form>
@@ -1057,10 +1963,15 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
 
       {/* Inter-Company Elimination Modal */}
       {showInterCoModal && (
-        <div role="dialog" aria-modal="true" aria-label="Record Inter-Company Elimination" className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Record Inter-Company Elimination"
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
           <div className="w-full max-w-md rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-              <h2 className="text-base font-display font-bold">Record Inter-Company Elimination</h2>
+              <h2 className="text-base font-display font-bold">Record Group Elimination</h2>
               <button type="button" onClick={() => setShowInterCoModal(false)} aria-label="Close modal">
                 <X className="w-4 h-4" />
               </button>
