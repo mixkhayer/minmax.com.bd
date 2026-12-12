@@ -54,6 +54,7 @@ import {
   validateFinanceAccountDraft,
   validateFinanceAccountSelection,
   validateFinanceEntryDraft,
+  validateFinanceTransferDraft,
 } from '../core/financeLogic';
 import { logCommandFlow } from '../core/commandMonitor';
 import {
@@ -123,6 +124,15 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
   const [editingAccount, setEditingAccount] = useState<FinanceAccount | null>(null);
 
   const [showInterCoModal, setShowInterCoModal] = useState(false);
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const [transferDraft, setTransferDraft] = useState({
+    fromAccountId: '',
+    toAccountId: '',
+    amount: 50000,
+    referenceNo: '',
+    description: '',
+    dueDate: new Date().toISOString().slice(0, 10),
+  });
 
   const accounts = data.financeAccounts || [];
   const entries = data.financeEntries || [];
@@ -308,6 +318,110 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
       notes: account.notes || '',
     });
     setShowAccountModal(true);
+  }
+
+  function openTransferModal() {
+    const activeAccs = activeCompanyAccounts;
+    setTransferDraft({
+      fromAccountId: activeAccs[0]?.id || '',
+      toAccountId: activeAccs[1]?.id || activeAccs[0]?.id || '',
+      amount: 50000,
+      referenceNo: `TRF-MM-${new Date().getFullYear()}-${String(entries.length + 11).padStart(3, '0')}`,
+      description: 'Internal account transfer',
+      dueDate: new Date().toISOString().slice(0, 10),
+    });
+    setShowTransferModal(true);
+  }
+
+  async function runSaveTransfer() {
+    const ctxCheck = validateActionExecutionContext({
+      authenticated: Boolean(data.viewer?.id),
+      hasPermission: canEditFinance,
+      isReadOnly: data.roleCapabilities.isReadOnly,
+      permissionReason: 'Accounts & Finance or Executive permission required.',
+      activeCompanyId: data.activeCompanyId,
+      targetCompanyId: data.activeCompanyId,
+      consolidatedMode: data.consolidatedMode,
+      allowCrossCompany: data.roleCapabilities.canViewConsolidatedGroup,
+    });
+    if (!ctxCheck.ok) {
+      setActionStatus(createFailedStatus(ctxCheck.reason!, ctxCheck.code, false));
+      return;
+    }
+
+    const currentBalancesMap = new Map(
+      accountBalances.accounts.map((s) => [s.account.id, s.currentBalanceBdt])
+    );
+    const validation = validateFinanceTransferDraft({
+      companyId: data.activeCompanyId,
+      fromAccountId: transferDraft.fromAccountId,
+      toAccountId: transferDraft.toAccountId,
+      amount: transferDraft.amount,
+      accounts,
+      currentBalances: currentBalancesMap,
+    });
+    if (!validation.ok) {
+      setActionStatus(createFailedStatus(validation.reason!, 'VALIDATION_ERROR', false));
+      return;
+    }
+
+    setActionStatus(createProgressStatus(40, 'Executing internal account transfer...'));
+    try {
+      const fromAcc = accounts.find((a) => a.id === transferDraft.fromAccountId);
+      const toAcc = accounts.find((a) => a.id === transferDraft.toAccountId);
+      const res = await storageService.saveFinanceEntry({
+        companyId: data.activeCompanyId,
+        type: 'transfer',
+        accountId: transferDraft.fromAccountId,
+        toAccountId: transferDraft.toAccountId,
+        counterpartyName: `Transfer: ${fromAcc?.name || 'Source'} -> ${toAcc?.name || 'Destination'}`,
+        category: 'Account Transfer',
+        referenceNo: transferDraft.referenceNo.trim(),
+        description: transferDraft.description.trim(),
+        amount: Number(transferDraft.amount),
+        currency: currency,
+        amountBdt: Number(transferDraft.amount),
+        vatBdt: 0,
+        status: 'settled',
+        dueDate: transferDraft.dueDate,
+      });
+      onUpdated(res.bootstrap);
+      setShowTransferModal(false);
+      setActionStatus(
+        createDoneStatus(
+          `Successfully transferred BDT ${Number(transferDraft.amount).toLocaleString()} from "${fromAcc?.name}" to "${toAcc?.name}".`
+        )
+      );
+      logCommandFlow({
+        companyId: data.activeCompanyId,
+        module: 'Finance & Accounts',
+        command: `Internal Transfer: "${fromAcc?.name}" -> "${toAcc?.name}"`,
+        referenceNo: res.entry.entryNumber,
+        initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+        routedTo: `${toAcc?.name} (Internal Transfer)`,
+        approvedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+        actionTaken: 'Completed Transfer',
+        nextUser: 'Accounts & Balances Updated',
+        status: 'Approved',
+        progressPct: 100,
+        reason: `Transferred BDT ${Number(transferDraft.amount).toLocaleString()}.`,
+      });
+    } catch (err) {
+      const mapped = mapErrorToActionReason(err, 'Could not complete internal transfer.');
+      setActionStatus(createFailedStatus(mapped.reason, mapped.code, mapped.retryable));
+      logCommandFlow({
+        companyId: data.activeCompanyId,
+        module: 'Finance & Accounts',
+        command: `Internal Transfer Failed`,
+        initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+        routedTo: 'Finance & Accounts',
+        approvedBy: 'System Validator',
+        actionTaken: 'Failed',
+        nextUser: `Returned to ${data.viewer.nameEn}`,
+        status: 'Failed',
+        reason: mapped.reason,
+      });
+    }
   }
 
   async function runSaveAccount() {
@@ -893,7 +1007,16 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 whitespace-nowrap shrink-0"
               >
                 <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{isBn ? 'খরচ / পেমেন্ট করুন' : 'Pay Money From'}</span>
+                <span>Pay Money From</span>
+              </button>
+              <button
+                type="button"
+                data-testid="finance-transfer-money-btn"
+                onClick={openTransferModal}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md border border-[var(--brand-primary)]/40 bg-[var(--brand-primary)]/10 text-[var(--brand-interactive)] hover:bg-[var(--brand-primary)]/20 whitespace-nowrap shrink-0"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Transfer Money</span>
               </button>
               <button
                 type="button"
@@ -903,7 +1026,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
                 style={{ backgroundColor: 'var(--brand-primary)' }}
               >
                 <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{isBn ? 'টাকা জমা নিন' : 'Receive Money Into'}</span>
+                <span>Receive Money Into</span>
               </button>
             </>
           )}
@@ -1797,6 +1920,34 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
                 </div>
               )}
 
+              {draft.accountId && (
+                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3 space-y-1 font-mono text-xs">
+                  <div className="text-[var(--text-secondary)] font-sans font-semibold">Live Balance Visualization:</div>
+                  <div className="flex justify-between text-[var(--text-primary)]">
+                    <span>Current Balance:</span>
+                    <span className="font-bold">{formatMoney(accountBalanceMap.get(draft.accountId)?.currentBalanceBdt ?? 0, currency, data.exchangeRates)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>{flowDirection === 'in' ? 'Incoming Credit (+):' : 'Payment Outflow (-):'}</span>
+                    <span className={flowDirection === 'in' ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold'}>
+                      {flowDirection === 'in' ? '+' : '-'}{formatMoney(Number(draft.amount || 0), currency, data.exchangeRates)}
+                    </span>
+                  </div>
+                  <div className="border-t border-[var(--border-subtle)] pt-1 flex justify-between font-bold">
+                    <span>Projected Balance:</span>
+                    <span className={flowDirection === 'in' ? 'text-emerald-600 dark:text-emerald-400' : (accountBalanceMap.get(draft.accountId)?.currentBalanceBdt ?? 0) - Number(draft.amount || 0) < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--brand-interactive)]'}>
+                      {formatMoney(
+                        flowDirection === 'in'
+                          ? (accountBalanceMap.get(draft.accountId)?.currentBalanceBdt ?? 0) + Number(draft.amount || 0)
+                          : (accountBalanceMap.get(draft.accountId)?.currentBalanceBdt ?? 0) - Number(draft.amount || 0),
+                        currency,
+                        data.exchangeRates
+                      )}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               <label className="block space-y-1">
                 <span className="text-[var(--text-secondary)]">Note / Work Details *</span>
                 <textarea
@@ -1833,6 +1984,153 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
                     : isMd && draft.status === 'settled'
                     ? 'Approve & Deduct Balance'
                     : 'Submit for MD Approval'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Transfer Money Modal */}
+      {showTransferModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Transfer Money Between Accounts"
+          data-testid="finance-transfer-modal"
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-lg rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+              <div>
+                <h2 className="text-base font-display font-bold">Transfer Money Between Accounts</h2>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  Move funds instantly between active bank, cash, or petty cash accounts without inflating revenue or expenses.
+                </p>
+              </div>
+              <button type="button" onClick={() => setShowTransferModal(false)} aria-label="Close modal">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setLastRetryAction(() => runSaveTransfer);
+                void runSaveTransfer();
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="font-semibold text-[var(--text-primary)]">From Account (Source) *</span>
+                  <select
+                    required
+                    data-testid="transfer-from-account-select"
+                    value={transferDraft.fromAccountId}
+                    onChange={(e) => setTransferDraft({ ...transferDraft, fromAccountId: e.target.value })}
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-medium"
+                  >
+                    <option value="">-- Select Source Account --</option>
+                    {activeCompanyAccounts.map((acc) => {
+                      const bal = accountBalanceMap.get(acc.id)?.currentBalanceBdt ?? acc.openingBalanceBdt;
+                      return (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.name} ({FINANCE_ACCOUNT_TYPE_LABELS[acc.type]}) · Bal: {formatMoney(bal, currency, data.exchangeRates)}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="font-semibold text-[var(--text-primary)]">To Account (Destination) *</span>
+                  <select
+                    required
+                    data-testid="transfer-to-account-select"
+                    value={transferDraft.toAccountId}
+                    onChange={(e) => setTransferDraft({ ...transferDraft, toAccountId: e.target.value })}
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-medium"
+                  >
+                    <option value="">-- Select Destination Account --</option>
+                    {activeCompanyAccounts
+                      .filter((acc) => acc.id !== transferDraft.fromAccountId)
+                      .map((acc) => {
+                        const bal = accountBalanceMap.get(acc.id)?.currentBalanceBdt ?? acc.openingBalanceBdt;
+                        return (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.name} ({FINANCE_ACCOUNT_TYPE_LABELS[acc.type]}) · Bal: {formatMoney(bal, currency, data.exchangeRates)}
+                          </option>
+                        );
+                      })}
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="text-[var(--text-secondary)]">Transfer Amount (BDT) *</span>
+                  <input
+                    required
+                    data-testid="transfer-amount-input"
+                    type="number"
+                    min={1}
+                    value={transferDraft.amount}
+                    onChange={(e) => setTransferDraft({ ...transferDraft, amount: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-mono"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[var(--text-secondary)]">Transfer Date</span>
+                  <input
+                    type="date"
+                    value={transferDraft.dueDate}
+                    onChange={(e) => setTransferDraft({ ...transferDraft, dueDate: e.target.value })}
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-mono"
+                  />
+                </label>
+              </div>
+
+              {transferDraft.fromAccountId && transferDraft.toAccountId && (
+                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3 space-y-1.5 font-mono text-xs">
+                  <div className="text-[var(--text-secondary)] font-sans font-semibold">Transfer Live Visual Impact:</div>
+                  <div className="flex justify-between text-amber-600 dark:text-amber-400">
+                    <span>From ({accounts.find(a => a.id === transferDraft.fromAccountId)?.name}):</span>
+                    <span>-{formatMoney(Number(transferDraft.amount || 0), currency, data.exchangeRates)} to New Bal: {formatMoney((accountBalanceMap.get(transferDraft.fromAccountId)?.currentBalanceBdt ?? 0) - Number(transferDraft.amount || 0), currency, data.exchangeRates)}</span>
+                  </div>
+                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                    <span>To ({accounts.find(a => a.id === transferDraft.toAccountId)?.name}):</span>
+                    <span>+{formatMoney(Number(transferDraft.amount || 0), currency, data.exchangeRates)} to New Bal: {formatMoney((accountBalanceMap.get(transferDraft.toAccountId)?.currentBalanceBdt ?? 0) + Number(transferDraft.amount || 0), currency, data.exchangeRates)}</span>
+                  </div>
+                </div>
+              )}
+
+              <label className="block space-y-1">
+                <span className="text-[var(--text-secondary)]">Reference / Note *</span>
+                <input
+                  required
+                  value={transferDraft.description}
+                  onChange={(e) => setTransferDraft({ ...transferDraft, description: e.target.value })}
+                  placeholder="e.g., Bank cash withdrawal for petty box top-up"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                />
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                <button
+                  type="button"
+                  onClick={() => setShowTransferModal(false)}
+                  className="px-4 py-2 rounded border border-[var(--border-subtle)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  data-testid="transfer-submit-btn"
+                  className="px-4 py-2 rounded text-white font-semibold"
+                  style={{ backgroundColor: 'var(--brand-primary)' }}
+                >
+                  Execute Transfer
                 </button>
               </div>
             </form>

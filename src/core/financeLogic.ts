@@ -181,6 +181,7 @@ const FINANCE_TYPE_LABEL_MAP: Record<FinanceEntry['type'], string> = {
   bill_ap: 'Payable (AP)',
   expense: 'OpEx',
   journal: 'Journal',
+  transfer: 'Internal Transfer',
 };
 
 export function deriveFinanceCostCenter(
@@ -504,24 +505,32 @@ export function computeAccountBalances(
     let pendingCount = 0;
 
     for (const e of entries) {
-      if (e.accountId !== account.id) continue;
       if (e.status === 'void' || e.status === 'draft') continue;
       const amt = Number(e.amountBdt || 0);
-      if (isFinanceIncomeType(e.type)) {
-        if (e.status === 'settled') {
-          totalInflowBdt += amt;
-          settledCount += 1;
-        } else {
-          pendingCount += 1;
-        }
-      } else if (isFinanceOutflowType(e.type)) {
-        if (isFinanceOutflowDeductible(e)) {
+      if (e.accountId === account.id) {
+        if (isFinanceIncomeType(e.type)) {
+          if (e.status === 'settled') {
+            totalInflowBdt += amt;
+            settledCount += 1;
+          } else {
+            pendingCount += 1;
+          }
+        } else if (isFinanceOutflowType(e.type)) {
+          if (isFinanceOutflowDeductible(e)) {
+            totalOutflowBdt += amt;
+            settledCount += 1;
+          } else if (e.status === 'posted') {
+            pendingOutflowBdt += amt;
+            pendingCount += 1;
+          }
+        } else if (e.type === 'transfer') {
           totalOutflowBdt += amt;
           settledCount += 1;
-        } else if (e.status === 'posted') {
-          pendingOutflowBdt += amt;
-          pendingCount += 1;
         }
+      }
+      if (e.type === 'transfer' && e.toAccountId === account.id) {
+        totalInflowBdt += amt;
+        settledCount += 1;
       }
     }
 
@@ -741,6 +750,45 @@ export function resolveFinancePaymentExecution(input: {
         ? null
         : 'Locked for payment until Managing Director (MD) approves deduction.',
   };
+}
+
+export function validateFinanceTransferDraft(input: {
+  companyId: string;
+  fromAccountId: string;
+  toAccountId: string;
+  amount: number;
+  accounts: FinanceAccount[];
+  currentBalances: Map<string, number>;
+}): { ok: boolean; reason?: string } {
+  if (!input.fromAccountId) {
+    return { ok: false, reason: 'Select source account (From Account).' };
+  }
+  if (!input.toAccountId) {
+    return { ok: false, reason: 'Select destination account (To Account).' };
+  }
+  if (input.fromAccountId === input.toAccountId) {
+    return { ok: false, reason: 'From Account and To Account must be different accounts.' };
+  }
+  const amt = Number(input.amount);
+  if (!Number.isFinite(amt) || amt <= 0) {
+    return { ok: false, reason: 'Transfer amount must be greater than zero.' };
+  }
+  const fromAcc = input.accounts.find((a) => a.id === input.fromAccountId && a.companyId === input.companyId);
+  const toAcc = input.accounts.find((a) => a.id === input.toAccountId && a.companyId === input.companyId);
+  if (!fromAcc || !toAcc) {
+    return { ok: false, reason: 'Selected accounts do not belong to the active company.' };
+  }
+  if (!fromAcc.active || !toAcc.active) {
+    return { ok: false, reason: 'Both accounts must be active to perform an internal transfer.' };
+  }
+  const available = input.currentBalances.get(fromAcc.id) ?? fromAcc.openingBalanceBdt;
+  if (amt > available) {
+    return {
+      ok: false,
+      reason: `Insufficient balance in source account "${fromAcc.name}" (Available: BDT ${available.toLocaleString()}, Required: BDT ${amt.toLocaleString()}).`,
+    };
+  }
+  return { ok: true };
 }
 
 

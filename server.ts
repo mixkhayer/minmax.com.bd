@@ -82,6 +82,7 @@ import {
   resolveBlogSaveTransition,
 } from './src/core/cmsWorkflow';
 import {
+  computeAccountBalances,
   resolveFinancePaymentExecution,
   validateFinanceAccountDraft,
   validateFinanceAccountSelection,
@@ -4148,6 +4149,89 @@ async function startServer() {
     }
 
     const nextType: FinanceEntryType = (body.type as FinanceEntryType) || existing?.type || 'collection';
+
+    if (nextType === 'transfer') {
+      const fromAccId = body.accountId;
+      const toAccId = body.toAccountId;
+      const transferAmt = Number(body.amount || 0);
+      const fromAcc = accounts.find((a) => a.id === fromAccId && a.companyId === resolvedCompanyId);
+      const toAcc = accounts.find((a) => a.id === toAccId && a.companyId === resolvedCompanyId);
+      if (!fromAcc || !toAcc) {
+        res.status(400).json({ error: 'Select valid source and destination accounts.', code: 'VALIDATION_ERROR' });
+        return;
+      }
+      if (fromAcc.id === toAcc.id) {
+        res.status(400).json({ error: 'From Account and To Account must be different accounts.', code: 'VALIDATION_ERROR' });
+        return;
+      }
+      if (!fromAcc.active || !toAcc.active) {
+        res.status(400).json({ error: 'Both accounts must be active for internal transfer.', code: 'VALIDATION_ERROR' });
+        return;
+      }
+      const balances = computeAccountBalances(accounts, entries);
+      const fromSummary = balances.accounts.find((s: any) => s.account.id === fromAcc.id);
+      const available = fromSummary ? fromSummary.currentBalanceBdt : fromAcc.openingBalanceBdt;
+      if (transferAmt <= 0) {
+        res.status(400).json({ error: 'Transfer amount must be greater than zero.', code: 'VALIDATION_ERROR' });
+        return;
+      }
+      if (transferAmt > available) {
+        res.status(400).json({
+          error: `Insufficient balance in source account "${fromAcc.name}" (Available: BDT ${available.toLocaleString()}, Required: BDT ${transferAmt.toLocaleString()}).`,
+          code: 'INSUFFICIENT_BALANCE',
+        });
+        return;
+      }
+
+      const entryNumber = `TRF-2026-${String(entries.length + 101).padStart(3, '0')}`;
+      const newEntry: FinanceEntry = {
+        id: `fin-${Date.now()}`,
+        entryNumber,
+        companyId: resolvedCompanyId,
+        type: 'transfer',
+        counterpartyName: String(body.counterpartyName || 'Internal Transfer').trim(),
+        category: String(body.category || 'Account Transfer').trim(),
+        referenceNo: String(body.referenceNo || `TRF-${Date.now().toString().slice(-6)}`).trim(),
+        description: String(body.description || `Transfer from ${fromAcc.name} to ${toAcc.name}`).trim(),
+        amount: transferAmt,
+        currency: 'BDT',
+        amountBdt: transferAmt,
+        vatBdt: 0,
+        status: 'settled',
+        dueDate: body.dueDate || now.slice(0, 10),
+        settledAt: now.slice(0, 10),
+        accountId: fromAcc.id,
+        accountName: fromAcc.name,
+        accountType: fromAcc.type,
+        toAccountId: toAcc.id,
+        toAccountName: toAcc.name,
+        approvalStatus: 'md_approved',
+        approvedById: viewer.id,
+        approvedByName: viewer.nameEn,
+        approvedAt: now,
+        mdApprovalLockReason: null,
+        createdById: viewer.id,
+        createdByName: viewer.nameEn,
+        createdAt: now,
+        updatedAt: now,
+        syncStatus: 'synced',
+      };
+
+      db.financeEntries = [newEntry, ...entries];
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: 'CREATE',
+        entityType: 'FinanceEntry',
+        entityId: newEntry.id,
+        summary: `[${resolvedCompanyId}] Internal Transfer BDT ${transferAmt.toLocaleString()} from "${fromAcc.name}" to "${toAcc.name}".`,
+      });
+      saveDb(db);
+      res.status(201).json({ entry: newEntry, bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId) });
+      return;
+    }
+
     const targetAccountId = body.accountId !== undefined ? body.accountId : existing?.accountId;
     const accCheck = validateFinanceAccountSelection({
       companyId: resolvedCompanyId,

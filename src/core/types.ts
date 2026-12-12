@@ -815,7 +815,7 @@ export interface FinanceAccount extends BaseEntity {
   notes?: string;
 }
 
-export type FinanceEntryType = 'invoice_ar' | 'bill_ap' | 'expense' | 'collection' | 'journal';
+export type FinanceEntryType = 'invoice_ar' | 'bill_ap' | 'expense' | 'collection' | 'journal' | 'transfer';
 export type FinanceEntryStatus = 'draft' | 'posted' | 'settled' | 'void';
 
 export interface FinanceEntry extends BaseEntity {
@@ -836,6 +836,8 @@ export interface FinanceEntry extends BaseEntity {
   accountId?: string | null;
   accountName?: string | null;
   accountType?: FinanceAccountType | null;
+  toAccountId?: string | null;
+  toAccountName?: string | null;
   approvalStatus?: FinanceApprovalStatus;
   approvedById?: string | null;
   approvedByName?: string | null;
