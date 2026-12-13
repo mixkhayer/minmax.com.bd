@@ -10,12 +10,14 @@ import {
   Save,
   Search,
   Settings2,
+  Sliders,
   Trash2,
   Upload,
   Users,
 } from 'lucide-react';
 import { HrPerformanceDashboard } from './HrPerformanceDashboard';
 import { DEFAULT_CAREER_FORM_CONFIG } from '../config/company';
+import { logCommandFlow } from '../core/commandMonitor';
 import {
   CareerCustomField,
   CareerDocumentSlot,
@@ -24,6 +26,7 @@ import {
   JobApplicant,
   JobOpening,
   Language,
+  PayrollPolicyComponent,
   ThemeMode,
 } from '../core/types';
 import { formatDateDDMMYYYY } from '../core/locale';
@@ -36,7 +39,7 @@ interface HrCareersModuleViewProps {
   onUpdated: (payload: ErpBootstrapPayload) => void;
 }
 
-type HrTab = 'performance' | 'applicants' | 'form-builder' | 'jobs';
+type HrTab = 'performance' | 'applicants' | 'form-builder' | 'jobs' | 'payroll-policy';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -101,6 +104,59 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
   const [requirementsText, setRequirementsText] = useState(
     'Bachelor / Diploma in relevant discipline\nStrong domain & safety execution'
   );
+
+  const [newPolicyName, setNewPolicyName] = useState('');
+  const [newPolicyType, setNewPolicyType] = useState<'allowance' | 'deduction' | 'bonus'>('allowance');
+  const [newTargetUnit, setNewTargetUnit] = useState('HQ');
+  const [newCalcType, setNewCalcType] = useState<'percentage_basic' | 'percentage_gross' | 'fixed_bdt' | 'kpi_slab'>('fixed_bdt');
+  const [newAmountOrRate, setNewAmountOrRate] = useState<number>(2000);
+  const [newFrequency, setNewFrequency] = useState<'monthly' | 'festival' | 'on_demand'>('monthly');
+  const [newEffectiveDate, setNewEffectiveDate] = useState(new Date().toISOString().slice(0, 10));
+  const [newNotes, setNewNotes] = useState('');
+
+  async function handleSavePayrollPolicy(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canEditHr) {
+      setErr('Unauthorized: MD or HR Admin authorization required to save custom payroll policies.');
+      return;
+    }
+    setSaving(true);
+    setMsg(null);
+    setErr(null);
+    try {
+      const payload: Partial<PayrollPolicyComponent> = {
+        name: newPolicyName.trim(),
+        type: newPolicyType,
+        targetUnit: newTargetUnit,
+        calculationType: newCalcType,
+        amountOrRate: Number(newAmountOrRate) || 0,
+        frequency: newFrequency,
+        effectiveDate: newEffectiveDate,
+        active: true,
+        notes: newNotes.trim(),
+      };
+      const res = await storageService.savePayrollPolicy(payload);
+      onUpdated(res.bootstrap);
+      setMsg(`Successfully created/updated custom payroll policy "${newPolicyName.trim()}".`);
+      setNewPolicyName('');
+      setNewNotes('');
+      logCommandFlow({
+        module: 'Finance & Accounts',
+        command: `Save Custom Payroll Policy (${newPolicyType.toUpperCase()})`,
+        initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+        routedTo: 'Payroll & Compensation Desk',
+        approvedBy: data.viewer.nameEn,
+        actionTaken: 'Created Benefit Policy',
+        nextUser: 'HR & Payroll Desk',
+        status: 'Approved',
+        reason: `Policy: ${payload.name}, Target: ${payload.targetUnit}, Formula: ${payload.calculationType}`,
+      });
+    } catch (error) {
+      setErr((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const filteredApplicants = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -301,6 +357,18 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
             <Briefcase className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Open Jobs ({data.jobOpenings.length})</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('payroll-policy')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              tab === 'payroll-policy'
+                ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-sm'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Payroll Policies &amp; Benefits ({(data.payrollPolicies || []).length})</span>
+          </button>
         </div>
       </div>
 
@@ -346,6 +414,187 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
 
       {/* TAB 0: Visual HR Performance Dashboard */}
       {tab === 'performance' && <HrPerformanceDashboard data={data} theme={theme} />}
+
+      {/* TAB: PAYROLL POLICIES & BENEFIT BUILDER */}
+      {tab === 'payroll-policy' && (
+        <div className="space-y-6">
+          <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-4">
+            <div>
+              <h2 className="text-base font-display font-bold">Dynamic Custom Allowance, Deduction &amp; Bonus Builder</h2>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                MD &amp; Authorized HR Management Policy Builder — Configure custom allowances (Mobile Bill, TA, DA, Lunch, Medical, House Rent), deductions (Security Deposit / Retention Fund, Advance Recovery), and bonuses (Festival, KPI Performance, Attendance Bonus) for MinMax Rack Industry Ltd.
+              </p>
+            </div>
+
+            {!canEditHr ? (
+              <div className="p-4 rounded border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs">
+                Authorization required: Only MD, Director, and HR Admin can create or modify custom benefit and payroll policies.
+              </div>
+            ) : (
+              <form onSubmit={handleSavePayrollPolicy} className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Policy / Benefit Name *</span>
+                    <input
+                      required
+                      value={newPolicyName}
+                      onChange={(e) => setNewPolicyName(e.target.value)}
+                      placeholder="e.g., Eid-ul-Adha Festival Bonus / Mobile Allowance"
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Component Type *</span>
+                    <select
+                      value={newPolicyType}
+                      onChange={(e) => setNewPolicyType(e.target.value as any)}
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                    >
+                      <option value="allowance">Allowance (e.g., House Rent, Medical)</option>
+                      <option value="deduction">Deduction (e.g., Security Deposit, Advance)</option>
+                      <option value="bonus">Bonus / Incentive (e.g., Festival, KPI, Attendance)</option>
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Target Unit / Grade *</span>
+                    <select
+                      value={newTargetUnit}
+                      onChange={(e) => setNewTargetUnit(e.target.value)}
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                    >
+                      <option value="All">All Employees &amp; Workers</option>
+                      <option value="HQ">HQ / Executive Staff</option>
+                      <option value="Factory / Worker">Factory / Worker / Plant Staff</option>
+                      <option value="Grade A Engineers">Grade A Engineers</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Calculation Formula *</span>
+                    <select
+                      value={newCalcType}
+                      onChange={(e) => setNewCalcType(e.target.value as any)}
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                    >
+                      <option value="fixed_bdt">Fixed BDT Amount</option>
+                      <option value="percentage_basic">% of Basic Salary</option>
+                      <option value="percentage_gross">% of Gross Salary</option>
+                      <option value="kpi_slab">KPI Score Slab (&gt;=90% / 80-89%)</option>
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Amount / Rate Value *</span>
+                    <input
+                      required
+                      type="number"
+                      min={0}
+                      value={newAmountOrRate}
+                      onChange={(e) => setNewAmountOrRate(Number(e.target.value) || 0)}
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-mono"
+                      placeholder="e.g., 2000 or 10 (%)"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Frequency *</span>
+                    <select
+                      value={newFrequency}
+                      onChange={(e) => setNewFrequency(e.target.value as any)}
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                    >
+                      <option value="monthly">Monthly (Auto in Payroll)</option>
+                      <option value="festival">Festival / Scheduled Event</option>
+                      <option value="on_demand">On-Demand / Quarterly</option>
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Effective Date *</span>
+                    <input
+                      type="date"
+                      value={newEffectiveDate}
+                      onChange={(e) => setNewEffectiveDate(e.target.value)}
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-mono"
+                    />
+                  </label>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="font-semibold">Eligibility &amp; Notes (Tenure / KPI Slabs)</span>
+                  <input
+                    value={newNotes}
+                    onChange={(e) => setNewNotes(e.target.value)}
+                    placeholder="e.g., Minimum 6 months tenure required; waives late penalty on approval."
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+                  />
+                </label>
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-4 py-2 rounded text-xs font-semibold text-white bg-[var(--brand-primary)] hover:opacity-90"
+                  >
+                    {saving ? 'Saving Policy...' : 'Save &amp; Activate Payroll Policy'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Configured Policies Table */}
+          <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-3">
+            <h3 className="text-sm font-display font-bold">Active Custom Allowance, Deduction &amp; Bonus Policies ({(data.payrollPolicies || []).length})</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[var(--surface-canvas)] text-[var(--text-secondary)] uppercase tracking-wider text-[10px] border-b border-[var(--border-subtle)]">
+                  <tr>
+                    <th className="py-2.5 px-3">Policy Name</th>
+                    <th className="py-2.5 px-3">Type</th>
+                    <th className="py-2.5 px-3">Target Unit</th>
+                    <th className="py-2.5 px-3">Formula &amp; Value</th>
+                    <th className="py-2.5 px-3">Frequency</th>
+                    <th className="py-2.5 px-3">Effective Date</th>
+                    <th className="py-2.5 px-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {(data.payrollPolicies || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-6 text-center text-[var(--text-secondary)]">
+                        No custom payroll policies configured yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    (data.payrollPolicies || []).map((p) => (
+                      <tr key={p.id} className="hover:bg-[var(--surface-elevated)]">
+                        <td className="py-2.5 px-3 font-semibold text-[var(--text-primary)]">{p.name}</td>
+                        <td className="py-2.5 px-3 uppercase font-mono text-[11px] text-[var(--brand-interactive)]">{p.type}</td>
+                        <td className="py-2.5 px-3">{p.targetUnit}</td>
+                        <td className="py-2.5 px-3 font-mono">
+                          {p.calculationType === 'fixed_bdt' ? `BDT ${p.amountOrRate.toLocaleString()}` : `${p.amountOrRate}% (${p.calculationType})`}
+                        </td>
+                        <td className="py-2.5 px-3 capitalize">{p.frequency}</td>
+                        <td className="py-2.5 px-3 font-mono">{p.effectiveDate}</td>
+                        <td className="py-2.5 px-3">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${p.active ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-zinc-500/10 text-zinc-500'}`}>
+                            {p.active ? 'Active' : 'Inactive'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: Applicants & Uploaded Documents */}
       {tab === 'applicants' && (
