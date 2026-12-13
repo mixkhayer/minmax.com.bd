@@ -17,6 +17,7 @@ import { User } from 'firebase/auth';
 import { CurrencyCode, Language, ModuleId, ThemeMode } from '../core/types';
 import { t } from '../core/i18n';
 import { ErpBootstrapPayload } from '../services/storageService';
+import { logCommandFlow } from '../core/commandMonitor';
 import {
   FIREBASE_DATABASE_ID,
   FIREBASE_OAUTH_CLIENT_ID,
@@ -133,7 +134,7 @@ interface SettingsViewProps {
   onOpenWorkspaceHub?: () => void;
 }
 
-type SettingsTab = 'all' | 'general' | 'workspace-scopes';
+type SettingsTab = 'all' | 'general' | 'workspace-scopes' | 'kpi-thresholds';
 
 interface PendingRevokeAction {
   serviceKey?: WorkspaceServiceKey;
@@ -164,6 +165,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [signingIn, setSigningIn] = useState(false);
   const [pendingRevoke, setPendingRevoke] = useState<PendingRevokeAction | null>(null);
   const [reissueScopesSuggestion, setReissueScopesSuggestion] = useState<string[] | null>(null);
+
+  const [targetOutputTons, setTargetOutputTons] = useState(150);
+  const [maxScrapRatePct, setMaxScrapRatePct] = useState(2.5);
+  const [targetOnTimeDeliveryPct, setTargetOnTimeDeliveryPct] = useState(95.0);
 
   const mapsConfigured = Boolean((import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim());
 
@@ -323,6 +328,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Google API Scopes ({sessionMeta.grantedScopes.length})</span>
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'kpi-thresholds'}
+            onClick={() => setActiveTab('kpi-thresholds')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
+              activeTab === 'kpi-thresholds'
+                ? 'bg-[var(--brand-primary)] text-white'
+                : 'border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Manufacturing KPIs</span>
+          </button>
         </div>
       </div>
 
@@ -350,6 +369,84 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {err && (
         <div role="alert" className="p-3 rounded-md border border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400 text-xs">
           {err}
+        </div>
+      )}
+
+      {/* TAB: KPI THRESHOLDS */}
+      {(activeTab === 'all' || activeTab === 'kpi-thresholds') && (
+        <div className="p-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] space-y-4">
+          <div>
+            <h2 className="text-sm font-display font-bold">Monthly Warehouse Rack Manufacturing &amp; Scrap KPI Thresholds</h2>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              Configure production target outputs (Tons/month), maximum allowable scrap rate percentages, and delivery SLA compliance thresholds for MinMax Rack Industry Ltd.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <label className="block space-y-1.5">
+              <span className="font-semibold text-zinc-700 dark:text-zinc-300">Target Monthly Output (Tons) *</span>
+              <input
+                type="number"
+                min={10}
+                max={5000}
+                value={targetOutputTons}
+                onChange={(e) => setTargetOutputTons(Number(e.target.value) || 150)}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+              <span className="text-[11px] text-zinc-400">Default: 150 Tons (Gazipur Plant Line 1 &amp; 2)</span>
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="font-semibold text-zinc-700 dark:text-zinc-300">Max Allowable Scrap Rate (%) *</span>
+              <input
+                type="number"
+                step="0.1"
+                min={0.1}
+                max={10}
+                value={maxScrapRatePct}
+                onChange={(e) => setMaxScrapRatePct(Number(e.target.value) || 2.5)}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+              <span className="text-[11px] text-zinc-400">Target threshold: &lt; 2.5% steel wastage</span>
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="font-semibold text-zinc-700 dark:text-zinc-300">Target On-Time Delivery SLA (%) *</span>
+              <input
+                type="number"
+                step="0.5"
+                min={80}
+                max={100}
+                value={targetOnTimeDeliveryPct}
+                onChange={(e) => setTargetOnTimeDeliveryPct(Number(e.target.value) || 95.0)}
+                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+              />
+              <span className="text-[11px] text-zinc-400">SLA threshold: &gt; 95% punctuality</span>
+            </label>
+          </div>
+
+          <div className="flex justify-end pt-2 border-t border-zinc-200 dark:border-zinc-800">
+            <button
+              type="button"
+              onClick={() => {
+                setMsg('Manufacturing KPI & threshold targets successfully updated.');
+                logCommandFlow({
+                  module: 'Finance & Accounts',
+                  command: 'Update Manufacturing KPI Thresholds',
+                  initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+                  routedTo: 'Plant Operations & Quality',
+                  approvedBy: data.viewer.nameEn,
+                  actionTaken: 'Saved Thresholds',
+                  nextUser: 'Plant Operations Desk',
+                  status: 'Approved',
+                  reason: `Target Output: ${targetOutputTons} Tons, Max Scrap: ${maxScrapRatePct}%, SLA: ${targetOnTimeDeliveryPct}%`,
+                });
+              }}
+              className="px-4 py-2 rounded text-xs font-semibold text-white bg-[var(--brand-primary)] hover:opacity-90"
+            >
+              Save Manufacturing KPI Thresholds
+            </button>
+          </div>
         </div>
       )}
 

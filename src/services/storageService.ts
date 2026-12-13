@@ -2,6 +2,7 @@ import {
   Announcement,
   ApprovalRequest,
   ApprovalRule,
+  AttendanceRecord,
   AuditLogEntry,
   BlogArticle,
   BrandKitConfig,
@@ -21,6 +22,7 @@ import {
   Department,
   Employee,
   ExchangeRate,
+  ExplanationStatus,
   FaqEntry,
   FinanceAccount,
   FinanceEntry,
@@ -32,6 +34,7 @@ import {
   ManufacturingStageItem,
   NewsUpdateItem,
   NotificationItem,
+  PayrollPolicyComponent,
   ProductCategoryNode,
   ProductItem,
   ProductionStage,
@@ -152,6 +155,8 @@ export interface ErpBootstrapPayload {
   financeAccounts: FinanceAccount[];
   financeEntries: FinanceEntry[];
   qualityInspections: QualityInspectionRecord[];
+  payrollPolicies: PayrollPolicyComponent[];
+  attendanceRecords: AttendanceRecord[];
   websiteHealth: WebsiteHealthReport;
   environment: string;
 }
@@ -1469,6 +1474,27 @@ export const storageService = {
     return apiFetch(`/api/quality/inspections/${inspectionId}/publish-cert`, {
       method: 'POST',
       body: JSON.stringify({}),
+    });
+  },
+
+  async savePayrollPolicy(payload: Partial<PayrollPolicyComponent>): Promise<{ bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/hr/payroll-policies', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async recordAttendancePunch(payload: Partial<AttendanceRecord>): Promise<{ attendanceRecord: AttendanceRecord; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/hr/attendance-punch', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateAttendanceExplanation(payload: { id: string; explanationText?: string; explanationStatus?: ExplanationStatus }): Promise<{ attendanceRecord: AttendanceRecord; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/hr/attendance-explanation', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 

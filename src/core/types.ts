@@ -1035,6 +1035,8 @@ export interface ErpDatabaseState {
   financeAccounts?: FinanceAccount[];
   financeEntries?: FinanceEntry[];
   qualityInspections?: QualityInspectionRecord[];
+  payrollPolicies?: PayrollPolicyComponent[];
+  attendanceRecords?: AttendanceRecord[];
 }
 
 export interface PublicSitePayload {
@@ -1108,3 +1110,38 @@ export interface UserSession {
   issuedAt: string;
   expiresAt: string;
 }
+
+export type PayrollPolicyComponentType = 'allowance' | 'deduction' | 'bonus';
+export type PayrollPolicyFrequency = 'monthly' | 'festival' | 'on_demand';
+export type PayrollPolicyCalcType = 'percentage_basic' | 'percentage_gross' | 'fixed_bdt' | 'kpi_slab';
+export type TargetUnitGrade = 'HQ' | 'Factory / Worker' | 'All' | string;
+
+export interface PayrollPolicyComponent extends BaseEntity {
+  companyId: string;
+  name: string;
+  type: PayrollPolicyComponentType;
+  targetUnit: TargetUnitGrade;
+  calculationType: PayrollPolicyCalcType;
+  amountOrRate: number;
+  frequency: PayrollPolicyFrequency;
+  effectiveDate: string;
+  active: boolean;
+  notes?: string;
+}
+
+export type AttendanceStatus = 'Present' | 'Late' | 'Early Out' | 'Absent';
+export type ExplanationStatus = 'none' | 'pending' | 'approved' | 'rejected';
+
+export interface AttendanceRecord extends BaseEntity {
+  employeeId: string;
+  companyId: string;
+  date: string;
+  punchIn?: string;
+  punchOut?: string;
+  status: AttendanceStatus;
+  explanationStatus: ExplanationStatus;
+  explanationText?: string;
+  supervisorId?: string;
+  graceMinutesApplied?: number;
+}
+

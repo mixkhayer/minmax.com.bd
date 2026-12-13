@@ -409,6 +409,14 @@ function loadOrSeedDb(): ErpDatabaseState {
           parsed.qualityInspections = createSeedQualityInspections(nowSeed);
           migrated = true;
         }
+        if (!Array.isArray(parsed.payrollPolicies)) {
+          parsed.payrollPolicies = [];
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.attendanceRecords)) {
+          parsed.attendanceRecords = [];
+          migrated = true;
+        }
         if (migrated) saveDb(parsed);
         return parsed;
       }
@@ -763,6 +771,18 @@ function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', c
     ),
     qualityInspections: filterByCompanyScope(
       Array.isArray(db.qualityInspections) ? db.qualityInspections : [],
+      activeCompanyId,
+      effectiveConsolidated,
+      viewer
+    ),
+    payrollPolicies: filterByCompanyScope(
+      Array.isArray(db.payrollPolicies) ? db.payrollPolicies : [],
+      activeCompanyId,
+      effectiveConsolidated,
+      viewer
+    ),
+    attendanceRecords: filterByCompanyScope(
+      Array.isArray(db.attendanceRecords) ? db.attendanceRecords : [],
       activeCompanyId,
       effectiveConsolidated,
       viewer
