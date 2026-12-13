@@ -1044,9 +1044,9 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         data-testid="finance-account-summary-cards"
         className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
       >
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">
-            {isBn ? 'ব্যাংক অ্যাকাউন্ট ব্যালেন্স' : 'Bank Account Balance'}
+            Bank Account Balance
           </div>
           <div
             data-testid="balance-card-bank"
@@ -1059,9 +1059,9 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
           </div>
         </div>
 
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">
-            {isBn ? 'নগদ ক্যাশ ব্যালেন্স' : 'Cash Account Balance'}
+            Cash Account Balance
           </div>
           <div
             data-testid="balance-card-cash"
@@ -1074,9 +1074,9 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
           </div>
         </div>
 
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">
-            {isBn ? 'কারখানা পেটি ক্যাশ' : 'Petty Cash Balance'}
+            Petty Cash Balance
           </div>
           <div
             data-testid="balance-card-petty"
@@ -1089,9 +1089,9 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
           </div>
         </div>
 
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">
-            {isBn ? 'MD অনুমোদন বাকি (লকড পেমেন্ট)' : 'Pending MD Approval (Locked)'}
+            Pending MD Approval (Locked)
           </div>
           <div
             data-testid="balance-card-pending-md"

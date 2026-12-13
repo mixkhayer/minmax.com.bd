@@ -592,33 +592,36 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
               />
             </label>
 
-            <div className="grid grid-cols-2 gap-3">
-              <label className="text-xs">
-                Amount (0 if non-financial)
-                <input
-                  type="number"
-                  min={0}
-                  value={newForm.amount}
-                  onChange={(e) => setNewForm({ ...newForm, amount: e.target.value })}
-                  className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono"
-                />
-              </label>
+            {['advance', 'expense_claim', 'purchase_requisition', 'transfer'].includes(newForm.type) && (
+              <div className="grid grid-cols-2 gap-3 animate-fadeIn">
+                <label className="text-xs">
+                  Financial Amount *
+                  <input
+                    type="number"
+                    min={1}
+                    value={newForm.amount}
+                    onChange={(e) => setNewForm({ ...newForm, amount: e.target.value })}
+                    className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono"
+                    placeholder="Enter amount"
+                  />
+                </label>
 
-              <label className="text-xs">
-                Currency
-                <select
-                  value={newForm.currency}
-                  onChange={(e) => setNewForm({ ...newForm, currency: e.target.value as CurrencyCode })}
-                  className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-                >
-                  <option value="BDT">BDT (৳)</option>
-                  <option value="USD">USD ($)</option>
-                  <option value="EUR">EUR (€)</option>
-                  <option value="GBP">GBP (£)</option>
-                  <option value="AED">AED (د.إ)</option>
-                </select>
-              </label>
-            </div>
+                <label className="text-xs">
+                  Currency
+                  <select
+                    value={newForm.currency}
+                    onChange={(e) => setNewForm({ ...newForm, currency: e.target.value as CurrencyCode })}
+                    className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  >
+                    <option value="BDT">BDT (৳)</option>
+                    <option value="USD">USD ($)</option>
+                    <option value="EUR">EUR (€)</option>
+                    <option value="GBP">GBP (£)</option>
+                    <option value="AED">AED (د.إ)</option>
+                  </select>
+                </label>
+              </div>
+            )}
 
             <label className="block text-xs">
               Description &amp; Justification

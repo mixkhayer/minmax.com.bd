@@ -100,44 +100,44 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('requests')}
-          className="text-left p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-bright)]/60 transition-colors"
+          className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
         >
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>{language === 'bn' ? 'আমার অনুমোদনের অপেক্ষায়' : 'Pending My Approval'}</span>
+            <span>Pending My Approval</span>
             <Clock className="w-4 h-4 text-[var(--brand-bright)]" aria-hidden="true" />
           </div>
           <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
             {pendingMyApproval.length}
           </div>
           <div className="mt-1 text-xs text-[var(--text-secondary)]">
-            {language === 'bn' ? 'আবেদন ইনবক্স দেখুন' : 'Open approval inbox'}
+            Open approval inbox
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('requests')}
-          className="text-left p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-bright)]/60 transition-colors"
+          className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
         >
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>{language === 'bn' ? 'আমার দাখিলকৃত আবেদন' : 'My Active Requests'}</span>
+            <span>My Active Requests</span>
             <CheckCircle2 className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
           </div>
           <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
             {myPendingSubmitted.length} / {mySubmitted.length}
           </div>
           <div className="mt-1 text-xs text-[var(--text-secondary)]">
-            {language === 'bn' ? 'চলমান / মোট' : 'Pending / Total submitted'}
+            Pending / Total submitted
           </div>
         </button>
 
-        <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]">
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>{language === 'bn' ? 'অবশিষ্ট ছুটি ও কেপিআই' : 'Leave Balance & KPI'}</span>
+            <span>Leave Balance &amp; KPI</span>
             <span className="font-mono text-emerald-600 dark:text-emerald-400">KPI {viewer.kpiScore}%</span>
           </div>
           <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
-            {viewer.leaveBalanceDays} {language === 'bn' ? 'দিন' : 'Days'}
+            {viewer.leaveBalanceDays} Days
           </div>
           <div className="mt-1 text-xs text-[var(--text-secondary)]">
             {viewer.onLeave ? 'Delegation Active' : 'Active Duty Status'}
@@ -147,17 +147,17 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('employees')}
-          className="text-left p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-bright)]/60 transition-colors"
+          className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
         >
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>{language === 'bn' ? 'দৃশ্যমান কর্মী পরিধি' : 'Visible Org Scope'}</span>
+            <span>Visible Org Scope</span>
             <Users className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
           </div>
           <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
             {employees.length} / {data.orgNodes.length}
           </div>
           <div className="mt-1 text-xs text-[var(--text-secondary)]">
-            {unreadNotifs.length} {language === 'bn' ? 'টি অপঠিত বিজ্ঞপ্তি' : 'unread notifications'}
+            {unreadNotifs.length} unread notifications
           </div>
         </button>
       </div>
