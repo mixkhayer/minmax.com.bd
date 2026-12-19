@@ -134,6 +134,8 @@ import {
   SiteSettings,
   StorageSolutionItem,
   SubDepartment,
+  MeetingRecord,
+  ChatMessageRecord,
 } from './src/core/types';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -4694,6 +4696,148 @@ async function startServer() {
     saveDb(db);
     const md = db.employees.find((e) => e.id === viewer.id) ?? db.employees[0];
     res.json({ bootstrap: buildScopedBootstrap(md) });
+  });
+
+  // Meetings Endpoints (MD-Controlled Invite-Only)
+  app.get('/api/meetings', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const meetings = Array.isArray(db.meetings) ? db.meetings : [];
+    const scoped = meetings.filter((m) => {
+      if (viewer.role === 'MD') return true;
+      return m.createdById === viewer.id || (m.invitedEmployeeIds && m.invitedEmployeeIds.includes(viewer.id));
+    });
+    res.json({ meetings: scoped });
+  });
+
+  app.post('/api/meetings', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (viewer.role !== 'MD') {
+      res.status(403).json({
+        error: 'Only MD can initiate meetings',
+        code: 'FORBIDDEN',
+        failedReason: 'Only MD can initiate meetings',
+      });
+      return;
+    }
+    const body = req.body as Partial<MeetingRecord>;
+    const title = String(body.title || '').trim();
+    const agenda = String(body.agenda || '').trim();
+    if (!title) {
+      res.status(400).json({ error: 'Meeting title is required.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const invitedIds = Array.isArray(body.invitedEmployeeIds) ? body.invitedEmployeeIds : [];
+    const attendees = invitedIds.map((eid) => {
+      const emp = db.employees.find((e) => e.id === eid);
+      return {
+        employeeId: eid,
+        employeeName: emp ? emp.nameEn : 'Invited Staff',
+        confirmed: false,
+        joinedAt: null,
+      };
+    });
+    const now = new Date().toISOString();
+    const meeting: MeetingRecord = {
+      id: `meet-${Date.now()}`,
+      companyId: viewer.companyId || 'comp-rack',
+      title,
+      agenda,
+      scheduledAt: String(body.scheduledAt || now),
+      durationMinutes: Number(body.durationMinutes || 45),
+      createdById: viewer.id,
+      createdByName: viewer.nameEn,
+      invitedEmployeeIds: invitedIds,
+      attendees,
+      status: 'scheduled',
+      locationOrLink: String(body.locationOrLink || 'MinMax Executive Boardroom / Secure Google Meet Space'),
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    db.meetings = [meeting, ...(Array.isArray(db.meetings) ? db.meetings : [])];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CREATE',
+      entityType: 'MeetingRecord',
+      entityId: meeting.id,
+      summary: `MD ${viewer.nameEn} scheduled invite-only meeting: "${meeting.title}" (${invitedIds.length} invitees).`,
+    });
+    saveDb(db);
+    res.status(201).json({ meeting, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/meetings/:id/attend', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const meetings = Array.isArray(db.meetings) ? db.meetings : [];
+    const meeting = meetings.find((m) => m.id === req.params.id);
+    if (!meeting) {
+      res.status(404).json({ error: 'Meeting record not found.', code: 'NOT_FOUND' });
+      return;
+    }
+    const isInvited =
+      viewer.role === 'MD' ||
+      meeting.createdById === viewer.id ||
+      (meeting.invitedEmployeeIds && meeting.invitedEmployeeIds.includes(viewer.id));
+    if (!isInvited) {
+      res.status(403).json({
+        error: 'You are not invited to this meeting',
+        code: 'FORBIDDEN',
+        failedReason: 'You are not invited to this meeting',
+      });
+      return;
+    }
+    const now = new Date().toISOString();
+    const updatedAttendees = meeting.attendees.map((a) =>
+      a.employeeId === viewer.id ? { ...a, confirmed: true, joinedAt: now } : a
+    );
+    const updated: MeetingRecord = {
+      ...meeting,
+      attendees: updatedAttendees,
+      updatedAt: now,
+    };
+    db.meetings = meetings.map((m) => (m.id === meeting.id ? updated : m));
+    saveDb(db);
+    res.json({ meeting: updated, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // System-Wide Live Chat Endpoints
+  app.get('/api/chat/messages', authMiddleware, (req: AuthedRequest, res) => {
+    const messages = Array.isArray(db.chatMessages) ? db.chatMessages : [];
+    res.json({ messages: messages.slice(-100) });
+  });
+
+  app.post('/api/chat/messages', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const body = req.body as { text?: string; channel?: string };
+    const text = String(body.text || '').trim();
+    if (!text) {
+      res.status(400).json({ error: 'Message text cannot be empty.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const emp = db.employees.find((e) => e.id === viewer.id);
+    const now = new Date().toISOString();
+    const msg: ChatMessageRecord = {
+      id: `msg-${Date.now()}`,
+      companyId: viewer.companyId || 'comp-rack',
+      senderId: viewer.id,
+      senderName: viewer.nameEn,
+      senderRole: viewer.role,
+      senderDepartment: emp?.positionTitleEn || viewer.role,
+      senderDesignation: emp?.positionTitleEn || viewer.role,
+      senderPhone: emp?.phone || '+880 1700-000000',
+      senderAvatar: emp?.photoDataUrl || null,
+      text,
+      channel: String(body.channel || 'general'),
+      isMdMessage: viewer.role === 'MD',
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    db.chatMessages = [...(Array.isArray(db.chatMessages) ? db.chatMessages : []), msg];
+    saveDb(db);
+    res.status(201).json({ message: msg });
   });
 
   // Vite middleware in dev, static dist in prod, with Server-Side SEO meta/JSON-LD injection

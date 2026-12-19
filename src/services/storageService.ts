@@ -11,6 +11,7 @@ import {
   CareerFormConfig,
   CaseStudyItem,
   CertificateItem,
+  ChatMessageRecord,
   ClientShowcaseRecord,
   CompanyEntity,
   CompanyProfileConfig,
@@ -32,6 +33,7 @@ import {
   JobOpening,
   Language,
   ManufacturingStageItem,
+  MeetingRecord,
   NewsUpdateItem,
   NotificationItem,
   PayrollPolicyComponent,
@@ -1503,5 +1505,34 @@ export const storageService = {
       method: 'POST',
     });
     return res.bootstrap;
+  },
+
+  async fetchMeetings(): Promise<{ meetings: MeetingRecord[] }> {
+    return apiFetch('/api/meetings');
+  },
+
+  async createMeeting(payload: Partial<MeetingRecord>): Promise<{ meeting: MeetingRecord; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/meetings', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async attendMeeting(meetingId: string): Promise<{ meeting: MeetingRecord; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/meetings/${meetingId}/attend`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+
+  async fetchChatMessages(): Promise<{ messages: ChatMessageRecord[] }> {
+    return apiFetch('/api/chat/messages');
+  },
+
+  async sendChatMessage(payload: { text: string; channel?: string }): Promise<{ message: ChatMessageRecord }> {
+    return apiFetch('/api/chat/messages', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 };

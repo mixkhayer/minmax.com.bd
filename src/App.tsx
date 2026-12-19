@@ -27,6 +27,9 @@ import {
   Users,
   Wallet,
   X,
+  Calendar,
+  MessageSquare,
+  BarChart3,
 } from 'lucide-react';
 import {
   CurrencyCode,
@@ -77,6 +80,9 @@ import { ScrollUpDownControl } from './components/ScrollUpDownControl';
 import { SupplyChainQrView } from './components/SupplyChainQrView';
 import { ProductionQrView } from './components/ProductionQrView';
 import { CommandMonitorView } from './components/CommandMonitorView';
+import { MeetingsModuleView } from './components/MeetingsModuleView';
+import { LiveChatModuleView } from './components/LiveChatModuleView';
+import { ReportsModuleView } from './components/ReportsModuleView';
 
 const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', icon: Home },
@@ -101,6 +107,9 @@ const SUITE_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: s
   { id: 'hr', icon: Building2 },
   { id: 'admin', icon: FileText },
   { id: 'documents', icon: FileText },
+  { id: 'meetings', icon: Calendar },
+  { id: 'chat', icon: MessageSquare },
+  { id: 'reports', icon: BarChart3 },
   ...(ENABLE_COMMAND_MONITOR ? [{ id: 'command-monitor' as ModuleId, icon: Terminal }] : []),
 ];
 
@@ -1135,6 +1144,18 @@ export default function App() {
 
             {ENABLE_COMMAND_MONITOR && activeModule === 'command-monitor' && (
               <CommandMonitorView data={bootstrap} />
+            )}
+
+            {activeModule === 'meetings' && (
+              <MeetingsModuleView data={bootstrap} onUpdate={handleBootstrapUpdated} />
+            )}
+
+            {activeModule === 'chat' && (
+              <LiveChatModuleView data={bootstrap} onUpdate={handleBootstrapUpdated} />
+            )}
+
+            {activeModule === 'reports' && (
+              <ReportsModuleView data={bootstrap} onUpdate={handleBootstrapUpdated} />
             )}
           </main>
         </div>

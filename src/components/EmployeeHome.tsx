@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -8,15 +8,23 @@ import {
   Network,
   ShieldAlert,
   Users,
+  TrendingUp,
+  Building2,
+  Factory,
+  Wallet,
+  Check,
+  X,
+  AlertTriangle,
 } from 'lucide-react';
 import { Language, ModuleId } from '../core/types';
 import { t } from '../core/i18n';
 import { canActOnApprovalStep } from '../core/rbac';
 import { formatMoney } from '../core/currency';
-import { ErpBootstrapPayload } from '../services/storageService';
+import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import { CurrencyCode } from '../core/types';
 import { DailyScheduleCalendarPanel } from './DailyScheduleCalendarPanel';
 import { ErrorBoundary } from './ErrorBoundary';
+import { logCommandFlow } from '../core/commandMonitor';
 
 interface EmployeeHomeProps {
   data: ErpBootstrapPayload;
@@ -34,8 +42,20 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
   onOpenNewRequest,
 }) => {
   const copy = t(language);
-  const { viewer, requests, employees, notifications, announcements, departments } = data;
+  const { viewer, requests, employees, notifications, announcements, departments, financeAccounts, productionOrders, qualityInspections, leads } = data;
 
+  const isMd = viewer.role === 'MD';
+
+  const [actionNotice, setActionNotice] = useState<{ progress: number; state: 'idle' | 'done' | 'failed'; message: string }>({
+    progress: 0,
+    state: 'idle',
+    message: '',
+  });
+
+  const [rejectModalRequestId, setRejectModalRequestId] = useState<string | null>(null);
+  const [overrideReason, setOverrideReason] = useState('');
+
+  // Pending approvals for viewer
   const pendingMyApproval = requests.filter(
     (req) =>
       req.status === 'pending' &&
@@ -45,8 +65,71 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
   const mySubmitted = requests.filter((req) => req.requesterId === viewer.id);
   const myPendingSubmitted = mySubmitted.filter((r) => r.status === 'pending');
   const unreadNotifs = notifications.filter((n) => !n.read);
-
   const viewerDept = departments.find((d) => d.id === viewer.departmentId);
+
+  // MD Executive calculations
+  const hqAccounts = (financeAccounts || []).filter((a) => a.type !== 'petty_cash');
+  const factoryAccounts = (financeAccounts || []).filter((a) => a.type === 'petty_cash');
+  const totalHqBalance = hqAccounts.reduce((sum, a) => sum + a.openingBalanceBdt, 0);
+  const totalFactoryBalance = factoryAccounts.reduce((sum, a) => sum + a.openingBalanceBdt, 0);
+  const consolidatedNet = totalHqBalance + totalFactoryBalance;
+
+  const activeProductionCount = (productionOrders || []).filter((p) => p.stage !== 'Completed').length;
+  const openQcCount = (qualityInspections || []).filter((q) => q.result === 'fail' || q.result === 'ncr_open').length;
+  const activeLeadsCount = (leads || []).filter((l) => l.status === 'new' || l.status === 'qualified').length;
+  const pendingMdApprovals = requests.filter((r) => r.status === 'pending');
+
+  const handleQuickActionApprove = async (requestId: string) => {
+    setActionNotice({ progress: 30, state: 'idle', message: 'Processing MD Approval Gate...' });
+    try {
+      const res = await storageService.actOnRequest(requestId, 'approve', 'MD Executive Command Fast-Track Approval');
+      setActionNotice({ progress: 100, state: 'done', message: 'Done: Request approved successfully at MD Gate.' });
+      logCommandFlow({
+        companyId: data.activeCompanyId,
+        module: 'Requests & Approvals',
+        command: `MD Executive Approve Request (${requestId})`,
+        initiatedBy: `${viewer.nameEn} (${viewer.role})`,
+        routedTo: 'Workflow Engine',
+        approvedBy: `${viewer.nameEn} (MD)`,
+        actionTaken: 'Fast-Track Approved',
+        nextUser: 'Department Execution',
+        status: 'Approved',
+        progressPct: 100,
+        reason: 'MD executive command fast-track approval.',
+      });
+    } catch (err: any) {
+      setActionNotice({ progress: 100, state: 'failed', message: `Failed + Reason: ${err?.message || 'Approval failed'}` });
+    }
+  };
+
+  const handleQuickActionReject = async (requestId: string) => {
+    if (!overrideReason.trim()) {
+      alert('Mandatory reason required for MD rejection/override.');
+      return;
+    }
+    setActionNotice({ progress: 30, state: 'idle', message: 'Processing MD Rejection...' });
+    try {
+      await storageService.actOnRequest(requestId, 'reject', overrideReason);
+      setActionNotice({ progress: 100, state: 'done', message: 'Done: Request rejected with audit reason.' });
+      logCommandFlow({
+        companyId: data.activeCompanyId,
+        module: 'Requests & Approvals',
+        command: `MD Executive Reject Request (${requestId})`,
+        initiatedBy: `${viewer.nameEn} (${viewer.role})`,
+        routedTo: 'Requester',
+        approvedBy: `${viewer.nameEn} (MD Override)`,
+        actionTaken: 'Rejected with Reason',
+        nextUser: 'Requester',
+        status: 'Rejected',
+        progressPct: 100,
+        reason: overrideReason,
+      });
+      setRejectModalRequestId(null);
+      setOverrideReason('');
+    } catch (err: any) {
+      setActionNotice({ progress: 100, state: 'failed', message: `Failed + Reason: ${err?.message || 'Rejection failed'}` });
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -59,6 +142,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
             <span>{language === 'bn' ? viewerDept?.nameBn : viewerDept?.nameEn}</span>
             <span aria-hidden="true"> · </span>
             <span>{copy.roles[viewer.role]}</span>
+            {isMd && <span className="ml-2 font-bold text-amber-400">👑 MD Executive Commander</span>}
           </p>
           <h1 className="mt-1 text-2xl font-display font-bold text-[var(--text-primary)]">
             {language === 'bn' ? `স্বাগতম, ${viewer.nameBn}` : `Welcome back, ${viewer.nameEn}`}
@@ -87,173 +171,235 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
         </div>
       </div>
 
-      {/* Read-only notice for Auditors */}
-      {data.roleCapabilities.isReadOnly && (
-        <div className="p-3.5 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs flex items-center gap-2.5">
-          <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>{copy.common.readOnlyNotice}</span>
+      {actionNotice.state !== 'idle' && (
+        <div
+          className={`p-3.5 rounded-md text-xs flex items-center gap-2.5 ${
+            actionNotice.state === 'done' ? 'bg-emerald-950/40 border border-emerald-800 text-emerald-300' : 'bg-red-950/40 border border-red-800 text-red-300'
+          }`}
+        >
+          {actionNotice.state === 'done' ? <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" /> : <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" />}
+          <span>
+            {actionNotice.progress}% {'->'} {actionNotice.message}
+          </span>
         </div>
       )}
 
-      {/* 4 Key KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <button
-          type="button"
-          onClick={() => onNavigate('requests')}
-          className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
-        >
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>Pending My Approval</span>
-            <Clock className="w-4 h-4 text-[var(--brand-bright)]" aria-hidden="true" />
-          </div>
-          <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
-            {pendingMyApproval.length}
-          </div>
-          <div className="mt-1 text-xs text-[var(--text-secondary)]">
-            Open approval inbox
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('requests')}
-          className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
-        >
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>My Active Requests</span>
-            <CheckCircle2 className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
-          </div>
-          <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
-            {myPendingSubmitted.length} / {mySubmitted.length}
-          </div>
-          <div className="mt-1 text-xs text-[var(--text-secondary)]">
-            Pending / Total submitted
-          </div>
-        </button>
-
-        <div className="p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>Leave Balance &amp; KPI</span>
-            <span className="font-mono text-emerald-600 dark:text-emerald-400">KPI {viewer.kpiScore}%</span>
-          </div>
-          <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
-            {viewer.leaveBalanceDays} Days
-          </div>
-          <div className="mt-1 text-xs text-[var(--text-secondary)]">
-            {viewer.onLeave ? 'Delegation Active' : 'Active Duty Status'}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('employees')}
-          className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
-        >
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>Visible Org Scope</span>
-            <Users className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
-          </div>
-          <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
-            {employees.length} / {data.orgNodes.length}
-          </div>
-          <div className="mt-1 text-xs text-[var(--text-secondary)]">
-            {unreadNotifs.length} unread notifications
-          </div>
-        </button>
-      </div>
-
-      {/* Main Split: Action Queue + MD Announcements */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-          <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
-            <h2 className="text-sm font-display font-semibold text-[var(--text-primary)]">
-              {language === 'bn' ? 'অনুমোদন ও ট্র্যাকার সারসংক্ষেপ' : 'Priority Approval & Request Queue'}
-            </h2>
+      {/* MD EXECUTIVE COMMAND VIEW (MD Role Only) */}
+      {isMd && (
+        <div className="space-y-6 bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6 shadow-xl">
+          <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
+            <div>
+              <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                <span>👑 MD Executive Command Center</span>
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">MinMax Rack Industry Ltd. consolidated group intelligence and high-privilege oversight.</p>
+            </div>
             <button
-              type="button"
-              onClick={() => onNavigate('requests')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--brand-interactive)] hover:underline"
+              onClick={() => onNavigate('reports')}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl shadow transition"
             >
-              <span>{language === 'bn' ? 'সব দেখুন' : 'View All'}</span>
-              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              Open Multi-Filter Reports
             </button>
           </div>
 
-          <div className="divide-y divide-[var(--border-subtle)]">
-            {requests.slice(0, 5).map((req) => {
-              const requester = data.orgNodes.find((n) => n.id === req.requesterId);
-              const needsMyAction =
-                req.status === 'pending' &&
-                req.steps.some((s) => canActOnApprovalStep(viewer as any, req, s, employees as any).allowed);
-
-              return (
-                <div key={req.id} className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[var(--surface-elevated)]/60">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                      <span className="font-mono text-[var(--text-primary)]">{req.requestNumber}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{copy.requestTypes[req.type]}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{requester?.nameEn ?? 'Staff'}</span>
-                    </div>
-                    <div className="mt-1 text-sm font-medium text-[var(--text-primary)] truncate">
-                      {req.title}
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-xs font-mono tabular-nums text-[var(--text-primary)]">
-                      {req.amountBdt > 0 ? formatMoney(req.amountBdt, currency, data.exchangeRates) : 'Non-Financial'}
-                    </div>
-                    <div className="mt-1 text-xs font-medium">
-                      {needsMyAction ? (
-                        <span className="text-[var(--brand-interactive)] font-semibold">Action Required</span>
-                      ) : (
-                        <span className="text-[var(--text-secondary)] capitalize">{req.status}</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="lg:col-span-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-          <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-2">
-            <Megaphone className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
-            <h2 className="text-sm font-display font-semibold text-[var(--text-primary)]">
-              {language === 'bn' ? 'ব্যবস্থাপনা পরিচালকের ঘোষণা' : 'Executive Announcements'}
-            </h2>
-          </div>
-
-          <div className="divide-y divide-[var(--border-subtle)]">
-            {announcements.map((ann) => (
-              <div key={ann.id} className="p-5">
-                <div className="text-xs text-[var(--text-secondary)]">
-                  {ann.pinned ? 'Pinned Directive · ' : ''}
-                  {new Date(ann.createdAt).toLocaleDateString()}
-                </div>
-                <h3 className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
-                  {language === 'bn' ? ann.titleBn : ann.titleEn}
-                </h3>
-                <p className="mt-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
-                  {language === 'bn' ? ann.bodyBn : ann.bodyEn}
-                </p>
+          {/* Top-Level KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-xl shadow">
+              <div className="flex items-center justify-between text-xs text-zinc-400">
+                <span>Total HQ Balance</span>
+                <Building2 className="w-4 h-4 text-indigo-400" />
               </div>
-            ))}
-          </div>
-        </section>
-      </div>
+              <div className="mt-2 text-2xl font-mono font-bold text-white">BDT {totalHqBalance.toLocaleString()}</div>
+              <span className="text-[10px] text-emerald-400 mt-1 block">Active HQ Wallet</span>
+            </div>
 
-      {/* Today's Schedule Widget (Google Calendar + Internal ERP Task List) */}
-      <ErrorBoundary fallbackTitle="Today's Schedule & Google Calendar Error">
-        <DailyScheduleCalendarPanel
-          data={data}
-          compact
-          onOpenWorkspaces={() => onNavigate('documents')}
-          onOpenTaskModule={(source) => onNavigate(source === 'erp_dispatch' ? 'sales' : 'requests')}
-        />
-      </ErrorBoundary>
+            <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-xl shadow">
+              <div className="flex items-center justify-between text-xs text-zinc-400">
+                <span>Total Factory Balance</span>
+                <Factory className="w-4 h-4 text-indigo-400" />
+              </div>
+              <div className="mt-2 text-2xl font-mono font-bold text-white">BDT {totalFactoryBalance.toLocaleString()}</div>
+              <span className="text-[10px] text-emerald-400 mt-1 block">Gazipur Plant Petty Cash</span>
+            </div>
+
+            <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-xl shadow">
+              <div className="flex items-center justify-between text-xs text-zinc-400">
+                <span>Consolidated Net Position</span>
+                <Wallet className="w-4 h-4 text-emerald-400" />
+              </div>
+              <div className="mt-2 text-2xl font-mono font-bold text-emerald-400">BDT {consolidatedNet.toLocaleString()}</div>
+              <span className="text-[10px] text-zinc-500 mt-1 block">HQ + Factory Combined</span>
+            </div>
+
+            <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-xl shadow">
+              <div className="flex items-center justify-between text-xs text-zinc-400">
+                <span>Active RDR & Jobs</span>
+                <TrendingUp className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="mt-2 text-2xl font-mono font-bold text-amber-400">{activeProductionCount} Jobs ({openQcCount} QC Alerts)</div>
+              <span className="text-[10px] text-zinc-500 mt-1 block">{activeLeadsCount} Marketing Leads</span>
+            </div>
+          </div>
+
+          {/* Quick Action Inbox for Pending MD Approvals */}
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 shadow">
+            <h3 className="text-sm font-bold text-white mb-3 flex items-center justify-between">
+              <span>Pending MD Approval Gates ({pendingMdApprovals.length})</span>
+              <span className="text-xs text-indigo-400 font-normal">One-Click Executive Review</span>
+            </h3>
+
+            {pendingMdApprovals.length === 0 ? (
+              <p className="text-xs text-zinc-500 py-4 text-center">No pending requests requiring MD authorization at this time.</p>
+            ) : (
+              <div className="space-y-3 max-h-60 overflow-y-auto">
+                {pendingMdApprovals.map((req) => (
+                  <div key={req.id} className="bg-zinc-800/80 border border-zinc-700/60 p-3.5 rounded-xl flex items-center justify-between gap-4 text-xs">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-white">{req.requestNumber}</span>
+                        <span className="px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 font-medium">{req.type}</span>
+                        <span className="text-zinc-400">BDT {req.amountBdt.toLocaleString()}</span>
+                      </div>
+                      <p className="text-zinc-300 mt-1">{req.title} — Req by {req.departmentId}</p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => handleQuickActionApprove(req.id)}
+                        className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg transition"
+                      >
+                        <Check className="w-3.5 h-3.5" /> Approve
+                      </button>
+                      <button
+                        onClick={() => setRejectModalRequestId(req.id)}
+                        className="flex items-center gap-1 px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white font-semibold rounded-lg transition"
+                      >
+                        <X className="w-3.5 h-3.5" /> Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Reject Modal with Mandatory Reason */}
+      {rejectModalRequestId && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl relative">
+            <h3 className="text-lg font-bold text-white mb-2">Mandatory Rejection / Override Reason</h3>
+            <p className="text-xs text-zinc-400 mb-4">Provide a detailed justification for rejecting or overriding this request. This will be recorded permanently in the Command & Routing Monitor.</p>
+            <textarea
+              rows={3}
+              value={overrideReason}
+              onChange={(e) => setOverrideReason(e.target.value)}
+              placeholder="e.g., Exceeds department budget allocation for Q1..."
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-indigo-500 mb-4"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setRejectModalRequestId(null)}
+                className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold rounded-xl"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleQuickActionReject(rejectModalRequestId)}
+                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-semibold rounded-xl"
+              >
+                Confirm Rejection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Standard Staff / Department Dashboard */}
+      {!isMd && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <button
+            type="button"
+            onClick={() => onNavigate('requests')}
+            className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+          >
+            <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+              <span>Pending My Approval</span>
+              <Clock className="w-4 h-4 text-[var(--brand-bright)]" aria-hidden="true" />
+            </div>
+            <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+              {pendingMyApproval.length}
+            </div>
+            <div className="mt-1 text-xs text-[var(--text-secondary)]">Open approval inbox</div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('requests')}
+            className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+          >
+            <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+              <span>My Active Requests</span>
+              <CheckCircle2 className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
+            </div>
+            <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+              {myPendingSubmitted.length} / {mySubmitted.length}
+            </div>
+            <div className="mt-1 text-xs text-[var(--text-secondary)]">Pending / Total submitted</div>
+          </button>
+
+          <div className="p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]">
+            <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+              <span>Leave Balance &amp; KPI</span>
+              <span className="font-mono text-emerald-600 dark:text-emerald-400">KPI {viewer.kpiScore}%</span>
+            </div>
+            <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+              {viewer.leaveBalanceDays} Days
+            </div>
+            <div className="mt-1 text-xs text-[var(--text-secondary)]">{viewer.onLeave ? 'Delegation Active' : 'Active Duty Status'}</div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('reports')}
+            className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+          >
+            <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+              <span>Reports & Analytics</span>
+              <TrendingUp className="w-4 h-4 text-indigo-400" />
+            </div>
+            <div className="mt-2 text-lg font-bold text-[var(--text-primary)]">Multi-Filter View</div>
+            <div className="mt-1 text-xs text-[var(--text-secondary)]">Export CSV / Print PDF</div>
+          </button>
+        </div>
+      )}
+
+      {/* Bottom Grid: Announcements & Schedule */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-6">
+          <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)] mb-4 flex items-center gap-2">
+              <Megaphone className="w-4 h-4 text-[var(--brand-bright)]" aria-hidden="true" />
+              <span>{language === 'bn' ? 'ব্যবস্থাপনা পরিচালকের ঘোষণা' : 'Executive Announcements'}</span>
+            </h2>
+            <div className="space-y-4">
+              {announcements.map((ann) => (
+                <div key={ann.id} className="p-4 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)]">
+                  <h3 className="text-sm font-medium text-[var(--text-primary)]">{language === 'bn' ? ann.titleBn : ann.titleEn}</h3>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">{language === 'bn' ? ann.bodyBn : ann.bodyEn}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <ErrorBoundary fallbackTitle="Schedule Calendar Error">
+            <DailyScheduleCalendarPanel data={data} />
+          </ErrorBoundary>
+        </div>
+      </div>
     </div>
   );
 };

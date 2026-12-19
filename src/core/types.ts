@@ -55,7 +55,10 @@ export type ModuleId =
   | 'documents'
   | 'website-cms'
   | 'location-tracker'
-  | 'command-monitor';
+  | 'command-monitor'
+  | 'meetings'
+  | 'chat'
+  | 'reports';
 
 export interface BaseEntity {
   id: string;
@@ -1037,6 +1040,8 @@ export interface ErpDatabaseState {
   qualityInspections?: QualityInspectionRecord[];
   payrollPolicies?: PayrollPolicyComponent[];
   attendanceRecords?: AttendanceRecord[];
+  meetings?: MeetingRecord[];
+  chatMessages?: ChatMessageRecord[];
 }
 
 export interface PublicSitePayload {
@@ -1143,5 +1148,40 @@ export interface AttendanceRecord extends BaseEntity {
   explanationText?: string;
   supervisorId?: string;
   graceMinutesApplied?: number;
+}
+
+export interface MeetingAttendee {
+  employeeId: string;
+  employeeName: string;
+  confirmed: boolean;
+  joinedAt?: string | null;
+}
+
+export interface MeetingRecord extends BaseEntity {
+  companyId: string;
+  title: string;
+  agenda: string;
+  scheduledAt: string;
+  durationMinutes: number;
+  createdById: string;
+  createdByName: string;
+  invitedEmployeeIds: string[];
+  attendees: MeetingAttendee[];
+  status: 'scheduled' | 'completed' | 'cancelled';
+  locationOrLink: string;
+}
+
+export interface ChatMessageRecord extends BaseEntity {
+  companyId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: RoleLevel;
+  senderDepartment: string;
+  senderDesignation: string;
+  senderPhone: string;
+  senderAvatar?: string | null;
+  text: string;
+  channel: string;
+  isMdMessage?: boolean;
 }
 
