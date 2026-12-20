@@ -49,6 +49,17 @@ import {
   parseQrPayloadString,
 } from './src/core/qrInventory';
 import {
+  buildSignedDraftBriefWebhook,
+  createInMemoryNonceStore,
+  DraftBriefInput,
+  DualKeySecretPair,
+  generateAntigravityAiDraftProposal,
+  generateCorrelationId,
+  routeDepartmentEmail,
+  sanitizeAiDraftForRole,
+  verifyAntigravityWebhook,
+} from './src/core/antigravityBridge';
+import {
   SLA_ON_TIME_THRESHOLD_PCT,
   buildVendorThresholdNotifications,
   reconcileAllVendorSlaAlerts,
@@ -4839,6 +4850,194 @@ async function startServer() {
     db.chatMessages = [...(Array.isArray(db.chatMessages) ? db.chatMessages : []), msg];
     saveDb(db);
     res.status(201).json({ message: msg });
+  });
+
+  // Antigravity AI Draft Bridge (Per-channel Dual-Key Rotation + ±5m + event_id/Nonce Replay Protection)
+  const antigravityKeyPair: DualKeySecretPair = {
+    current:
+      String(process.env.ANTIGRAVITY_WEBHOOK_SECRET || '').trim() ||
+      crypto.randomBytes(32).toString('hex'),
+    currentVersion: 'ag-key-current',
+    previous: String(process.env.ANTIGRAVITY_WEBHOOK_SECRET_PREV || '').trim() || undefined,
+    previousVersion: 'ag-key-prev',
+  };
+  const emailKeyPair: DualKeySecretPair = {
+    current:
+      String(process.env.EMAIL_WEBHOOK_SECRET || '').trim() ||
+      crypto.randomBytes(32).toString('hex'),
+    currentVersion: 'email-key-current',
+    previous: String(process.env.EMAIL_WEBHOOK_SECRET_PREV || '').trim() || undefined,
+    previousVersion: 'email-key-prev',
+  };
+  const antigravityNonceStore = createInMemoryNonceStore();
+
+  app.post('/api/antigravity/draft-brief', authMiddleware, async (req: AuthedRequest, res) => {
+    try {
+      const viewer = req.viewer!;
+      if (!['MD', 'IT_ADMIN', 'DEPT_HEAD', 'SECTION_LEAD', 'DIRECTOR', 'STAFF'].includes(viewer.role)) {
+        res.status(403).json({ error: 'Insufficient permission to submit DRAFT_BRIEF.', code: 'FORBIDDEN' });
+        return;
+      }
+      const body = (req.body || {}) as Partial<DraftBriefInput>;
+      const clientName = String(body.clientName || '').trim();
+      const length = Number(body.dimensionsMm?.length || 0);
+      const width = Number(body.dimensionsMm?.width || 0);
+      const height = Number(body.dimensionsMm?.height || 0);
+      const loadCapacityKgPerLevel = Number(body.loadCapacityKgPerLevel || 0);
+      const shelfCount = Number(body.shelfCount || 0);
+
+      if (!clientName || length <= 0 || width <= 0 || height <= 0 || loadCapacityKgPerLevel <= 0 || shelfCount <= 0) {
+        res.status(400).json({
+          error: 'Valid client name, L×W×H dimensions, load capacity, and shelf count are required.',
+          code: 'VALIDATION_ERROR',
+        });
+        return;
+      }
+
+      const rdrId = String(body.rdrId || `RDR-${Date.now().toString().slice(-5)}`).trim();
+      const correlationId = String(body.correlationId || generateCorrelationId('corr-ag')).trim();
+      const brief: DraftBriefInput = {
+        rdrId,
+        correlationId,
+        companyId: viewer.companyId || 'comp-rack',
+        clientName,
+        rackSystemType: String(body.rackSystemType || 'Selective Pallet Rack').trim(),
+        dimensionsMm: { length, width, height },
+        loadCapacityKgPerLevel,
+        shelfCount,
+        referencePhotos: Array.isArray(body.referencePhotos)
+          ? body.referencePhotos.slice(0, 10).map((p) => String(p))
+          : [],
+        clientRequirements: String(body.clientRequirements || '').trim().slice(0, 1500),
+        submittedBy: viewer.nameEn,
+        submittedByRole: viewer.role,
+        submittedAtIso: new Date().toISOString(),
+      };
+
+      const signed = await buildSignedDraftBriefWebhook(brief, antigravityKeyPair.current, {
+        keyVersion: antigravityKeyPair.currentVersion,
+      });
+      const verification = await verifyAntigravityWebhook(
+        signed.rawBody,
+        signed.headers,
+        antigravityKeyPair,
+        antigravityNonceStore
+      );
+      if (!verification.valid) {
+        res.status(401).json({ error: verification.reason, code: verification.code });
+        return;
+      }
+
+      const aiDraftRaw = generateAntigravityAiDraftProposal(brief);
+      const aiDraftForRole = sanitizeAiDraftForRole(aiDraftRaw, viewer.role);
+
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: 'CREATE',
+        entityType: 'AntigravityAiDraft',
+        entityId: rdrId,
+        summary: `Dispatched HMAC-signed DRAFT_BRIEF (${correlationId}, key:${verification.keyVersion}) -> AI_DRAFT_READY (${aiDraftRaw.version}) for ${clientName}.`,
+      });
+      saveDb(db);
+
+      res.status(201).json({
+        brief,
+        correlationId,
+        keyVersion: verification.keyVersion,
+        signatureVerified: true,
+        signatureHeaders: {
+          'x-ag-timestamp': signed.headers['x-ag-timestamp'],
+          'x-ag-nonce': signed.headers['x-ag-nonce'],
+          'x-ag-event-id': signed.headers['x-ag-event-id'],
+          'x-ag-correlation-id': signed.headers['x-ag-correlation-id'],
+          'x-ag-signature-preview': `${signed.headers['x-ag-signature'].slice(0, 19)}...`,
+        },
+        aiDraft: aiDraftRaw,
+        aiDraftForRole,
+        replayTestToken: {
+          nonce: signed.headers['x-ag-nonce'],
+          eventId: signed.headers['x-ag-event-id'],
+          timestampIso: signed.headers['x-ag-timestamp'],
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to dispatch Antigravity draft brief.' });
+    }
+  });
+
+  app.post('/api/antigravity/callback', async (req: Request, res: Response) => {
+    try {
+      const rawBody = JSON.stringify(req.body || {});
+      const verification = await verifyAntigravityWebhook(
+        rawBody,
+        {
+          'x-ag-signature': String(req.header('x-ag-signature') || ''),
+          'x-ag-timestamp': String(req.header('x-ag-timestamp') || ''),
+          'x-ag-nonce': String(req.header('x-ag-nonce') || ''),
+          'x-ag-event-id': String(req.header('x-ag-event-id') || ''),
+          'x-ag-correlation-id': String(req.header('x-ag-correlation-id') || ''),
+        },
+        antigravityKeyPair,
+        antigravityNonceStore
+      );
+
+      if (!verification.valid) {
+        const status = verification.code === 'REPLAY_DETECTED' ? 409 : 401;
+        res.status(status).json({
+          accepted: false,
+          code: verification.code,
+          reason: verification.reason,
+        });
+        return;
+      }
+
+      res.json({
+        accepted: true,
+        keyVersion: verification.keyVersion,
+        correlationId: String(req.header('x-ag-correlation-id') || ''),
+        verifiedAtIso: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Callback verification error.' });
+    }
+  });
+
+  // Department Email Webhook Router (EMAIL_WEBHOOK_SECRET + dual-key rotation)
+  app.post('/api/integrations/email-route', async (req: Request, res: Response) => {
+    try {
+      const rawBody = JSON.stringify(req.body || {});
+      const verification = await verifyAntigravityWebhook(
+        rawBody,
+        {
+          'x-ag-signature': String(req.header('x-ag-signature') || ''),
+          'x-ag-timestamp': String(req.header('x-ag-timestamp') || ''),
+          'x-ag-nonce': String(req.header('x-ag-nonce') || ''),
+          'x-ag-event-id': String(req.header('x-ag-event-id') || ''),
+          'x-ag-correlation-id': String(req.header('x-ag-correlation-id') || ''),
+        },
+        emailKeyPair,
+        antigravityNonceStore
+      );
+      if (!verification.valid) {
+        res.status(verification.code === 'REPLAY_DETECTED' ? 409 : 401).json({
+          accepted: false,
+          code: verification.code,
+          reason: verification.reason,
+        });
+        return;
+      }
+      const route = routeDepartmentEmail(String(req.body?.to || 'info@minmaxrack.com'));
+      res.json({
+        accepted: true,
+        keyVersion: verification.keyVersion,
+        route,
+        routedAtIso: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Email routing error.' });
+    }
   });
 
   // Vite middleware in dev, static dist in prod, with Server-Side SEO meta/JSON-LD injection

@@ -1535,4 +1535,42 @@ export const storageService = {
       body: JSON.stringify(payload),
     });
   },
+  async dispatchAntigravityDraftBrief(payload: {
+    rdrId?: string;
+    correlationId?: string;
+    clientName: string;
+    rackSystemType: string;
+    dimensionsMm: { length: number; width: number; height: number };
+    loadCapacityKgPerLevel: number;
+    shelfCount: number;
+    referencePhotos: string[];
+    clientRequirements: string;
+  }): Promise<{
+    brief: any;
+    correlationId: string;
+    signatureVerified: boolean;
+    signatureHeaders: {
+      'x-ag-timestamp': string;
+      'x-ag-nonce': string;
+      'x-ag-correlation-id': string;
+      'x-ag-signature-preview': string;
+    };
+    aiDraft: any;
+    aiDraftForRole: any;
+    replayTestToken: { nonce: string; timestampIso: string };
+  }> {
+    return apiFetch('/api/antigravity/draft-brief', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async testAntigravityCallbackRejection(headers: Record<string, string>, body: Record<string, unknown>): Promise<{ status: number; data: any }> {
+    const res = await fetch('/api/antigravity/callback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { status: res.status, data };
+  },
 };

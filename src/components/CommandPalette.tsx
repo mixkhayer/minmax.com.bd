@@ -92,24 +92,24 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] shadow-2xl overflow-hidden"
+        className="w-full max-w-xl rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
-          <Search className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--border-subtle)]">
+          <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
           <input
             autoFocus
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={copy.common.searchPlaceholder}
-            className="flex-1 bg-transparent text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+            className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Close global search"
-            className="p-1 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+            className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -118,7 +118,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         <div className="max-h-96 overflow-y-auto p-3 space-y-4">
           {results.mods.length > 0 && (
             <div>
-              <div className="px-2 pb-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+              <div className="px-2 pb-1 text-xs font-semibold text-[var(--text-secondary)]">
                 Modules
               </div>
               {results.mods.map((m) => (
@@ -129,10 +129,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onNavigate(m);
                     onClose();
                   }}
-                  className="w-full text-left px-3 py-2 rounded text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-between"
+                  className="w-full text-left px-3 py-2 rounded-md text-sm text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center justify-between transition-colors"
                 >
                   <span>{copy.modules[m]}</span>
-                  <span className="text-xs font-mono text-zinc-400">/app/{m}</span>
+                  <span className="text-xs font-mono text-[var(--text-secondary)]">/app/{m}</span>
                 </button>
               ))}
             </div>
@@ -140,7 +140,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
           {results.emps.length > 0 && (
             <div>
-              <div className="px-2 pb-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+              <div className="px-2 pb-1 text-xs font-semibold text-[var(--text-secondary)]">
                 Employees (In Your Scope)
               </div>
               {results.emps.map((e) => (
@@ -151,10 +151,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onNavigate('employees');
                     onClose();
                   }}
-                  className="w-full text-left px-3 py-2 rounded text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-between"
+                  className="w-full text-left px-3 py-2 rounded-md text-sm text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center justify-between transition-colors"
                 >
                   <span>{e.nameEn} · {e.positionTitleEn}</span>
-                  <span className="text-xs font-mono text-zinc-400">{e.employeeCode}</span>
+                  <span className="text-xs font-mono text-[var(--text-secondary)]">{e.employeeCode}</span>
                 </button>
               ))}
             </div>
@@ -162,7 +162,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
           {results.reqs.length > 0 && (
             <div>
-              <div className="px-2 pb-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+              <div className="px-2 pb-1 text-xs font-semibold text-[var(--text-secondary)]">
                 Requests
               </div>
               {results.reqs.map((r) => (
@@ -173,10 +173,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onNavigate('requests');
                     onClose();
                   }}
-                  className="w-full text-left px-3 py-2 rounded text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-between"
+                  className="w-full text-left px-3 py-2 rounded-md text-sm text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center justify-between transition-colors"
                 >
                   <span className="truncate">{r.title}</span>
-                  <span className="text-xs font-mono text-zinc-400 shrink-0 ml-2">{r.requestNumber}</span>
+                  <span className="text-xs font-mono text-[var(--text-secondary)] shrink-0 ml-2">{r.requestNumber}</span>
                 </button>
               ))}
             </div>

@@ -18,7 +18,8 @@ export type CommandMonitorModule =
   | 'Urgent Operational & HR'
   | 'Finance & Accounts'
   | 'CMS Actions'
-  | 'Requests & Approvals';
+  | 'Requests & Approvals'
+  | 'Antigravity & Policy Engine';
 
 export type CommandMonitorStatus = 'Pending' | 'Approved' | 'Rejected' | 'Failed';
 
@@ -39,6 +40,14 @@ export interface CommandFlowEntry {
   progressPct: number;
   statusLabel: string;
   reason: string;
+  correlationId?: string;
+  version?: string;
+  actorRole?: string;
+  actorId?: string;
+  rdrId?: string;
+  oldStatus?: string;
+  newStatus?: string;
+  keyVersion?: string;
   history: string[];
 }
 
@@ -55,6 +64,14 @@ export interface LogCommandFlowInput {
   status: CommandMonitorStatus;
   progressPct?: number;
   reason?: string;
+  correlationId?: string;
+  version?: string;
+  actorRole?: string;
+  actorId?: string;
+  rdrId?: string;
+  oldStatus?: string;
+  newStatus?: string;
+  keyVersion?: string;
   history?: string[];
   timestamp?: string;
 }
@@ -170,6 +187,14 @@ export function logCommandFlow(input: LogCommandFlowInput): CommandFlowEntry | n
       progressPct,
       statusLabel: formatMonitorStatusLabel(input.status, progressPct, reason),
       reason: reason || (input.status === 'Pending' ? 'Awaiting next approver action' : 'Processed cleanly'),
+      correlationId: input.correlationId,
+      version: input.version,
+      actorRole: input.actorRole,
+      actorId: input.actorId,
+      rdrId: input.rdrId,
+      oldStatus: input.oldStatus,
+      newStatus: input.newStatus,
+      keyVersion: input.keyVersion,
       history: input.history && input.history.length > 0 ? input.history : [stepSummary],
     };
 

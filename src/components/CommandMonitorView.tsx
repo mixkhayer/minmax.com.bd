@@ -26,6 +26,7 @@ const MODULES: Array<'All' | CommandMonitorModule> = [
   'Finance & Accounts',
   'CMS Actions',
   'Requests & Approvals',
+  'Antigravity & Policy Engine',
 ];
 
 const STATUSES: Array<'All' | CommandMonitorStatus> = [
@@ -270,6 +271,38 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
                           {entry.referenceNo && (
                             <div className="font-mono text-[10px] text-[var(--text-secondary)]">
                               {entry.referenceNo}
+                            </div>
+                          )}
+                          {(entry.correlationId || entry.version || entry.actorRole) && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {entry.version && (
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
+                                  {entry.version}
+                                </span>
+                              )}
+                              {entry.actorRole && (
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--brand-bright)]">
+                                  {entry.actorRole}
+                                </span>
+                              )}
+                              {entry.keyVersion && (
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                                  key:{entry.keyVersion}
+                                </span>
+                              )}
+                              {entry.oldStatus && entry.newStatus && (
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
+                                  {entry.oldStatus}→{entry.newStatus}
+                                </span>
+                              )}
+                              {entry.correlationId && (
+                                <span
+                                  title={entry.correlationId}
+                                  className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] truncate max-w-[140px]"
+                                >
+                                  {entry.correlationId}
+                                </span>
+                              )}
                             </div>
                           )}
                         </td>

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Language } from '../core/types';
 import { ErpBootstrapPayload } from '../services/storageService';
 import { logCommandFlow } from '../core/commandMonitor';
+import { RdrPolicyBoard } from './RdrPolicyBoard';
 import {
   Network,
   ShieldAlert,
@@ -365,6 +366,9 @@ export const AntigravityBridgeView: React.FC<AntigravityBridgeViewProps> = ({
           </div>
         </form>
       </div>
+
+      {/* AI Draft & 3-Revision Design Policy Engine */}
+      <RdrPolicyBoard data={data} language={language} />
 
       {/* Channel Routing Cards (via Antigravity) */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
