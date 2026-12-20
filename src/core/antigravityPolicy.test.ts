@@ -414,3 +414,91 @@ test('MAX_FREE_REVISIONS = 3 resists tampering and MD override step-up enforces 
   assert.equal(rev5.record.state, 'MD_OVERRIDE_REQUIRED');
 });
 
+test('Revision #4 MD_OVERRIDE_REQUIRED and MD override approval maintain a tamper-evident SHA-256 audit chain', async () => {
+  const { appendAuditLog, verifyAuditChain } = await import('./auditTrail');
+  const brief = sampleBrief();
+  let rec = createDraftBriefRecord(brief);
+  rec = applyAiDraftReady(rec, generateAntigravityAiDraftProposal(brief)).record;
+  rec = uploadDesignVersionAndShareToClient(rec, {
+    actor: 'Design Head',
+    actorRole: 'DEPT_HEAD',
+    bomAttached: true,
+    hasBomEstimate: true,
+    summary: 'v1 with BOM',
+  }).record;
+
+  for (let i = 1; i <= MAX_FREE_REVISIONS; i += 1) {
+    rec = requestClientRevision(rec, {
+      requestedBy: 'Apex Cold Storage',
+      requestedByRole: 'CLIENT',
+      reason: `Rev ${i}`,
+    }).record;
+    rec = uploadDesignVersionAndShareToClient(rec, {
+      actor: 'Design Head',
+      actorRole: 'DEPT_HEAD',
+      bomAttached: true,
+      hasBomEstimate: true,
+      summary: `v${i + 1}`,
+    }).record;
+  }
+
+  const rev4 = requestClientRevision(rec, {
+    requestedBy: 'Apex Cold Storage',
+    requestedByRole: 'CLIENT',
+    reason: 'Fourth change request',
+  });
+  assert.equal(rev4.ok, false);
+  assert.equal(rev4.record.state, 'MD_OVERRIDE_REQUIRED');
+
+  const mdApproved = applyMdOverrideStepUp(rev4.record, {
+    actor: 'Managing Director',
+    actorRole: 'MD',
+    overrideType: 'PAID_CHANGE_ORDER',
+    stepUpMethod: 'PASSKEY',
+    stepUpProof: 'PK-VERIFIED-42',
+    reason: 'Paid change order verified',
+    additionalFeeBdt: 12500,
+  });
+  assert.equal(mdApproved.ok, true);
+
+  let chain = appendAuditLog([], {
+    actorId: 'usr-client',
+    actorName: 'Apex Cold Storage',
+    actorRole: 'STAFF',
+    action: 'ESCALATE',
+    entityType: 'RdrPolicyTransition',
+    entityId: rev4.record.rdrCode,
+    summary: 'REVISION_LIMIT_REACHED -> MD_OVERRIDE_REQUIRED on revision #4',
+    oldValue: { state: 'CLIENT_REVIEW' },
+    newValue: { state: 'MD_OVERRIDE_REQUIRED' },
+  });
+  chain = appendAuditLog(chain, {
+    actorId: 'usr-md',
+    actorName: 'Managing Director',
+    actorRole: 'MD',
+    action: 'APPROVE',
+    entityType: 'RdrPolicyTransition',
+    entityId: mdApproved.record.rdrCode,
+    summary: 'MD_PAID_CHANGE_ORDER_APPROVED via PASSKEY step-up',
+    oldValue: { state: 'MD_OVERRIDE_REQUIRED' },
+    newValue: { state: 'INTERNAL_REVIEW', additionalFeeBdt: 12500 },
+  });
+
+  const validResult = verifyAuditChain(chain);
+  assert.equal(validResult.valid, true);
+  assert.equal(validResult.totalEntries, 2);
+
+  // Tampering with the fee amount must break the SHA-256 hash chain
+  const tamperedChain = [
+    chain[0],
+    {
+      ...chain[1],
+      newValue: { state: 'INTERNAL_REVIEW', additionalFeeBdt: 0 },
+    },
+  ];
+  const invalidResult = verifyAuditChain(tamperedChain);
+  assert.equal(invalidResult.valid, false);
+  assert.equal(invalidResult.brokenAtSequence, 2);
+});
+
+

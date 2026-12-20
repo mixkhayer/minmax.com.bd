@@ -163,16 +163,6 @@ export interface ErpBootstrapPayload {
   environment: string;
 }
 
-export interface DemoAccountHint {
-  id: string;
-  email: string;
-  nameEn: string;
-  nameBn: string;
-  role: RoleLevel;
-  positionTitleEn: string;
-  departmentId: string;
-}
-
 const TOKEN_KEY = 'minmax_erp_session_token';
 const PREF_KEY = 'minmax_ui_prefs';
 const CONSENT_KEY = 'minmax_cookie_consent';
@@ -464,31 +454,84 @@ export const storageService = {
     }).catch(() => {});
   },
 
-  // Auth & Bootstrap
-  async getDemoAccounts(): Promise<{ environment: string; accounts: DemoAccountHint[] }> {
-    const res = await apiFetch<{ environment?: string; accounts?: DemoAccountHint[] }>('/api/auth/demo-accounts');
-    return {
-      environment: typeof res.environment === 'string' && res.environment ? res.environment : 'trial',
-      accounts: Array.isArray(res.accounts) ? res.accounts : [],
-    };
+  // Zero Trust Auth & Bootstrap (Demo accounts & role switcher permanently removed)
+  async getBootstrapStatus(): Promise<{ needsBootstrap: boolean; totalUsers: number }> {
+    return apiFetch('/api/auth/bootstrap-status');
   },
 
-  async login(email: string, password: string): Promise<ErpBootstrapPayload> {
+  async getBootstrapMfaSetup(email: string): Promise<{ secret: string; otpauthUri: string }> {
+    return apiFetch(`/api/auth/bootstrap-mfa-setup?email=${encodeURIComponent(email)}`);
+  },
+
+  async bootstrapMdAccount(payload: {
+    nameEn: string;
+    nameBn?: string;
+    email: string;
+    password: string;
+    mfaMethod: 'PASSKEY' | 'TOTP';
+    totpCode?: string;
+    passkeyProof?: string;
+  }): Promise<ErpBootstrapPayload> {
+    const res = await apiFetch<{ session: { token: string }; bootstrap: ErpBootstrapPayload }>(
+      '/api/auth/bootstrap-md',
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
+    setToken(res.session.token);
+    return res.bootstrap;
+  },
+
+  async login(email: string, password: string, mfaCode?: string): Promise<ErpBootstrapPayload> {
     const res = await apiFetch<{ session: { token: string }; bootstrap: ErpBootstrapPayload }>(
       '/api/auth/login',
-      { method: 'POST', body: JSON.stringify({ email, password }) }
+      { method: 'POST', body: JSON.stringify({ email, password, ...(mfaCode ? { mfaCode } : {}) }) }
     );
     setToken(res.session.token);
     return res.bootstrap;
   },
 
-  async switchDemoRole(employeeId: string): Promise<ErpBootstrapPayload> {
-    const res = await apiFetch<{ session: { token: string }; bootstrap: ErpBootstrapPayload }>(
-      '/api/auth/switch-role',
-      { method: 'POST', body: JSON.stringify({ employeeId }) }
+  async changePassword(currentPassword: string, newPassword: string): Promise<ErpBootstrapPayload> {
+    const res = await apiFetch<{ ok: boolean; bootstrap: ErpBootstrapPayload }>(
+      '/api/auth/change-password',
+      { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }
     );
-    setToken(res.session.token);
     return res.bootstrap;
+  },
+
+  async fetchAdminUsers(): Promise<{ users: any[] }> {
+    return apiFetch('/api/admin/users');
+  },
+
+  async inviteAdminUser(payload: {
+    nameEn: string;
+    nameBn?: string;
+    email: string;
+    accessRole: 'MD' | 'ACCOUNTS' | 'MARKETING' | 'DESIGN' | 'FACTORY' | 'QC' | 'CLIENT';
+    unit: 'HQ' | 'FACTORY' | 'EXTERNAL';
+    positionTitleEn?: string;
+    phone?: string;
+  }): Promise<{ user: any; temporaryPassword: string }> {
+    return apiFetch('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateAdminUser(
+    userId: string,
+    payload: {
+      accessRole?: 'MD' | 'ACCOUNTS' | 'MARKETING' | 'DESIGN' | 'FACTORY' | 'QC' | 'CLIENT';
+      unit?: 'HQ' | 'FACTORY' | 'EXTERNAL';
+      status?: 'active' | 'suspended' | 'exited';
+    }
+  ): Promise<{ user: any }> {
+    return apiFetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async fetchServerCommandMonitorLogs(): Promise<{ logs: any[] }> {
+    return apiFetch('/api/command-monitor/logs');
   },
 
   clearSession(): void {
@@ -1548,18 +1591,41 @@ export const storageService = {
   }): Promise<{
     brief: any;
     correlationId: string;
+    keyVersion?: string;
     signatureVerified: boolean;
     signatureHeaders: {
       'x-ag-timestamp': string;
       'x-ag-nonce': string;
+      'x-ag-event-id'?: string;
       'x-ag-correlation-id': string;
       'x-ag-signature-preview': string;
     };
     aiDraft: any;
     aiDraftForRole: any;
-    replayTestToken: { nonce: string; timestampIso: string };
+    replayTestToken: { nonce: string; eventId?: string; timestampIso: string };
   }> {
     return apiFetch('/api/antigravity/draft-brief', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async recordPolicyAuditEvent(payload: {
+    rdrId: string;
+    correlationId: string;
+    event: string;
+    version: string;
+    oldStatus?: string | null;
+    newStatus: string;
+    keyVersion?: string;
+    reason: string;
+    overrideType?: string;
+    stepUpMethod?: string;
+    additionalFeeBdt?: number;
+  }): Promise<{
+    auditEntry: AuditLogEntry;
+    chainVerification: AuditChainVerification;
+  }> {
+    return apiFetch('/api/antigravity/policy-audit', {
       method: 'POST',
       body: JSON.stringify(payload),
     });

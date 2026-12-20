@@ -230,15 +230,18 @@ export interface SanitizedEmployee extends Omit<Employee, 'salaryBdt' | 'bankAcc
 }
 
 export function sanitizeEmployeeForViewer(viewer: Employee, target: Employee): SanitizedEmployee {
+  const { passwordHash: _ph, mfaSecret: _ms, ...safeTarget } = target;
+  void _ph;
+  void _ms;
   const allowed = canViewCompensation(viewer, target);
   if (allowed) {
     return {
-      ...target,
+      ...safeTarget,
       compensationRedacted: false,
     };
   }
   return {
-    ...target,
+    ...safeTarget,
     salaryBdt: null,
     bankAccountMasked: '•••• Restricted',
     nidMasked: '•••• Restricted',
@@ -311,7 +314,7 @@ export function canAccessModule(viewer: Employee, moduleId: ModuleId): boolean {
   if (moduleId === 'brand-kit' || moduleId === 'brand-test') {
     return viewer.role === 'MD' || viewer.role === 'IT_ADMIN' || viewer.role === 'DIRECTOR';
   }
-  if (moduleId === 'integrations') {
+  if (moduleId === 'integrations' || moduleId === 'users-rbac') {
     return viewer.role === 'MD' || viewer.role === 'IT_ADMIN';
   }
   return true;

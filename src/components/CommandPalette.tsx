@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import {
+  Maximize2,
+  Minimize2,
+  FilePlus2,
+  Search,
+  Sparkles,
+  UserCog,
+  BarChart3,
+  X,
+} from 'lucide-react';
 import { Language, ModuleId } from '../core/types';
 import { ENABLE_COMMAND_MONITOR } from '../core/commandMonitor';
 import { t } from '../core/i18n';
@@ -12,6 +21,9 @@ interface CommandPaletteProps {
   data: ErpBootstrapPayload;
   language: Language;
   onNavigate: (mod: ModuleId) => void;
+  onOpenNewRequest?: () => void;
+  focusMode?: boolean;
+  onToggleFocusMode?: () => void;
 }
 
 const ALL_MODULES: ModuleId[] = [
@@ -20,6 +32,7 @@ const ALL_MODULES: ModuleId[] = [
   'employees',
   'requests',
   'audit-log',
+  'users-rbac',
   'brand-kit',
   'brand-test',
   'notifications',
@@ -47,6 +60,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   data,
   language,
   onNavigate,
+  onOpenNewRequest,
+  focusMode = false,
+  onToggleFocusMode,
 }) => {
   const [query, setQuery] = useState('');
   const copy = t(language);
@@ -54,6 +70,66 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   useEffect(() => {
     if (open) setQuery('');
   }, [open]);
+
+  const quickActions = useMemo(() => {
+    const actions: Array<{
+      id: string;
+      label: string;
+      hint: string;
+      icon: React.ComponentType<{ className?: string }>;
+      run: () => void;
+    }> = [];
+
+    if (!data.roleCapabilities.isReadOnly && onOpenNewRequest) {
+      actions.push({
+        id: 'new-request',
+        label: 'Create New Brief / Approval Request',
+        hint: 'Requests',
+        icon: FilePlus2,
+        run: onOpenNewRequest,
+      });
+    }
+    if (canAccessModule(data.viewer as any, 'integrations')) {
+      actions.push({
+        id: 'ai-draft',
+        label: 'Open Antigravity AI Draft & 3-Revision Board',
+        hint: 'AI Draft',
+        icon: Sparkles,
+        run: () => onNavigate('integrations'),
+      });
+    }
+    if (canAccessModule(data.viewer as any, 'users-rbac')) {
+      actions.push({
+        id: 'users-rbac',
+        label: 'Invite Team Member & Manage RBAC',
+        hint: 'Users & RBAC',
+        icon: UserCog,
+        run: () => onNavigate('users-rbac'),
+      });
+    }
+    actions.push({
+      id: 'reports',
+      label: 'Open Reports & Exports',
+      hint: 'Reports',
+      icon: BarChart3,
+      run: () => onNavigate('reports'),
+    });
+    if (onToggleFocusMode) {
+      actions.push({
+        id: 'focus-mode',
+        label: focusMode ? 'Exit Focus Mode (Show Navigation)' : 'Enter Focus Mode (Hide Navigation)',
+        hint: 'Workspace',
+        icon: focusMode ? Minimize2 : Maximize2,
+        run: onToggleFocusMode,
+      });
+    }
+
+    const q = query.trim().toLowerCase();
+    if (!q) return actions;
+    return actions.filter(
+      (a) => a.label.toLowerCase().includes(q) || a.hint.toLowerCase().includes(q)
+    );
+  }, [data, query, onNavigate, onOpenNewRequest, focusMode, onToggleFocusMode]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -88,14 +164,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Global Command Search"
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center pt-20 px-4"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-start justify-center pt-20 px-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl overflow-hidden"
+        className="w-full max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl overflow-hidden mm-view-enter"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--border-subtle)]">
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[var(--border-subtle)]">
           <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
           <input
             autoFocus
@@ -109,16 +185,44 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close global search"
-            className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="max-h-96 overflow-y-auto p-3 space-y-4">
+        <div className="max-h-[68vh] overflow-y-auto no-scrollbar p-3 space-y-4">
+          {quickActions.length > 0 && (
+            <div>
+              <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                Quick Actions
+              </div>
+              {quickActions.map((act) => {
+                const Icon = act.icon;
+                return (
+                  <button
+                    key={act.id}
+                    type="button"
+                    onClick={() => {
+                      act.run();
+                      onClose();
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-sm text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center justify-between gap-2 transition-colors"
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Icon className="w-4 h-4 text-[var(--brand-bright)] shrink-0" />
+                      <span className="truncate">{act.label}</span>
+                    </span>
+                    <span className="text-[11px] text-[var(--text-secondary)] shrink-0">{act.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {results.mods.length > 0 && (
             <div>
-              <div className="px-2 pb-1 text-xs font-semibold text-[var(--text-secondary)]">
+              <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
                 Modules
               </div>
               {results.mods.map((m) => (
@@ -129,7 +233,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onNavigate(m);
                     onClose();
                   }}
-                  className="w-full text-left px-3 py-2 rounded-md text-sm text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center justify-between transition-colors"
+                  className="w-full text-left px-3 py-2 rounded-xl text-sm text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center justify-between transition-colors"
                 >
                   <span>{copy.modules[m]}</span>
                   <span className="text-xs font-mono text-[var(--text-secondary)]">/app/{m}</span>
@@ -140,8 +244,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
           {results.emps.length > 0 && (
             <div>
-              <div className="px-2 pb-1 text-xs font-semibold text-[var(--text-secondary)]">
-                Employees (In Your Scope)
+              <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                Team Members
               </div>
               {results.emps.map((e) => (
                 <button
@@ -151,7 +255,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onNavigate('employees');
                     onClose();
                   }}
-                  className="w-full text-left px-3 py-2 rounded-md text-sm text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center justify-between transition-colors"
+                  className="w-full text-left px-3 py-2 rounded-xl text-sm text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center justify-between transition-colors"
                 >
                   <span>{e.nameEn} · {e.positionTitleEn}</span>
                   <span className="text-xs font-mono text-[var(--text-secondary)]">{e.employeeCode}</span>
@@ -162,7 +266,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
           {results.reqs.length > 0 && (
             <div>
-              <div className="px-2 pb-1 text-xs font-semibold text-[var(--text-secondary)]">
+              <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
                 Requests
               </div>
               {results.reqs.map((r) => (
@@ -173,7 +277,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onNavigate('requests');
                     onClose();
                   }}
-                  className="w-full text-left px-3 py-2 rounded-md text-sm text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center justify-between transition-colors"
+                  className="w-full text-left px-3 py-2 rounded-xl text-sm text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center justify-between transition-colors"
                 >
                   <span className="truncate">{r.title}</span>
                   <span className="text-xs font-mono text-[var(--text-secondary)] shrink-0 ml-2">{r.requestNumber}</span>

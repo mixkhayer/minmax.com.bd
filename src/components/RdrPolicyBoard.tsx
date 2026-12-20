@@ -96,12 +96,46 @@ export const RdrPolicyBoard: React.FC<RdrPolicyBoardProps> = ({
   const [selectedEmailAddress, setSelectedEmailAddress] = useState('sales@minmaxrack.com');
 
   const [replayToken, setReplayToken] = useState<{ nonce: string; timestampIso: string; eventId?: string } | null>(null);
+  const [immutableAuditStatus, setImmutableAuditStatus] = useState<{
+    entryId: string;
+    sequence: number;
+    hashPreview: string;
+    valid: boolean;
+    totalEntries: number;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{
     state: 'idle' | 'done' | 'failed';
     progress: number;
     message: string;
   }>({ state: 'idle', progress: 0, message: '' });
+
+  const persistImmutableAudit = async (payload: {
+    rdrId: string;
+    correlationId: string;
+    event: string;
+    version: string;
+    oldStatus?: string | null;
+    newStatus: string;
+    keyVersion?: string;
+    reason: string;
+    overrideType?: string;
+    stepUpMethod?: string;
+    additionalFeeBdt?: number;
+  }) => {
+    try {
+      const persisted = await storageService.recordPolicyAuditEvent(payload);
+      setImmutableAuditStatus({
+        entryId: persisted.auditEntry.id,
+        sequence: persisted.auditEntry.sequence,
+        hashPreview: persisted.auditEntry.hash.slice(0, 14),
+        valid: persisted.chainVerification.valid,
+        totalEntries: persisted.chainVerification.totalEntries,
+      });
+    } catch {
+      // Command Monitor local trail already recorded; do not block UI state machine if offline
+    }
+  };
 
   const logPolicyEvent = (params: {
     command: string;
@@ -364,6 +398,16 @@ export const RdrPolicyBoard: React.FC<RdrPolicyBoardProps> = ({
         actorRole: 'CLIENT',
       });
       if (isLimitExceeded) {
+        void persistImmutableAudit({
+          rdrId: record.rdrCode,
+          correlationId: record.correlationId,
+          event: 'MD_OVERRIDE_REQUIRED',
+          version: `${record.rdrCode}-rev-${record.revisionCount + 1}`,
+          oldStatus: prev,
+          newStatus: 'MD_OVERRIDE_REQUIRED',
+          keyVersion: 'policy-engine-max-3',
+          reason: res.reason || 'Free revision limit exceeded (3/3). MD Override Required.',
+        });
         setOverrideError(null);
         setShowOverrideModal(true);
       }
@@ -421,6 +465,18 @@ export const RdrPolicyBoard: React.FC<RdrPolicyBoardProps> = ({
         version: `${record.rdrCode}-override-denied`,
         actorRole: viewer.role,
       });
+      void persistImmutableAudit({
+        rdrId: record.rdrCode,
+        correlationId: record.correlationId,
+        event: 'MD_OVERRIDE_DENIED',
+        version: `${record.rdrCode}-override-denied`,
+        oldStatus: prev,
+        newStatus: res.record.state,
+        keyVersion: `stepup-${stepUpMethod.toLowerCase()}`,
+        reason: errMsg,
+        overrideType,
+        stepUpMethod,
+      });
       setNotice({ state: 'failed', progress: 100, message: `Failed + Reason: ${errMsg}` });
       return;
     }
@@ -443,6 +499,22 @@ export const RdrPolicyBoard: React.FC<RdrPolicyBoardProps> = ({
       correlationId: record.correlationId,
       version: co.id,
       actorRole: viewer.role,
+    });
+    void persistImmutableAudit({
+      rdrId: record.rdrCode,
+      correlationId: record.correlationId,
+      event:
+        overrideType === 'PAID_CHANGE_ORDER'
+          ? 'MD_PAID_CHANGE_ORDER_APPROVED'
+          : 'MD_FREE_OVERRIDE_APPROVED',
+      version: co.id,
+      oldStatus: prev,
+      newStatus: 'INTERNAL_REVIEW',
+      keyVersion: `stepup-${stepUpMethod.toLowerCase()}`,
+      reason: co.reason,
+      overrideType,
+      stepUpMethod,
+      additionalFeeBdt: co.additionalFeeBdt,
     });
     setNotice({
       state: 'done',
@@ -476,6 +548,16 @@ export const RdrPolicyBoard: React.FC<RdrPolicyBoardProps> = ({
       reason: 'Client approved final design with verified BOM. Factory Job Card unlocked.',
       correlationId: record.correlationId,
       version: latestVer,
+    });
+    void persistImmutableAudit({
+      rdrId: record.rdrCode,
+      correlationId: record.correlationId,
+      event: 'FROZEN_FOR_PRODUCTION',
+      version: latestVer,
+      oldStatus: prev,
+      newStatus: 'FROZEN_FOR_PRODUCTION',
+      keyVersion: 'erp-internal-current',
+      reason: 'Client approved final design with verified BOM. Factory Job Card unlocked.',
     });
     setNotice({
       state: 'done',
@@ -1008,8 +1090,29 @@ export const RdrPolicyBoard: React.FC<RdrPolicyBoardProps> = ({
 
       {/* Immutable Audit Events Preview */}
       {record && record.auditEvents.length > 0 && (
-        <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-lg">
-          <table className="w-full text-left text-[11px] font-mono">
+        <div className="space-y-2">
+          {immutableAuditStatus && (
+            <div
+              data-testid="immutable-audit-verified-banner"
+              className={`px-3 py-2 rounded-lg border text-[11px] font-mono flex flex-wrap items-center justify-between gap-2 ${
+                immutableAuditStatus.valid
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-300'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                {immutableAuditStatus.valid
+                  ? `Immutable SHA-256 Audit Chain Verified (${immutableAuditStatus.totalEntries} entries)`
+                  : 'Audit Chain Tamper Alert'}
+              </span>
+              <span>
+                Latest: {immutableAuditStatus.entryId} (#{immutableAuditStatus.sequence}) · hash:{immutableAuditStatus.hashPreview}…
+              </span>
+            </div>
+          )}
+          <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-lg">
+            <table className="w-full text-left text-[11px] font-mono">
             <thead className="bg-[var(--surface-elevated)] text-[var(--text-secondary)]">
               <tr>
                 <th className="px-3 py-2">Timestamp</th>
@@ -1045,6 +1148,7 @@ export const RdrPolicyBoard: React.FC<RdrPolicyBoardProps> = ({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

@@ -11,7 +11,7 @@ import {
   getCommandMonitorUpdateEventName,
   loadCombinedCommandFlows,
 } from '../core/commandMonitor';
-import { ErpBootstrapPayload } from '../services/storageService';
+import { ErpBootstrapPayload, storageService } from '../services/storageService';
 
 interface CommandMonitorViewProps {
   data: ErpBootstrapPayload;
@@ -27,6 +27,7 @@ const MODULES: Array<'All' | CommandMonitorModule> = [
   'CMS Actions',
   'Requests & Approvals',
   'Antigravity & Policy Engine',
+  'Users & RBAC',
 ];
 
 const STATUSES: Array<'All' | CommandMonitorStatus> = [
@@ -44,6 +45,8 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
   const [moduleFilter, setModuleFilter] = useState<'All' | CommandMonitorModule>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | CommandMonitorStatus>('All');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [serverLogs, setServerLogs] = useState<CommandFlowEntry[]>([]);
+  const [visibleCount, setVisibleCount] = useState(20);
 
   useEffect(() => {
     if (!ENABLE_COMMAND_MONITOR) return;
@@ -53,14 +56,44 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
     return () => window.removeEventListener(evt, onUpdated);
   }, []);
 
+  useEffect(() => {
+    if (!ENABLE_COMMAND_MONITOR) return;
+    let active = true;
+    storageService
+      .fetchServerCommandMonitorLogs()
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res?.logs) ? (res.logs as CommandFlowEntry[]) : [];
+        setServerLogs(rows);
+      })
+      .catch(() => {
+        // non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshTick]);
+
   const allEntries: CommandFlowEntry[] = useMemo(() => {
     void refreshTick;
-    return loadCombinedCommandFlows(
+    const combined = loadCombinedCommandFlows(
       data.requests,
       data.orgNodes as any,
       data.departments
     );
-  }, [data.requests, data.orgNodes, data.departments, refreshTick]);
+    const seen = new Set(combined.map((e) => e.id));
+    const merged = [...combined];
+    for (const sLog of serverLogs) {
+      if (sLog && sLog.id && !seen.has(sLog.id)) {
+        seen.add(sLog.id);
+        merged.push({
+          ...sLog,
+          history: Array.isArray(sLog.history) ? sLog.history : [],
+        });
+      }
+    }
+    return merged.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+  }, [data.requests, data.orgNodes, data.departments, refreshTick, serverLogs]);
 
   const userOptions = useMemo(() => {
     const names = new Set<string>();
@@ -244,12 +277,12 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 px-4 text-center text-[var(--text-secondary)]">
-                    No command routing records match the selected User, Module, or Status filter.
+                  <td colSpan={5} className="py-12 px-4 text-center text-[var(--text-secondary)]">
+                    No routing events recorded yet. Actions such as logins, user invites, role updates, and RDR approvals will appear here automatically.
                   </td>
                 </tr>
               ) : (
-                filtered.map((entry) => {
+                filtered.slice(0, visibleCount).map((entry) => {
                   const isExpanded = expandedId === entry.id;
                   const statusColor =
                     entry.status === 'Approved'
@@ -283,6 +316,21 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
                               {entry.actorRole && (
                                 <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--brand-bright)]">
                                   {entry.actorRole}
+                                </span>
+                              )}
+                              {entry.unit && (
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
+                                  {entry.unit}
+                                </span>
+                              )}
+                              {entry.targetUserId && (
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                                  target:{entry.targetUserId}
+                                </span>
+                              )}
+                              {entry.actorId && (
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                                  actor:{entry.actorId}
                                 </span>
                               )}
                               {entry.keyVersion && (
@@ -371,6 +419,17 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
             </tbody>
           </table>
         </div>
+        {filtered.length > visibleCount && (
+          <div className="p-4 border-t border-[var(--border-subtle)] text-center">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((n) => n + 20)}
+              className="px-5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-canvas)]"
+            >
+              Show More ({filtered.length - visibleCount} remaining)
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

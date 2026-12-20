@@ -12,10 +12,14 @@ import {
   Check,
   X,
   AlertTriangle,
+  Sparkles,
+  UserPlus,
+  ArrowUpRight,
+  Target,
 } from 'lucide-react';
-import { CurrencyCode, Language, ModuleId } from '../core/types';
+import { CurrencyCode, ErpAccessRole, Language, ModuleId } from '../core/types';
 import { t } from '../core/i18n';
-import { canActOnApprovalStep } from '../core/rbac';
+import { canAccessModule, canActOnApprovalStep } from '../core/rbac';
 import { computeAccountBalances } from '../core/financeLogic';
 import { formatMoney } from '../core/currency';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
@@ -30,6 +34,96 @@ interface EmployeeHomeProps {
   onNavigate: (mod: ModuleId) => void;
   onUpdated?: (updated: ErpBootstrapPayload) => void;
   onOpenNewRequest: () => void;
+}
+
+const ProgressRing: React.FC<{
+  percent: number;
+  label: string;
+  valueText: string;
+  subtitle: string;
+  colorVar?: string;
+}> = ({ percent, label, valueText, subtitle, colorVar = 'var(--brand-primary)' }) => {
+  const clamped = Math.max(0, Math.min(100, percent));
+  const r = 28;
+  const c = 2 * Math.PI * r;
+  const offset = c - (clamped / 100) * c;
+
+  return (
+    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 flex items-center gap-4 transition-transform duration-200 hover:-translate-y-0.5">
+      <div className="relative w-16 h-16 shrink-0">
+        <svg viewBox="0 0 72 72" className="w-16 h-16 -rotate-90" aria-hidden="true">
+          <circle
+            cx="36"
+            cy="36"
+            r={r}
+            fill="none"
+            stroke="var(--border-subtle)"
+            strokeWidth="6"
+          />
+          <circle
+            cx="36"
+            cy="36"
+            r={r}
+            fill="none"
+            stroke={colorVar}
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={offset}
+            className="transition-all duration-500 ease-out"
+          />
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center text-xs font-mono font-bold tabular-nums text-[var(--text-primary)]">
+          {valueText}
+        </div>
+      </div>
+      <div className="min-w-0">
+        <div className="text-sm font-semibold text-[var(--text-primary)] truncate">{label}</div>
+        <div className="text-xs text-[var(--text-secondary)] mt-0.5 leading-snug">{subtitle}</div>
+      </div>
+    </div>
+  );
+};
+
+function getRoleGreeting(role: ErpAccessRole | undefined, isBn: boolean): string {
+  if (isBn) {
+    switch (role) {
+      case 'MD':
+        return 'আজকের কৌশলগত সিদ্ধান্ত ও দলের অগ্রগতি এক নজরে';
+      case 'DESIGN':
+        return 'সৃজনশীল র‍্যাক লেআউট ও নিখুঁত BOM প্রস্তুতিতে মনোযোগ দিন';
+      case 'MARKETING':
+        return 'নতুন ক্লায়েন্ট ব্রিফ ও RDR প্রপোজাল দিয়ে দিনটি শুরু করুন';
+      case 'ACCOUNTS':
+        return 'স্বচ্ছ লেজার, বিল ও পেটি ক্যাশ সমন্বয়ের workspace';
+      case 'FACTORY':
+        return 'গাজীপুর প্ল্যান্টের আজকের জব কার্ড ও উৎপাদন লক্ষ্যমাত্রা';
+      case 'QC':
+        return 'নিখুঁত গুণগত মান ও সার্টিফিকেশন নিশ্চিতকরণের কেন্দ্র';
+      case 'CLIENT':
+        return 'আপনার অনুমোদিত র‍্যাক লেআউট ও প্রকল্পের অগ্রগতি দেখুন';
+      default:
+        return 'মিনম্যাক্স ফ্যামিলি ওয়ার্কস্পেসে আপনার আজকের অগ্রাধিকার';
+    }
+  }
+  switch (role) {
+    case 'MD':
+      return 'Executive clarity, fast decisions, and team momentum in one calm view.';
+    case 'DESIGN':
+      return 'Craft precision rack layouts and ready-to-freeze BOM proposals.';
+    case 'MARKETING':
+      return 'Capture client briefs and launch AI-assisted rack proposals faster.';
+    case 'ACCOUNTS':
+      return 'Keep HQ wallets, Gazipur factory cash, and ledgers effortlessly balanced.';
+    case 'FACTORY':
+      return 'Track active fabrication work orders with zero floor bottlenecks.';
+    case 'QC':
+      return 'Champion safety, load tolerance, and verified quality certificates.';
+    case 'CLIENT':
+      return 'Review your safe layout previews, dimensions, and approval milestones.';
+    default:
+      return 'Focus on what matters most today across the MinMax Family.';
+  }
 }
 
 export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
@@ -57,20 +151,19 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
   } = data;
 
   const isMd = viewer.role === 'MD';
+  const accessRole = (viewer as any).accessRole as ErpAccessRole | undefined;
+  const viewerUnit = (viewer as any).unit as string | undefined;
 
   const [actionNotice, setActionNotice] = useState<{
     progress: number;
     state: 'idle' | 'done' | 'failed';
     message: string;
-  }>({
-    progress: 0,
-    state: 'idle',
-    message: '',
-  });
+  }>({ progress: 0, state: 'idle', message: '' });
 
   const [rejectModalRequestId, setRejectModalRequestId] = useState<string | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
   const [rejectError, setRejectError] = useState<string | null>(null);
+  const [visiblePendingCount, setVisiblePendingCount] = useState(5);
 
   const deptNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -80,7 +173,6 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
     return map;
   }, [departments, isBn]);
 
-  // Pending approvals viewer can actively act on
   const pendingMyApproval = requests.filter(
     (req) =>
       req.status === 'pending' &&
@@ -94,11 +186,8 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
   const unreadNotifs = notifications.filter((n) => !n.read);
   const viewerDept = departments.find((d) => d.id === viewer.departmentId);
 
-  // Live HQ vs Factory balances computed via shared finance logic
   const { totalHqBalance, totalFactoryBalance, consolidatedNet } = useMemo(() => {
-    const accounts = financeAccounts || [];
-    const entries = financeEntries || [];
-    const summary = computeAccountBalances(accounts, entries);
+    const summary = computeAccountBalances(financeAccounts || [], financeEntries || []);
     let hq = 0;
     let factory = 0;
     for (const accSummary of summary.accounts) {
@@ -115,16 +204,120 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
     };
   }, [financeAccounts, financeEntries]);
 
-  const activeProductionCount = (productionOrders || []).filter(
-    (p) => p.stage !== 'Completed'
-  ).length;
+  const activeProductionCount = (productionOrders || []).filter((p) => p.stage !== 'Completed').length;
+  const completedProductionCount = (productionOrders || []).filter((p) => p.stage === 'Completed').length;
   const openQcCount = (qualityInspections || []).filter(
     (q) => q.result === 'fail' || q.result === 'ncr_open'
   ).length;
+  const totalQcCount = (qualityInspections || []).length;
+  const qcPassPct =
+    totalQcCount === 0 ? 100 : Math.round(((totalQcCount - openQcCount) / totalQcCount) * 100);
   const activeLeadsCount = (leads || []).filter(
     (l) => l.status === 'new' || l.status === 'qualified'
   ).length;
   const pendingMdApprovals = requests.filter((r) => r.status === 'pending');
+  const displayedPendingMd = pendingMdApprovals.slice(0, visiblePendingCount);
+
+  const totalTeamMembers = employees.filter((e) => e.status === 'active').length;
+  const resolvedRequests = requests.filter((r) => r.status !== 'pending').length;
+  const monthlyProgressPct =
+    requests.length === 0 && (productionOrders || []).length === 0
+      ? 0
+      : Math.min(
+          100,
+          Math.round(
+            ((resolvedRequests + completedProductionCount) /
+              Math.max(1, requests.length + (productionOrders || []).length)) *
+              100
+          )
+        );
+
+  const todayFocusCards = useMemo(() => {
+    const cards: Array<{
+      id: string;
+      title: string;
+      desc: string;
+      cta: string;
+      onClick: () => void;
+      icon: React.ComponentType<{ className?: string }>;
+    }> = [];
+
+    if (pendingMyApproval.length > 0 || pendingMdApprovals.length > 0) {
+      const count = isMd ? pendingMdApprovals.length : pendingMyApproval.length;
+      cards.push({
+        id: 'approvals',
+        title: isBn ? `${count}টি অনুমোদন অপেক্ষমাণ` : `Review ${count} Pending Approval${count === 1 ? '' : 's'}`,
+        desc: isBn
+          ? 'কাজের গতি বজায় রাখতে অপেক্ষমাণ আবেদনগুলো পর্যালোচনা করুন।'
+          : 'Keep departments moving with clear, audited approval decisions.',
+        cta: isBn ? 'ইনবক্স খুলুন' : 'Open Approvals',
+        onClick: () => onNavigate('requests'),
+        icon: Clock,
+      });
+    }
+
+    if (canAccessModule(viewer as any, 'integrations')) {
+      cards.push({
+        id: 'ai-draft',
+        title: isBn ? 'নতুন RDR ব্রিফ ও AI ড্রাফট' : 'Launch AI-Assisted RDR Brief',
+        desc: isBn
+          ? 'মাত্রা ও লোড ক্যাপাসিটি দিয়ে ড্রাফট প্রস্তাবনা ও BOM শুরু করুন।'
+          : 'Submit rack dimensions and generate a gated AI draft under the 3-revision rule.',
+        cta: isBn ? 'বোর্ড খুলুন' : 'Open Policy Board',
+        onClick: () => onNavigate('integrations'),
+        icon: Sparkles,
+      });
+    }
+
+    if (canAccessModule(viewer as any, 'users-rbac') && totalTeamMembers <= 1) {
+      cards.push({
+        id: 'invite-team',
+        title: isBn ? 'মিনম্যাক্স ফ্যামিলি টিম যুক্ত করুন' : 'Invite Your Core Team',
+        desc: isBn
+          ? 'Accounts, Marketing, Design, Factory ও QC সদস্যদের আমন্ত্রণ জানান।'
+          : 'Provision real Accounts, Marketing, Design, Factory, and QC users securely.',
+        cta: isBn ? 'সদস্য আমন্ত্রণ' : 'Open Users & RBAC',
+        onClick: () => onNavigate('users-rbac'),
+        icon: UserPlus,
+      });
+    } else if (!data.roleCapabilities.isReadOnly) {
+      cards.push({
+        id: 'new-request',
+        title: isBn ? 'নতুন আবেদন বা ব্রিফ জমা দিন' : 'Submit a Fresh Request',
+        desc: isBn
+          ? 'খরচ, ক্রয় বা অপারেশনাল অনুমোদন এক ক্লিকে শুরু করুন।'
+          : 'Start a tracked requisition, expense, or operational request.',
+        cta: isBn ? 'নতুন আবেদন' : 'New Request',
+        onClick: onOpenNewRequest,
+        icon: FilePlus2,
+      });
+    }
+
+    if (cards.length < 3) {
+      cards.push({
+        id: 'reports',
+        title: isBn ? 'দলের অগ্রগতি ও রিপোর্ট দেখুন' : 'Explore Team Reports',
+        desc: isBn
+          ? 'মাল্টি-ফিল্টার বিশ্লেষণ ও প্রিন্ট-রেডি সারসংক্ষেপ দেখুন।'
+          : 'Review clean summaries across finance, production, and quality.',
+        cta: isBn ? 'রিপোর্ট খুলুন' : 'Open Reports',
+        onClick: () => onNavigate('reports'),
+        icon: Target,
+      });
+    }
+
+    return cards.slice(0, 3);
+  }, [
+    pendingMyApproval.length,
+    pendingMdApprovals.length,
+    isMd,
+    isBn,
+    viewer,
+    totalTeamMembers,
+    data.roleCapabilities.isReadOnly,
+    onNavigate,
+    onOpenNewRequest,
+  ]);
 
   const handleQuickActionApprove = async (requestId: string) => {
     setActionNotice({ progress: 30, state: 'idle', message: 'Processing MD Approval Gate...' });
@@ -176,11 +369,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
     setRejectError(null);
     setActionNotice({ progress: 30, state: 'idle', message: 'Processing MD Rejection...' });
     try {
-      const updated = await storageService.actOnRequest(
-        requestId,
-        'reject',
-        overrideReason.trim()
-      );
+      const updated = await storageService.actOnRequest(requestId, 'reject', overrideReason.trim());
       onUpdated?.(updated);
       setActionNotice({
         progress: 100,
@@ -214,33 +403,33 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Welcome Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <div>
-          <p className="text-xs text-[var(--text-secondary)]">
-            <span>{viewer.employeeCode}</span>
-            <span aria-hidden="true"> · </span>
-            <span>{isBn ? viewerDept?.nameBn : viewerDept?.nameEn}</span>
-            <span aria-hidden="true"> · </span>
-            <span>{copy.roles[viewer.role]}</span>
-            {isMd && (
-              <span className="ml-2 font-bold text-amber-600 dark:text-amber-400">
-                👑 MD Executive Commander
-              </span>
-            )}
+    <div className="space-y-8 mm-view-enter">
+      {/* Personalized Welcome Header */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="space-y-2 min-w-0">
+          <p className="text-xs font-medium text-[var(--brand-bright)]">
+            {viewer.employeeCode}
+            {' · '}
+            {isBn ? viewerDept?.nameBn || 'মিনম্যাক্স ফ্যামিলি' : viewerDept?.nameEn || 'MinMax Family'}
+            {' · '}
+            {accessRole || copy.roles[viewer.role]}
+            {viewerUnit ? ` · ${viewerUnit}` : ''}
           </p>
-          <h1 className="mt-1 text-2xl font-display font-bold text-[var(--text-primary)]">
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--text-primary)]">
             {isBn ? `স্বাগতম, ${viewer.nameBn}` : `Welcome back, ${viewer.nameEn}`}
           </h1>
+          <p className="text-sm text-[var(--text-secondary)] max-w-2xl leading-relaxed">
+            {getRoleGreeting(accessRole || (isMd ? 'MD' : undefined), isBn)}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {!data.roleCapabilities.isReadOnly && (
             <button
               type="button"
               onClick={onOpenNewRequest}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white transition-colors whitespace-nowrap shadow-sm"
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl text-white transition hover:opacity-95 whitespace-nowrap"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
             >
               <FilePlus2 className="w-4 h-4" aria-hidden="true" />
               <span>{isBn ? 'নতুন আবেদন' : 'New Request'}</span>
@@ -249,17 +438,17 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('org-chart')}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition-colors whitespace-nowrap shadow-sm"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)] hover:bg-[var(--surface-canvas)] transition whitespace-nowrap"
           >
             <Network className="w-4 h-4" aria-hidden="true" />
             <span>{copy.modules['org-chart']}</span>
           </button>
         </div>
-      </div>
+      </section>
 
       {actionNotice.state !== 'idle' && (
         <div
-          className={`p-3.5 rounded-md text-xs flex items-center gap-2.5 shadow-sm ${
+          className={`p-4 rounded-xl text-xs flex items-center gap-2.5 ${
             actionNotice.state === 'done'
               ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
               : 'bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300'
@@ -276,109 +465,220 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
         </div>
       )}
 
+      {/* Today's Focus (max 3 priority action cards) */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-display font-semibold text-[var(--text-primary)]">
+            {isBn ? 'আজকের অগ্রাধিকার' : "Today's Focus"}
+          </h2>
+          <span className="text-xs text-[var(--text-secondary)]">
+            {isBn ? 'সর্বোচ্চ ৩টি প্রধান কাজ' : 'Top 3 priorities for calm execution'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {todayFocusCards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={card.onClick}
+                className="group text-left rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 flex flex-col justify-between gap-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--brand-primary)]"
+              >
+                <div className="space-y-3">
+                  <div className="w-9 h-9 rounded-xl bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--brand-bright)]">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-display font-semibold text-[var(--text-primary)]">
+                      {card.title}
+                    </h3>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
+                      {card.desc}
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-bright)] group-hover:gap-1.5 transition-all">
+                  <span>{card.cta}</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Visual Progress Rings + Team Milestone */}
+      <section className="space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <ProgressRing
+            percent={0}
+            valueText="0/3"
+            label={isBn ? 'রিভিশন নীতি সুরক্ষা' : 'Free Revision Policy'}
+            subtitle={isBn ? 'প্রতি RDR এ সর্বোচ্চ ৩টি ফ্রি রিভিশন' : 'MAX_FREE_REVISIONS = 3 enforced'}
+          />
+          <ProgressRing
+            percent={qcPassPct}
+            valueText={`${qcPassPct}%`}
+            label={isBn ? 'QC প্রস্তুতি' : 'QC Readiness'}
+            subtitle={
+              totalQcCount === 0
+                ? isBn
+                  ? 'নতুন পরিদর্শনের জন্য প্রস্তুত'
+                  : 'Ready for first plant inspection'
+                : `${totalQcCount - openQcCount} of ${totalQcCount} passed`
+            }
+            colorVar="#10b981"
+          />
+          <ProgressRing
+            percent={monthlyProgressPct}
+            valueText={`${monthlyProgressPct}%`}
+            label={isBn ? 'মাসিক অগ্রগতি' : 'Monthly Progress'}
+            subtitle={
+              requests.length === 0 && (productionOrders || []).length === 0
+                ? isBn
+                  ? 'ক্লিন প্রোডাকশন স্টার্ট'
+                  : 'Clean workspace ready to build'
+                : `${resolvedRequests + completedProductionCount} completed items`
+            }
+            colorVar="#f59e0b"
+          />
+        </div>
+
+        {/* MinMax Family Team Milestone Bar */}
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[var(--text-primary)]">
+              {isBn ? 'মিনম্যাক্স ফ্যামিলি টিম মাইলস্টোন' : 'MinMax Family Team Milestone'}
+            </span>
+            <span className="font-mono tabular-nums text-[var(--text-secondary)]">
+              {totalTeamMembers} active member{totalTeamMembers === 1 ? '' : 's'} · {monthlyProgressPct}% cycle momentum
+            </span>
+          </div>
+          <div className="h-2.5 w-full rounded-full bg-[var(--surface-elevated)] overflow-hidden">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${Math.max(4, monthlyProgressPct)}%`,
+                backgroundColor: 'var(--brand-primary)',
+              }}
+            />
+          </div>
+        </div>
+      </section>
+
       {/* MD EXECUTIVE COMMAND VIEW (MD Role Only) */}
       {isMd && (
-        <div className="space-y-6 bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-5 sm:p-6 shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+        <section className="space-y-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 sm:p-8">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-5">
             <div>
-              <h2 className="text-lg font-display font-bold text-[var(--text-primary)] flex items-center gap-2">
-                <span>
-                  {isBn ? '👑 এমডি এক্সিকিউটিভ কমান্ড সেন্টার' : '👑 MD Executive Command Center'}
-                </span>
+              <h2 className="text-lg font-display font-bold text-[var(--text-primary)]">
+                {isBn ? 'এমডি এক্সিকিউটিভ কমান্ড সেন্টার' : 'MD Executive Command Center'}
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                 {isBn
-                  ? 'মিনম্যাক্স র‍্যাক ইন্ডাস্ট্রি লিমিটেড সমন্বিত আর্থিক ও অপারেশনাল ড্যাশবোর্ড।'
-                  : 'MinMax Rack Industry Ltd. consolidated group intelligence and high-privilege oversight.'}
+                  ? 'মিনম্যাক্স র‍্যাক ইন্ডাস্ট্রি লিমিটেড সমন্বিত আর্থিক ও অপারেশনাল অবস্থান।'
+                  : 'Consolidated financial liquidity, plant throughput, and executive approval gates.'}
               </p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('reports')}
-              className="px-4 py-2 bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-semibold rounded-lg shadow-sm transition shrink-0"
+              className="px-4 py-2 text-white text-xs font-semibold rounded-xl transition shrink-0 hover:opacity-95"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
             >
-              {isBn ? 'মাল্টি-ফিল্টার রিপোর্ট খুলুন' : 'Open Multi-Filter Reports'}
+              {isBn ? 'মাল্টি-ফিল্টার রিপোর্ট' : 'Open Multi-Filter Reports'}
             </button>
           </div>
 
-          {/* Top-Level KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-5 rounded-lg shadow-xs flex flex-col justify-between">
+          {/* Responsive Bento KPI Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>{isBn ? 'মোট HQ ব্যালেন্স' : 'Total HQ Balance'}</span>
                 <Building2 className="w-4 h-4 text-[var(--brand-bright)] shrink-0" />
               </div>
-              <div className="mt-2 text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)] truncate">
+              <div className="text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)] truncate">
                 {formatMoney(totalHqBalance, currency)}
               </div>
-              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 block">
-                {isBn ? 'সক্রিয় HQ ওয়ালেট' : 'Active HQ Wallet'}
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                {financeAccounts.length === 0
+                  ? 'Add HQ bank account in Finance'
+                  : isBn
+                  ? 'সক্রিয় HQ ওয়ালেট'
+                  : 'Active HQ Wallet'}
               </span>
             </div>
 
-            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-5 rounded-lg shadow-xs flex flex-col justify-between">
+            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>{isBn ? 'মোট কারখানা ব্যালেন্স' : 'Total Factory Balance'}</span>
                 <Factory className="w-4 h-4 text-[var(--brand-bright)] shrink-0" />
               </div>
-              <div className="mt-2 text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)] truncate">
+              <div className="text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)] truncate">
                 {formatMoney(totalFactoryBalance, currency)}
               </div>
-              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 block">
+              <span className="text-[11px] text-[var(--text-secondary)]">
                 {isBn ? 'গাজীপুর প্ল্যান্ট পেটি ক্যাশ' : 'Gazipur Plant Petty Cash'}
               </span>
             </div>
 
-            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-5 rounded-lg shadow-xs flex flex-col justify-between">
+            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>{isBn ? 'সমন্বিত নিট অবস্থান' : 'Consolidated Net Position'}</span>
                 <Wallet className="w-4 h-4 text-emerald-500 shrink-0" />
               </div>
-              <div className="mt-2 text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 truncate">
+              <div className="text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 truncate">
                 {formatMoney(consolidatedNet, currency)}
               </div>
-              <span className="text-[11px] text-[var(--text-secondary)] mt-1 block">
+              <span className="text-[11px] text-[var(--text-secondary)]">
                 {isBn ? 'HQ ও কারখানা সম্মিলিত' : 'HQ + Factory Combined'}
               </span>
             </div>
 
-            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-5 rounded-lg shadow-xs flex flex-col justify-between">
+            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>{isBn ? 'সক্রিয় RDR ও জবস' : 'Active RDR & Jobs'}</span>
                 <TrendingUp className="w-4 h-4 text-amber-500 shrink-0" />
               </div>
-              <div className="mt-2 text-2xl font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
+              <div className="text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)]">
                 {activeProductionCount} {isBn ? 'জব' : 'Jobs'}
               </div>
-              <span className="text-[11px] text-[var(--text-secondary)] mt-1 block">
-                {openQcCount} {isBn ? 'টি QC অ্যালার্ট' : 'QC Alerts'} · {activeLeadsCount}{' '}
-                {isBn ? 'লিড' : 'Leads'}
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                {openQcCount} QC alerts · {activeLeadsCount} leads
               </span>
             </div>
           </div>
 
-          {/* Quick Action Inbox for Pending MD Approvals */}
-          <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg p-5 shadow-xs">
-            <h3 className="text-sm font-bold text-[var(--text-primary)] mb-3 flex items-center justify-between gap-2">
-              <span>
+          {/* Pending MD Approvals — ZERO Nested Scrollbars (uses Show More pagination) */}
+          <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-display font-semibold text-[var(--text-primary)]">
                 {isBn
                   ? `অপেক্ষমাণ এমডি অনুমোদন গেট (${pendingMdApprovals.length})`
                   : `Pending MD Approval Gates (${pendingMdApprovals.length})`}
-              </span>
-              <span className="text-xs text-[var(--brand-bright)] font-normal">
+              </h3>
+              <span className="text-xs text-[var(--text-secondary)]">
                 {isBn ? 'এক-ক্লিক নির্বাহী পর্যালোচনা' : 'One-Click Executive Review'}
               </span>
-            </h3>
+            </div>
 
             {pendingMdApprovals.length === 0 ? (
-              <p className="text-xs text-[var(--text-secondary)] py-4 text-center">
-                {isBn
-                  ? 'এই মুহূর্তে কোনো অপেক্ষমাণ আবেদন নেই।'
-                  : 'No pending requests requiring MD authorization at this time.'}
-              </p>
+              <div className="py-10 text-center space-y-2.5">
+                <CheckCircle2 className="w-7 h-7 mx-auto text-emerald-500 opacity-80" />
+                <p className="text-sm font-medium text-[var(--text-primary)]">
+                  {isBn ? 'সব অনুমোদন পরিষ্কার আছে!' : 'All clear — zero pending approvals'}
+                </p>
+                <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
+                  {isBn
+                    ? 'আপনার টিম কোনো আবেদন বা RDR ওভাররাইড পাঠালে তা এখানে দেখাবে।'
+                    : 'New requisitions, expense claims, and policy overrides submitted by your team will appear here.'}
+                </p>
+              </div>
             ) : (
-              <div className="space-y-2.5 max-h-64 overflow-y-auto">
-                {pendingMdApprovals.map((req) => {
+              <div className="space-y-3">
+                {displayedPendingMd.map((req) => {
                   const deptLabel = deptNameMap.get(req.departmentId) || req.departmentId;
                   const canAct = req.steps.some(
                     (s) => canActOnApprovalStep(viewer as any, req, s, employees as any).allowed
@@ -386,21 +686,19 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
                   return (
                     <div
                       key={req.id}
-                      className="bg-[var(--surface-card)] border border-[var(--border-subtle)] p-3.5 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs"
+                      className="bg-[var(--surface-card)] border border-[var(--border-subtle)] p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-[var(--text-primary)]">
+                          <span className="font-mono font-bold text-[var(--text-primary)]">
                             {req.requestNumber}
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-[var(--surface-elevated)] text-[var(--brand-bright)] font-medium border border-[var(--border-subtle)]">
-                            {req.type}
-                          </span>
-                          <span className="text-[var(--text-secondary)] font-mono">
-                            {formatMoney(req.amountBdt, currency)}
+                          <span className="text-[var(--text-secondary)]">· {req.type}</span>
+                          <span className="text-[var(--text-secondary)] font-mono tabular-nums">
+                            · {formatMoney(req.amountBdt, currency)}
                           </span>
                         </div>
-                        <p className="text-[var(--text-primary)] mt-1 truncate">
+                        <p className="text-[var(--text-primary)] truncate">
                           {req.title} — {deptLabel}
                         </p>
                       </div>
@@ -411,7 +709,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
                             <button
                               type="button"
                               onClick={() => handleQuickActionApprove(req.id)}
-                              className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-md shadow-xs transition"
+                              className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg transition"
                             >
                               <Check className="w-3.5 h-3.5" /> {isBn ? 'অনুমোদন' : 'Approve'}
                             </button>
@@ -422,7 +720,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
                                 setOverrideReason('');
                                 setRejectModalRequestId(req.id);
                               }}
-                              className="flex items-center gap-1 px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white font-semibold rounded-md shadow-xs transition"
+                              className="flex items-center gap-1 px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white font-semibold rounded-lg transition"
                             >
                               <X className="w-3.5 h-3.5" /> {isBn ? 'প্রত্যাখ্যান' : 'Reject'}
                             </button>
@@ -431,7 +729,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
                           <button
                             type="button"
                             onClick={() => onNavigate('requests')}
-                            className="px-3 py-1.5 bg-[var(--surface-elevated)] hover:bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-medium rounded-md transition"
+                            className="px-3 py-1.5 bg-[var(--surface-elevated)] hover:bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-medium rounded-lg transition"
                           >
                             {isBn ? 'পর্যালোচনা' : 'Review Stage'}
                           </button>
@@ -440,17 +738,29 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
                     </div>
                   );
                 })}
+
+                {pendingMdApprovals.length > visiblePendingCount && (
+                  <div className="pt-2 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisiblePendingCount((n) => n + 5)}
+                      className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-primary)]"
+                    >
+                      Show More ({pendingMdApprovals.length - visiblePendingCount} remaining)
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
-        </div>
+        </section>
       )}
 
       {/* Reject Modal with Mandatory Reason */}
       {rejectModalRequestId && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl w-full max-w-md p-6 shadow-2xl relative">
-            <h3 className="text-lg font-bold text-[var(--text-primary)] mb-2">
+          <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-md p-6 shadow-2xl relative">
+            <h3 className="text-lg font-display font-bold text-[var(--text-primary)] mb-2">
               {isBn
                 ? 'বাধ্যতামূলক প্রত্যাখ্যানের কারণ'
                 : 'Mandatory Rejection / Override Reason'}
@@ -461,7 +771,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
                 : 'Provide a detailed justification for rejecting or overriding this request. This will be recorded permanently in the Command & Routing Monitor.'}
             </p>
             {rejectError && (
-              <div className="mb-3 px-3 py-2 rounded-md bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-300">
+              <div className="mb-3 px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-300">
                 {rejectError}
               </div>
             )}
@@ -473,7 +783,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
                 if (rejectError) setRejectError(null);
               }}
               placeholder="e.g., Exceeds department budget allocation for Q1..."
-              className="w-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg p-3 text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--brand-primary)] mb-4"
+              className="w-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-xl p-3 text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--brand-primary)] mb-4"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -482,14 +792,14 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
                   setRejectModalRequestId(null);
                   setRejectError(null);
                 }}
-                className="px-4 py-2 bg-[var(--surface-elevated)] hover:bg-[var(--surface-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] text-xs font-semibold rounded-lg"
+                className="px-4 py-2 bg-[var(--surface-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] text-xs font-semibold rounded-xl"
               >
                 {isBn ? 'বাতিল' : 'Cancel'}
               </button>
               <button
                 type="button"
                 onClick={() => handleQuickActionReject(rejectModalRequestId)}
-                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-semibold rounded-lg shadow-sm"
+                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-semibold rounded-xl"
               >
                 {isBn ? 'প্রত্যাখ্যান নিশ্চিত করুন' : 'Confirm Rejection'}
               </button>
@@ -498,19 +808,19 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
         </div>
       )}
 
-      {/* Standard Staff / Department Dashboard */}
+      {/* Standard Staff / Department Bento KPIs */}
       {!isMd && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
           <button
             type="button"
             onClick={() => onNavigate('requests')}
-            className="text-left p-5 rounded-xl transition-all duration-200 hover:shadow-md border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)] shadow-sm"
+            className="text-left p-6 rounded-2xl transition-all duration-200 hover:-translate-y-0.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
           >
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>{isBn ? 'আমার অনুমোদন অপেক্ষমাণ' : 'Pending My Approval'}</span>
               <Clock className="w-4 h-4 text-[var(--brand-bright)]" aria-hidden="true" />
             </div>
-            <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+            <div className="mt-2 text-3xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
               {pendingMyApproval.length}
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
@@ -521,13 +831,13 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('requests')}
-            className="text-left p-5 rounded-xl transition-all duration-200 hover:shadow-md border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)] shadow-sm"
+            className="text-left p-6 rounded-2xl transition-all duration-200 hover:-translate-y-0.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
           >
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>{isBn ? 'আমার সক্রিয় আবেদন' : 'My Active Requests'}</span>
               <CheckCircle2 className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
             </div>
-            <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+            <div className="mt-2 text-3xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
               {myPendingSubmitted.length} / {mySubmitted.length}
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
@@ -535,14 +845,14 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
             </div>
           </button>
 
-          <div className="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-sm">
+          <div className="p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>{isBn ? 'ছুটির ব্যালেন্স ও KPI' : 'Leave Balance & KPI'}</span>
               <span className="font-mono text-emerald-600 dark:text-emerald-400">
                 KPI {viewer.kpiScore}%
               </span>
             </div>
-            <div className="mt-2 text-2xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+            <div className="mt-2 text-3xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
               {viewer.leaveBalanceDays} {isBn ? 'দিন' : 'Days'}
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
@@ -559,46 +869,54 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('reports')}
-            className="text-left p-5 rounded-xl transition-all duration-200 hover:shadow-md border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)] shadow-sm"
+            className="text-left p-6 rounded-2xl transition-all duration-200 hover:-translate-y-0.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
           >
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>{isBn ? 'রিপোর্ট ও বিশ্লেষণ' : 'Reports & Analytics'}</span>
               <TrendingUp className="w-4 h-4 text-[var(--brand-bright)]" />
             </div>
-            <div className="mt-2 text-lg font-bold text-[var(--text-primary)]">
+            <div className="mt-2 text-xl font-display font-bold text-[var(--text-primary)]">
               {isBn ? 'মাল্টি-ফিল্টার ভিউ' : 'Multi-Filter View'}
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
               {isBn ? 'CSV / PDF এক্সপোর্ট' : 'Export CSV / Print PDF'}
             </div>
           </button>
-        </div>
+        </section>
       )}
 
-      {/* Executive Announcements (Full-Width Clean Card) */}
-      <div className="p-5 sm:p-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-sm">
-        <h2 className="text-sm font-semibold text-[var(--text-primary)] mb-4 flex items-center gap-2">
+      {/* Executive Announcements */}
+      <section className="p-6 sm:p-8 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <h2 className="text-sm font-display font-semibold text-[var(--text-primary)] mb-4 flex items-center gap-2">
           <Megaphone className="w-4 h-4 text-[var(--brand-bright)]" aria-hidden="true" />
           <span>{isBn ? 'ব্যবস্থাপনা পরিচালকের ঘোষণা' : 'Executive Announcements'}</span>
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {announcements.map((ann) => (
-            <div
-              key={ann.id}
-              className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
-            >
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                {isBn ? ann.titleBn : ann.titleEn}
-              </h3>
-              <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
-                {isBn ? ann.bodyBn : ann.bodyEn}
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
+        {announcements.length === 0 ? (
+          <p className="text-xs text-[var(--text-secondary)] py-6 text-center">
+            {isBn
+              ? 'এখনো কোনো ঘোষণা প্রকাশিত হয়নি।'
+              : 'No announcements published yet. Share inspiring milestones with the MinMax Family from Settings.'}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {announcements.map((ann) => (
+              <div
+                key={ann.id}
+                className="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+              >
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                  {isBn ? ann.titleBn : ann.titleEn}
+                </h3>
+                <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
+                  {isBn ? ann.bodyBn : ann.bodyEn}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
-      {/* Daily Task Schedules & Google Calendar Agenda (Full Width — prevents squished columns) */}
+      {/* Daily Task Schedules & Google Calendar Agenda */}
       <ErrorBoundary fallbackTitle="Schedule Calendar Error">
         <DailyScheduleCalendarPanel data={data} />
       </ErrorBoundary>

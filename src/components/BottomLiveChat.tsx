@@ -117,24 +117,24 @@ export const BottomLiveChat: React.FC<BottomLiveChatProps> = ({
   const latestPreview = latestMessage
     ? `${latestMessage.isMdMessage || latestMessage.senderRole === 'MD' ? '👑 ' : ''}${latestMessage.senderName}: ${latestMessage.text}`
     : isBn
-    ? 'MD Sir approved RDR-102 · চ্যাট খুলতে ক্লিক করুন'
-    : 'MD Sir approved RDR-102 · Click to open live channel';
+    ? 'কোনো নতুন বার্তা নেই · চ্যাট খুলতে ক্লিক করুন'
+    : 'No new messages yet · Click to open live channel';
 
   const visibleMessages = messages.filter((m) => m.channel === channel || !m.channel);
 
   return (
     <div
       data-testid="bottom-live-chat"
-      className={`fixed bottom-0 right-0 left-0 ${sidebarOffsetClass} z-30 print:hidden bg-[var(--surface-card)] border-t border-[var(--border-subtle)] shadow-[0_-4px_20px_rgba(15,23,42,0.08)] transition-all duration-200 ease-out flex flex-col ${
-        expanded ? 'h-[38vh] min-h-[260px] max-h-[420px]' : 'h-11'
+      className={`fixed bottom-0 right-0 left-0 ${sidebarOffsetClass} z-30 print:hidden bg-[var(--surface-card)]/90 backdrop-blur-md border-t border-[var(--border-subtle)] shadow-[0_-4px_20px_rgba(15,23,42,0.06)] transition-all duration-200 ease-out flex flex-col ${
+        expanded ? 'h-[38vh] min-h-[260px] max-h-[420px]' : 'h-[42px]'
       }`}
     >
-      {/* Collapsed / Dock Header Bar (44px) */}
+      {/* Collapsed / Dock Header Bar (42px) */}
       <button
         type="button"
         onClick={handleToggle}
         aria-expanded={expanded}
-        className="w-full h-11 px-4 flex items-center justify-between gap-3 hover:bg-[var(--surface-elevated)]/70 transition-colors shrink-0 text-left"
+        className="w-full h-[42px] px-4 flex items-center justify-between gap-3 hover:bg-[var(--surface-elevated)]/60 transition-colors shrink-0 text-left"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <MessageSquare className="w-4 h-4 text-[var(--brand-bright)] shrink-0" aria-hidden="true" />
@@ -204,7 +204,7 @@ export const BottomLiveChat: React.FC<BottomLiveChatProps> = ({
           )}
 
           {/* Message List */}
-          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
+          <div className="flex-1 overflow-y-auto no-scrollbar px-4 py-3 space-y-2.5">
             {visibleMessages.length === 0 ? (
               <div className="h-full flex items-center justify-center text-xs text-[var(--text-secondary)]">
                 {isBn

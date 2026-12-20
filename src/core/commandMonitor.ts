@@ -19,7 +19,8 @@ export type CommandMonitorModule =
   | 'Finance & Accounts'
   | 'CMS Actions'
   | 'Requests & Approvals'
-  | 'Antigravity & Policy Engine';
+  | 'Antigravity & Policy Engine'
+  | 'Users & RBAC';
 
 export type CommandMonitorStatus = 'Pending' | 'Approved' | 'Rejected' | 'Failed';
 
@@ -44,6 +45,8 @@ export interface CommandFlowEntry {
   version?: string;
   actorRole?: string;
   actorId?: string;
+  targetUserId?: string;
+  unit?: string;
   rdrId?: string;
   oldStatus?: string;
   newStatus?: string;
@@ -68,6 +71,8 @@ export interface LogCommandFlowInput {
   version?: string;
   actorRole?: string;
   actorId?: string;
+  targetUserId?: string;
+  unit?: string;
   rdrId?: string;
   oldStatus?: string;
   newStatus?: string;
@@ -191,6 +196,8 @@ export function logCommandFlow(input: LogCommandFlowInput): CommandFlowEntry | n
       version: input.version,
       actorRole: input.actorRole,
       actorId: input.actorId,
+      targetUserId: input.targetUserId,
+      unit: input.unit,
       rdrId: input.rdrId,
       oldStatus: input.oldStatus,
       newStatus: input.newStatus,
@@ -420,19 +427,9 @@ export function loadCombinedCommandFlows(
     .map((r) => buildApprovalRequestFlowEntry(r, employees, departments))
     .filter((entry) => !entry.referenceNo || !storedRefs.has(entry.referenceNo.trim()));
 
-  const coveredRefs = new Set<string>([
-    ...storedRefs,
-    ...requestDerived
-      .map((e) => String(e.referenceNo || '').trim())
-      .filter(Boolean),
-  ]);
-  const baseline = buildBaselineTestWorkflowEntries().filter(
-    (entry) => !entry.referenceNo || !coveredRefs.has(entry.referenceNo.trim())
-  );
-
   const seenIds = new Set<string>();
   const combined: CommandFlowEntry[] = [];
-  for (const item of [...stored, ...requestDerived, ...baseline]) {
+  for (const item of [...stored, ...requestDerived]) {
     if (seenIds.has(item.id)) continue;
     seenIds.add(item.id);
     combined.push(item);

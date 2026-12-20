@@ -15,6 +15,17 @@ export type RoleLevel =
   | 'EXTERNAL_AUDITOR'
   | 'IT_ADMIN';
 
+export type ErpAccessRole =
+  | 'MD'
+  | 'ACCOUNTS'
+  | 'MARKETING'
+  | 'DESIGN'
+  | 'FACTORY'
+  | 'QC'
+  | 'CLIENT';
+
+export type OrgUnit = 'HQ' | 'FACTORY' | 'EXTERNAL';
+
 export type RequestType =
   | 'leave'
   | 'advance'
@@ -59,7 +70,8 @@ export type ModuleId =
   | 'meetings'
   | 'chat'
   | 'reports'
-  | 'integrations';
+  | 'integrations'
+  | 'users-rbac';
 
 export interface BaseEntity {
   id: string;
@@ -219,6 +231,16 @@ export interface Employee extends BaseEntity {
   bioBn?: string;
   credentials?: string;
   leadershipOrder?: number;
+  accessRole?: ErpAccessRole;
+  unit?: OrgUnit;
+  mustChangePassword?: boolean;
+  mfaEnabled?: boolean;
+  mfaMethod?: 'PASSKEY' | 'TOTP' | null;
+  passwordHash?: string;
+  mfaSecret?: string;
+  invitedBy?: string | null;
+  invitedAt?: string | null;
+  lastLoginAt?: string | null;
 }
 
 export interface ApprovalRuleStage {
@@ -1043,6 +1065,28 @@ export interface ErpDatabaseState {
   attendanceRecords?: AttendanceRecord[];
   meetings?: MeetingRecord[];
   chatMessages?: ChatMessageRecord[];
+  commandMonitorLogs?: Array<{
+    id: string;
+    timestamp: string;
+    companyId: string;
+    module: string;
+    command: string;
+    referenceNo?: string;
+    initiatedBy: string;
+    routedTo: string;
+    approvedBy: string;
+    actionTaken: string;
+    nextUser: string;
+    status: 'Pending' | 'Approved' | 'Rejected' | 'Failed';
+    progressPct: number;
+    statusLabel: string;
+    reason: string;
+    actorId?: string;
+    actorRole?: string;
+    targetUserId?: string;
+    unit?: string;
+    history: string[];
+  }>;
 }
 
 export interface PublicSitePayload {

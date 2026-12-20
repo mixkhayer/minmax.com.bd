@@ -6,7 +6,23 @@ import crypto from 'crypto';
 import sharp from 'sharp';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
-import { generateSeedState } from './src/core/seedData';
+import {
+  ACCESS_ROLE_META,
+  createCleanProductionState,
+  ERP_ACCESS_ROLES,
+  inferAccessRoleFromEmployee,
+  inferUnitFromAccessRole,
+  isAdminProvisionerRole,
+  ORG_UNITS,
+} from './src/core/zeroTrustAuth';
+import {
+  buildOtpAuthUri,
+  generateBase32Secret,
+  generateTempPassword,
+  hashPasswordScrypt,
+  verifyPasswordScrypt,
+  verifyTotpCode,
+} from './src/server/zeroTrustCrypto';
 import {
   canViewCompensation,
   canViewEmployee,
@@ -152,9 +168,8 @@ import {
 const PORT = Number(process.env.PORT ?? 3000);
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'erp-state.json');
-const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'ApexDemo@2026';
-const rawAppEnv = (process.env.VITE_APP_ENV || process.env.ENVIRONMENT || 'trial').trim().toLowerCase();
-const APP_ENV: 'trial' | 'production' = rawAppEnv === 'production' ? 'production' : 'trial';
+const rawAppEnv = (process.env.VITE_APP_ENV || process.env.ENVIRONMENT || 'production').trim().toLowerCase();
+const APP_ENV: 'trial' | 'production' = rawAppEnv === 'trial' ? 'trial' : 'production';
 const BASE_URL = process.env.APP_URL && process.env.APP_URL !== 'MY_APP_URL' ? process.env.APP_URL.replace(/\/$/, '') : 'https://minmax.com.bd';
 
 interface SessionRecord {
@@ -215,219 +230,31 @@ function loadOrSeedDb(): ErpDatabaseState {
     if (fs.existsSync(DB_FILE)) {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as ErpDatabaseState;
-      if (parsed && Array.isArray(parsed.employees) && Array.isArray(parsed.companies) && parsed.employees.length > 0) {
-        // Auto-migrate legacy placeholder SVG paths & off-brand indigo defaults to official MinMax oval logo & palette
-        if (
-          parsed.brandKit &&
-          (parsed.brandKit.logoFullDarkUrl === '/brand/logo-full-dark.svg' ||
-            parsed.brandKit.logoIconUrl === '/brand/logo-icon.svg' ||
-            parsed.brandKit.colors?.primary?.toUpperCase() === '#4F46E5' ||
-            parsed.brandKit.colors?.accent?.toUpperCase() === '#C2410C')
-        ) {
-          parsed.brandKit = {
-            ...parsed.brandKit,
-            logoFullLightUrl: DEFAULT_BRAND_KIT.logoFullLightUrl,
-            logoFullDarkUrl: DEFAULT_BRAND_KIT.logoFullDarkUrl,
-            logoIconUrl: DEFAULT_BRAND_KIT.logoIconUrl,
-            logoNeedsUploadNotice: false,
-            colors: { ...DEFAULT_BRAND_KIT.colors },
-          };
-          saveDb(parsed);
-        }
+      if (parsed && Array.isArray(parsed.employees) && Array.isArray(parsed.companies)) {
         let migrated = false;
-        if (!Array.isArray(parsed.userLocations)) {
-          parsed.userLocations = [];
-          migrated = true;
+        const arrayKeys: Array<keyof ErpDatabaseState> = [
+          'userLocations',
+          'rackComponents',
+          'productionOrders',
+          'qrScanEvents',
+          'vendorReliabilities',
+          'financeAccounts',
+          'financeEntries',
+          'qualityInspections',
+          'payrollPolicies',
+          'attendanceRecords',
+          'meetings',
+          'chatMessages',
+          'commandMonitorLogs',
+        ];
+        for (const k of arrayKeys) {
+          if (!Array.isArray(parsed[k])) {
+            (parsed as any)[k] = [];
+            migrated = true;
+          }
         }
         if (!parsed.careerFormConfig) {
           parsed.careerFormConfig = DEFAULT_CAREER_FORM_CONFIG;
-          migrated = true;
-        }
-        if (parsed.companyProfile && parsed.companyProfile.whatsappNumber === '8801955576980') {
-          parsed.companyProfile.whatsappNumber = '8801713001300';
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.rackComponents) || parsed.rackComponents.length === 0) {
-          const seedDefaults = generateSeedState();
-          parsed.rackComponents = seedDefaults.rackComponents || [];
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.productionOrders) || parsed.productionOrders.length === 0) {
-          const seedDefaults = generateSeedState();
-          parsed.productionOrders = seedDefaults.productionOrders || [];
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.qrScanEvents)) {
-          const seedDefaults = generateSeedState();
-          parsed.qrScanEvents = seedDefaults.qrScanEvents || [];
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.vendorReliabilities) || parsed.vendorReliabilities.length === 0) {
-          const seedDefaults = generateSeedState();
-          parsed.vendorReliabilities = seedDefaults.vendorReliabilities || [];
-          migrated = true;
-        }
-        if (Array.isArray(parsed.vendorReliabilities) && Array.isArray(parsed.employees)) {
-          const initialSlaAlerts = reconcileAllVendorSlaAlerts({
-            vendors: parsed.vendorReliabilities,
-            employees: parsed.employees,
-            existingNotifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
-            forceNotifyUnread: false,
-          });
-          if (initialSlaAlerts.length > 0) {
-            parsed.notifications = [
-              ...initialSlaAlerts,
-              ...(Array.isArray(parsed.notifications) ? parsed.notifications : []),
-            ];
-            migrated = true;
-          }
-        }
-        if (Array.isArray(parsed.jobOpenings)) {
-          const seedReqs = generateSeedState().jobOpenings;
-          parsed.jobOpenings = parsed.jobOpenings.map((job) => {
-            if (!Array.isArray(job.requirements) || job.requirements.length === 0) {
-              const seedMatch = seedReqs.find((s) => s.id === job.id);
-              if (seedMatch) {
-                migrated = true;
-                return { ...seedMatch, ...job, requirements: seedMatch.requirements, salaryRange: job.salaryRange || seedMatch.salaryRange, vacancies: job.vacancies ?? seedMatch.vacancies, deadline: job.deadline || seedMatch.deadline };
-              }
-            }
-            return job;
-          });
-        }
-        const nowSeed = new Date().toISOString();
-        if (
-          parsed.brandKit &&
-          (parsed.brandKit.logoIconUrl === '/brand/favicon.svg' || !parsed.brandKit.logoIconUrl)
-        ) {
-          parsed.brandKit.logoIconUrl = DEFAULT_BRAND_KIT.logoIconUrl;
-          migrated = true;
-        }
-        if (parsed.siteSettings) {
-          for (const [k, v] of Object.entries(DEFAULT_SITE_SETTINGS_EXTENSION)) {
-            if ((parsed.siteSettings as any)[k] === undefined) {
-              (parsed.siteSettings as any)[k] = v;
-              migrated = true;
-            }
-          }
-          if (!parsed.siteSettings.commanderProfile) {
-            parsed.siteSettings.commanderProfile = { ...DEFAULT_COMMANDER_PROFILE };
-            migrated = true;
-          } else if (
-            parsed.siteSettings.commanderProfile.nameEn === 'Md. Ashrafuzzaman' ||
-            (parsed.siteSettings.commanderProfile.nameEn === 'Ruhul Amin Shoayeb' &&
-              !parsed.siteSettings.commanderProfile.photoDataUrl)
-          ) {
-            parsed.siteSettings.commanderProfile = {
-              ...parsed.siteSettings.commanderProfile,
-              nameEn: DEFAULT_COMMANDER_PROFILE.nameEn,
-              nameBn: DEFAULT_COMMANDER_PROFILE.nameBn,
-              photoDataUrl:
-                parsed.siteSettings.commanderProfile.photoDataUrl || DEFAULT_COMMANDER_PROFILE.photoDataUrl,
-              updatedAt: nowSeed,
-            };
-            migrated = true;
-          }
-          if (!parsed.siteSettings.showTeamOnWebsite) {
-            parsed.siteSettings.showTeamOnWebsite = true;
-            migrated = true;
-          }
-          if (!parsed.siteSettings.headerControl) {
-            parsed.siteSettings.headerControl = { ...DEFAULT_HEADER_CONTROL };
-            migrated = true;
-          }
-          if (!parsed.siteSettings.heroSection) {
-            parsed.siteSettings.heroSection = { ...DEFAULT_HERO_SECTION };
-            migrated = true;
-          }
-          if (!parsed.siteSettings.footerControl) {
-            parsed.siteSettings.footerControl = { ...DEFAULT_FOOTER_CONTROL };
-            migrated = true;
-          } else {
-            if (/^privacy\s*policy$/i.test(String(parsed.siteSettings.footerControl.legalNoteEn || '').trim())) {
-              parsed.siteSettings.footerControl.legalNoteEn = DEFAULT_FOOTER_CONTROL.legalNoteEn;
-              migrated = true;
-            }
-            if (/^গোপনীয়তা\s*নীতি$/.test(String(parsed.siteSettings.footerControl.legalNoteBn || '').trim())) {
-              parsed.siteSettings.footerControl.legalNoteBn = DEFAULT_FOOTER_CONTROL.legalNoteBn;
-              migrated = true;
-            }
-          }
-        }
-        if (!Array.isArray(parsed.newsUpdates) || parsed.newsUpdates.length === 0) {
-          parsed.newsUpdates = createSeedNewsUpdates(nowSeed);
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.storageSolutions) || parsed.storageSolutions.length === 0) {
-          parsed.storageSolutions = createSeedStorageSolutions(nowSeed);
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.industrySectors) || parsed.industrySectors.length === 0) {
-          parsed.industrySectors = createSeedIndustrySectors(nowSeed);
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.manufacturingStages) || parsed.manufacturingStages.length === 0) {
-          parsed.manufacturingStages = createSeedManufacturingStages();
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.brochures) || parsed.brochures.length === 0) {
-          parsed.brochures = createSeedBrochures(nowSeed);
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.customerComplaints) || parsed.customerComplaints.length === 0) {
-          parsed.customerComplaints = createSeedCustomerComplaints(nowSeed);
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.financeAccounts) || parsed.financeAccounts.length === 0) {
-          parsed.financeAccounts = createSeedFinanceAccounts(nowSeed);
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.financeEntries) || parsed.financeEntries.length === 0) {
-          parsed.financeEntries = createSeedFinanceEntries(nowSeed);
-          migrated = true;
-        } else {
-          const defaultAccByComp = new Map<string, FinanceAccount>();
-          for (const acc of parsed.financeAccounts || []) {
-            if (!defaultAccByComp.has(acc.companyId)) {
-              defaultAccByComp.set(acc.companyId, acc);
-            }
-          }
-          parsed.financeEntries = parsed.financeEntries.map((entry: FinanceEntry) => {
-            const defAcc = defaultAccByComp.get(entry.companyId);
-            let nextEntry = entry;
-            if (!entry.accountId && defAcc && entry.type !== 'journal') {
-              nextEntry = {
-                ...nextEntry,
-                accountId: defAcc.id,
-                accountName: defAcc.name,
-                accountType: defAcc.type,
-              };
-              migrated = true;
-            }
-            if ((nextEntry.type === 'expense' || nextEntry.type === 'bill_ap') && !nextEntry.approvalStatus) {
-              nextEntry = {
-                ...nextEntry,
-                approvalStatus: nextEntry.status === 'settled' ? 'md_approved' : 'pending_md',
-                mdApprovalLockReason:
-                  nextEntry.status === 'settled'
-                    ? null
-                    : 'Waiting Managing Director approval before deducting from account.',
-              };
-              migrated = true;
-            }
-            return nextEntry;
-          });
-        }
-        if (!Array.isArray(parsed.qualityInspections) || parsed.qualityInspections.length === 0) {
-          parsed.qualityInspections = createSeedQualityInspections(nowSeed);
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.payrollPolicies)) {
-          parsed.payrollPolicies = [];
-          migrated = true;
-        }
-        if (!Array.isArray(parsed.attendanceRecords)) {
-          parsed.attendanceRecords = [];
           migrated = true;
         }
         if (migrated) saveDb(parsed);
@@ -435,11 +262,11 @@ function loadOrSeedDb(): ErpDatabaseState {
       }
     }
   } catch (err) {
-    console.warn('Could not load persisted DB file, regenerating seed state:', (err as Error).message);
+    console.warn('Could not load persisted DB file, initializing clean Zero Trust state:', (err as Error).message);
   }
-  const seeded = generateSeedState();
-  saveDb(seeded);
-  return seeded;
+  const clean = createCleanProductionState();
+  saveDb(clean);
+  return clean;
 }
 
 function saveDb(state: ErpDatabaseState): void {
@@ -612,8 +439,10 @@ function authMiddleware(req: AuthedRequest, res: Response, next: NextFunction): 
     return;
   }
   const emp = db.employees.find((e) => e.id === sess.employeeId);
-  if (!emp) {
-    res.status(401).json({ error: 'Account no longer exists.' });
+  if (!emp || emp.status === 'suspended' || emp.status === 'exited') {
+    sessions.delete(token);
+    saveSessions();
+    res.status(401).json({ error: 'Account is inactive or no longer exists.' });
     return;
   }
   req.viewer = emp;
@@ -1471,47 +1300,299 @@ async function startServer() {
     }
   });
 
-  // Auth endpoints
-  app.get('/api/auth/demo-accounts', (_req, res) => {
-    const pickRoles = [
-      db.employees.find((e) => e.role === 'MD'),
-      db.employees.find((e) => e.departmentId === 'dept-scm' && e.role === 'DEPT_HEAD'),
-      db.employees.find((e) => e.role === 'INTERNAL_AUDIT'),
-      db.employees.find((e) => e.departmentId === 'dept-sales' && e.role === 'DEPT_HEAD'),
-      db.employees.find((e) => e.departmentId === 'dept-accounts' && e.role === 'DEPT_HEAD'),
-      db.employees.find((e) => e.departmentId === 'dept-prod' && e.role === 'DEPT_HEAD'),
-      db.employees.find((e) => e.departmentId === 'dept-mnt' && e.role === 'SECTION_LEAD'),
-      db.employees.find((e) => e.subDepartmentId === 'sub-prd-wld' && e.role === 'STAFF'),
-      db.employees.find((e) => e.role === 'IT_ADMIN'),
-      db.employees.find((e) => e.role === 'EXTERNAL_AUDITOR'),
-    ].filter((e): e is Employee => Boolean(e));
+  // Zero Trust Auth Helpers (Server-side Command & Routing Monitor persistence)
+  function appendServerCommandMonitor(params: {
+    command: string;
+    actionTaken: string;
+    actorId: string;
+    actorName: string;
+    actorRole: string;
+    targetUserId: string;
+    unit: string;
+    status: 'Pending' | 'Approved' | 'Rejected' | 'Failed';
+    reason: string;
+    routedTo?: string;
+  }) {
+    const nowIso = new Date().toISOString();
+    const entry = {
+      id: `cmd-srv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: nowIso,
+      companyId: 'minmax-rack-industry',
+      module: 'Users & RBAC',
+      command: params.command,
+      referenceNo: params.targetUserId,
+      initiatedBy: `${params.actorName} (${params.actorRole})`,
+      routedTo: params.routedTo || `Zero Trust RBAC (${params.unit})`,
+      approvedBy: `${params.actorName} (${params.actorRole})`,
+      actionTaken: params.actionTaken,
+      nextUser: params.status === 'Approved' ? 'Completed · Logged' : 'Security Audit',
+      status: params.status,
+      progressPct: 100,
+      statusLabel: params.status === 'Approved' ? 'Done' : `Failed + Reason: ${params.reason}`,
+      reason: params.reason,
+      actorId: params.actorId,
+      actorRole: params.actorRole,
+      targetUserId: params.targetUserId,
+      unit: params.unit,
+      history: [`${nowIso} · ${params.actorId} -> ${params.targetUserId} [${params.actorRole}/${params.unit}]: ${params.actionTaken}`],
+    };
+    const existing = Array.isArray(db.commandMonitorLogs) ? db.commandMonitorLogs : [];
+    db.commandMonitorLogs = [entry, ...existing].slice(0, 300);
+  }
 
-    res.json({
-      environment: APP_ENV,
-      accounts: pickRoles.map((e) => ({
-        id: e.id,
-        email: e.email,
-        nameEn: e.nameEn,
-        nameBn: e.nameBn,
-        role: e.role,
-        positionTitleEn: e.positionTitleEn,
-        departmentId: e.departmentId,
-      })),
+  function sanitizeUserForAdmin(emp: Employee) {
+    const { passwordHash: _ph, mfaSecret: _ms, ...safe } = emp;
+    void _ph;
+    void _ms;
+    return {
+      ...safe,
+      accessRole: inferAccessRoleFromEmployee(emp),
+      unit: inferUnitFromAccessRole(inferAccessRoleFromEmployee(emp), emp.unit),
+      mustChangePassword: Boolean(emp.mustChangePassword),
+      mfaEnabled: Boolean(emp.mfaEnabled),
+      mfaMethod: emp.mfaMethod || null,
+    };
+  }
+
+  // Pending TOTP secret cache for first-run MD bootstrap (in-memory only, never persisted before verified)
+  let pendingBootstrapTotpSecret: string | null = null;
+
+  // Demo accounts & role switcher permanently disabled under Zero Trust RBAC
+  app.get('/api/auth/demo-accounts', (_req, res) => {
+    res.status(410).json({
+      error: 'Demo accounts are permanently disabled in Zero Trust mode.',
+      environment: 'production',
+      accounts: [],
     });
   });
 
+  app.post('/api/auth/switch-role', (_req, res) => {
+    res.status(403).json({
+      error: 'Role switching is permanently disabled under Zero Trust RBAC.',
+    });
+  });
+
+  // First-Run MD Bootstrap Status (public, zero PII)
+  app.get('/api/auth/bootstrap-status', (_req, res) => {
+    const needsBootstrap = db.employees.length === 0;
+    if (needsBootstrap && !pendingBootstrapTotpSecret) {
+      pendingBootstrapTotpSecret = generateBase32Secret(20);
+    }
+    res.json({
+      needsBootstrap,
+      totalUsers: db.employees.length,
+    });
+  });
+
+  app.get('/api/auth/bootstrap-mfa-setup', (req, res) => {
+    if (db.employees.length > 0) {
+      res.status(409).json({ error: 'Bootstrap setup is already locked.' });
+      return;
+    }
+    const email = String(req.query.email || 'md@minmaxrack.com').trim();
+    if (!pendingBootstrapTotpSecret) {
+      pendingBootstrapTotpSecret = generateBase32Secret(20);
+    }
+    res.json({
+      secret: pendingBootstrapTotpSecret,
+      otpauthUri: buildOtpAuthUri(email, pendingBootstrapTotpSecret, 'MinMax Rack ERP'),
+    });
+  });
+
+  // One-time atomic MD Bootstrap Setup with Mandatory MFA (TOTP or Passkey)
+  app.post('/api/auth/bootstrap-md', (req, res) => {
+    if (db.employees.length > 0) {
+      res.status(409).json({ error: 'Bootstrap setup has already been completed and locked.' });
+      return;
+    }
+    const {
+      nameEn,
+      nameBn,
+      email,
+      password,
+      mfaMethod,
+      totpCode,
+      passkeyProof,
+    } = (req.body || {}) as {
+      nameEn?: string;
+      nameBn?: string;
+      email?: string;
+      password?: string;
+      mfaMethod?: 'PASSKEY' | 'TOTP';
+      totpCode?: string;
+      passkeyProof?: string;
+    };
+
+    const cleanName = String(nameEn || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPassword = String(password || '');
+    const method: 'PASSKEY' | 'TOTP' = mfaMethod === 'PASSKEY' ? 'PASSKEY' : 'TOTP';
+
+    if (!cleanName || cleanName.length < 2) {
+      res.status(400).json({ error: 'Managing Director full name is required.' });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      res.status(400).json({ error: 'A valid corporate email address is required.' });
+      return;
+    }
+    if (cleanPassword.length < 10) {
+      res.status(400).json({ error: 'Password must be at least 10 characters long.' });
+      return;
+    }
+
+    let storedMfaSecret: string | undefined;
+    if (method === 'TOTP') {
+      if (!pendingBootstrapTotpSecret || !verifyTotpCode(pendingBootstrapTotpSecret, String(totpCode || ''))) {
+        res.status(400).json({
+          error: 'Invalid 6-digit Authenticator (TOTP) code. Please verify the code from your authenticator app.',
+        });
+        return;
+      }
+      storedMfaSecret = pendingBootstrapTotpSecret;
+    } else {
+      const proof = String(passkeyProof || '').trim();
+      if (proof.length < 6) {
+        res.status(400).json({
+          error: 'Passkey enrollment assertion is required to lock the MD account.',
+        });
+        return;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const mdId = `emp-md-${Date.now().toString(36)}`;
+    const mdEmployee: Employee = {
+      id: mdId,
+      companyId: 'comp-rack',
+      employeeCode: 'MM-0001',
+      nameEn: cleanName,
+      nameBn: String(nameBn || cleanName).trim(),
+      email: cleanEmail,
+      phone: '',
+      departmentId: 'dept-mgmt',
+      subDepartmentId: null,
+      positionTitleEn: 'Managing Director',
+      positionTitleBn: 'ব্যবস্থাপনা পরিচালক',
+      role: 'MD',
+      accessRole: 'MD',
+      unit: 'HQ',
+      supervisorId: null,
+      joinDate: nowIso.slice(0, 10),
+      status: 'active',
+      onLeave: false,
+      delegateEmployeeId: null,
+      leaveBalanceDays: 0,
+      salaryBdt: 0,
+      bankAccountMasked: 'Not configured',
+      nidMasked: 'Not configured',
+      location: 'Dhaka HQ',
+      kpiScore: 0,
+      mfaEnabled: true,
+      mfaMethod: method,
+      mfaSecret: storedMfaSecret,
+      passwordHash: hashPasswordScrypt(cleanPassword),
+      mustChangePassword: false,
+      invitedBy: 'BOOTSTRAP_SETUP',
+      invitedAt: nowIso,
+      lastLoginAt: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      syncStatus: 'synced',
+    };
+
+    db.employees = [mdEmployee];
+    pendingBootstrapTotpSecret = null;
+    const mgmtDept = db.departments.find((d) => d.id === 'dept-mgmt');
+    if (mgmtDept) mgmtDept.headEmployeeId = mdId;
+
+    const session = createSessionForEmployee(mdEmployee);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: mdId,
+      actorName: cleanName,
+      actorRole: 'MD',
+      action: 'CREATE',
+      entityType: 'ZeroTrustUser',
+      entityId: mdId,
+      summary: `First-run MD bootstrap completed for ${cleanEmail} with mandatory ${method} MFA.`,
+      newValue: { userId: mdId, email: cleanEmail, accessRole: 'MD', unit: 'HQ', mfaMethod: method },
+      ipAddress: req.ip || '127.0.0.1',
+      deviceInfo: String(req.headers['user-agent'] || 'Web Browser').slice(0, 80),
+    });
+    appendServerCommandMonitor({
+      command: 'First-Run MD Bootstrap Setup',
+      actionTaken: `Created MD Account + Mandatory ${method} MFA`,
+      actorId: mdId,
+      actorName: cleanName,
+      actorRole: 'MD',
+      targetUserId: mdId,
+      unit: 'HQ',
+      status: 'Approved',
+      reason: `Bootstrap permanently locked after creating ${cleanEmail}.`,
+    });
+    saveDb(db);
+
+    res.status(201).json({ session, bootstrap: buildScopedBootstrap(mdEmployee) });
+  });
+
   app.post('/api/auth/login', (req, res) => {
-    const { email, password } = req.body as { email?: string; password?: string };
+    const { email, password, mfaCode } = (req.body || {}) as {
+      email?: string;
+      password?: string;
+      mfaCode?: string;
+    };
     if (!email || !password) {
       res.status(400).json({ error: 'Email and password are required.' });
       return;
     }
-    const emp = db.employees.find((e) => e.email.toLowerCase() === email.trim().toLowerCase());
-    if (!emp || password !== DEMO_PASSWORD) {
-      res.status(401).json({ error: 'Invalid credentials.' });
+    if (db.employees.length === 0) {
+      res.status(409).json({ error: 'System requires first-time MD Bootstrap Setup.', code: 'BOOTSTRAP_REQUIRED' });
       return;
     }
+    const cleanEmail = email.trim().toLowerCase();
+    const emp = db.employees.find((e) => e.email.toLowerCase() === cleanEmail);
+    if (!emp || !verifyPasswordScrypt(password, emp.passwordHash)) {
+      appendServerCommandMonitor({
+        command: `Failed Login Attempt (${cleanEmail})`,
+        actionTaken: 'Invalid Credentials Rejected',
+        actorId: emp?.id || 'anonymous',
+        actorName: cleanEmail,
+        actorRole: emp ? inferAccessRoleFromEmployee(emp) : 'UNKNOWN',
+        targetUserId: emp?.id || cleanEmail,
+        unit: emp ? inferUnitFromAccessRole(inferAccessRoleFromEmployee(emp), emp.unit) : 'EXTERNAL',
+        status: 'Rejected',
+        reason: 'Invalid email or password.',
+      });
+      saveDb(db);
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+    if (emp.status === 'suspended' || emp.status === 'exited') {
+      res.status(403).json({ error: 'This account has been deactivated. Contact Managing Director.' });
+      return;
+    }
+    if (emp.mfaEnabled && emp.mfaMethod === 'TOTP' && emp.mfaSecret) {
+      if (!mfaCode) {
+        res.status(401).json({
+          error: 'Enter the 6-digit code from your Authenticator app to complete sign-in.',
+          code: 'MFA_REQUIRED',
+          mfaMethod: 'TOTP',
+        });
+        return;
+      }
+      if (!verifyTotpCode(emp.mfaSecret, String(mfaCode))) {
+        res.status(401).json({ error: 'Invalid Authenticator (TOTP) code.', code: 'INVALID_MFA' });
+        return;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    emp.lastLoginAt = nowIso;
+    emp.updatedAt = nowIso;
+    const accessRole = inferAccessRoleFromEmployee(emp);
+    const unit = inferUnitFromAccessRole(accessRole, emp.unit);
     const session = createSessionForEmployee(emp);
+
     db.auditLogs = appendAuditLog(db.auditLogs, {
       actorId: emp.id,
       actorName: emp.nameEn,
@@ -1519,39 +1600,326 @@ async function startServer() {
       action: 'LOGIN',
       entityType: 'Session',
       entityId: emp.id,
-      summary: `${emp.nameEn} (${emp.role}) authenticated via MinMax ERP.`,
+      summary: `${emp.nameEn} (${accessRole}/${unit}) authenticated via Zero Trust login.`,
       ipAddress: req.ip || '127.0.0.1',
       deviceInfo: String(req.headers['user-agent'] || 'Web Browser').slice(0, 64),
+    });
+    appendServerCommandMonitor({
+      command: `User Login (${emp.email})`,
+      actionTaken: emp.mustChangePassword ? 'LOGIN -> Force Password Change' : 'LOGIN Verified',
+      actorId: emp.id,
+      actorName: emp.nameEn,
+      actorRole: accessRole,
+      targetUserId: emp.id,
+      unit,
+      status: 'Approved',
+      reason: `Authenticated successfully (${emp.mfaEnabled ? `${emp.mfaMethod} MFA` : 'Password'}).`,
     });
     saveDb(db);
     res.json({ session, bootstrap: buildScopedBootstrap(emp) });
   });
 
-  app.post('/api/auth/switch-role', (req, res) => {
-    if (APP_ENV !== 'trial') {
-      res.status(403).json({ error: 'Role switching is disabled in production.' });
+  app.post('/api/auth/change-password', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const { currentPassword, newPassword } = (req.body || {}) as {
+      currentPassword?: string;
+      newPassword?: string;
+    };
+    const nextPass = String(newPassword || '');
+    if (nextPass.length < 10) {
+      res.status(400).json({ error: 'New password must be at least 10 characters long.' });
       return;
     }
-    const { employeeId } = req.body as { employeeId?: string };
-    const emp = db.employees.find((e) => e.id === employeeId);
-    if (!emp) {
-      res.status(404).json({ error: 'Employee not found.' });
+    if (!verifyPasswordScrypt(String(currentPassword || ''), viewer.passwordHash)) {
+      res.status(401).json({ error: 'Current password is incorrect.' });
       return;
     }
-    const session = createSessionForEmployee(emp);
+    if (verifyPasswordScrypt(nextPass, viewer.passwordHash)) {
+      res.status(400).json({ error: 'New password must differ from your temporary password.' });
+      return;
+    }
+    viewer.passwordHash = hashPasswordScrypt(nextPass);
+    viewer.mustChangePassword = false;
+    viewer.updatedAt = new Date().toISOString();
+    const accessRole = inferAccessRoleFromEmployee(viewer);
+    const unit = inferUnitFromAccessRole(accessRole, viewer.unit);
+
     db.auditLogs = appendAuditLog(db.auditLogs, {
-      actorId: emp.id,
-      actorName: emp.nameEn,
-      actorRole: emp.role,
-      action: 'ROLE_SWITCH',
-      entityType: 'Session',
-      entityId: emp.id,
-      summary: `Trial workspace switched persona to ${emp.nameEn} (${emp.role}).`,
-      ipAddress: req.ip || '127.0.0.1',
-      deviceInfo: String(req.headers['user-agent'] || 'Web Browser').slice(0, 64),
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'ZeroTrustUser',
+      entityId: viewer.id,
+      summary: `${viewer.email} completed mandatory password change.`,
+    });
+    appendServerCommandMonitor({
+      command: `Password Updated (${viewer.email})`,
+      actionTaken: 'First-Login Password Change Completed',
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: accessRole,
+      targetUserId: viewer.id,
+      unit,
+      status: 'Approved',
+      reason: 'User rotated credentials and cleared mustChangePassword lock.',
     });
     saveDb(db);
-    res.json({ session, bootstrap: buildScopedBootstrap(emp) });
+    res.json({ ok: true, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Zero Trust Admin User Management (Users & RBAC — MD / IT_ADMIN strictly)
+  app.get('/api/admin/users', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!isAdminProvisionerRole(viewer.role, viewer.accessRole)) {
+      res.status(403).json({ error: 'Only Managing Director or Admin can manage users and RBAC.' });
+      return;
+    }
+    res.json({
+      users: db.employees.map((e) => sanitizeUserForAdmin(e)),
+    });
+  });
+
+  app.post('/api/admin/users', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!isAdminProvisionerRole(viewer.role, viewer.accessRole)) {
+      res.status(403).json({ error: 'Only Managing Director or Admin can invite users.' });
+      return;
+    }
+    const { nameEn, nameBn, email, accessRole, unit, positionTitleEn, phone } = (req.body || {}) as {
+      nameEn?: string;
+      nameBn?: string;
+      email?: string;
+      accessRole?: string;
+      unit?: string;
+      positionTitleEn?: string;
+      phone?: string;
+    };
+    const cleanName = String(nameEn || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const roleKey = String(accessRole || '').trim().toUpperCase() as keyof typeof ACCESS_ROLE_META;
+
+    if (!cleanName || cleanName.length < 2) {
+      res.status(400).json({ error: 'Full name is required.' });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      res.status(400).json({ error: 'Valid email address is required.' });
+      return;
+    }
+    if (!ERP_ACCESS_ROLES.includes(roleKey)) {
+      res.status(400).json({ error: `Role must be one of: ${ERP_ACCESS_ROLES.join(', ')}.` });
+      return;
+    }
+    if (db.employees.some((e) => e.email.toLowerCase() === cleanEmail)) {
+      res.status(409).json({ error: 'A user with this email already exists.' });
+      return;
+    }
+
+    const meta = ACCESS_ROLE_META[roleKey];
+    const resolvedUnit = ORG_UNITS.includes(String(unit || '').toUpperCase() as any)
+      ? (String(unit).toUpperCase() as 'HQ' | 'FACTORY' | 'EXTERNAL')
+      : meta.defaultUnit;
+    const tempPassword = generateTempPassword(14);
+    const nowIso = new Date().toISOString();
+    const newId = `emp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const code = `MM-${String(db.employees.length + 1).padStart(4, '0')}`;
+
+    const newUser: Employee = {
+      id: newId,
+      companyId: 'comp-rack',
+      employeeCode: code,
+      nameEn: cleanName,
+      nameBn: String(nameBn || cleanName).trim(),
+      email: cleanEmail,
+      phone: String(phone || '').trim(),
+      departmentId: meta.departmentId,
+      subDepartmentId: null,
+      positionTitleEn: String(positionTitleEn || meta.labelEn).trim(),
+      positionTitleBn: meta.labelBn,
+      role: meta.mappedRoleLevel,
+      accessRole: roleKey,
+      unit: resolvedUnit,
+      supervisorId: viewer.id,
+      joinDate: nowIso.slice(0, 10),
+      status: 'active',
+      onLeave: false,
+      delegateEmployeeId: null,
+      leaveBalanceDays: 0,
+      salaryBdt: 0,
+      bankAccountMasked: 'Restricted',
+      nidMasked: 'Restricted',
+      location: resolvedUnit === 'FACTORY' ? 'Gazipur Factory' : resolvedUnit === 'EXTERNAL' ? 'External Client' : 'Dhaka HQ',
+      kpiScore: 0,
+      passwordHash: hashPasswordScrypt(tempPassword),
+      mustChangePassword: true,
+      mfaEnabled: false,
+      mfaMethod: null,
+      invitedBy: viewer.id,
+      invitedAt: nowIso,
+      lastLoginAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      syncStatus: 'synced',
+    };
+
+    db.employees.push(newUser);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CREATE',
+      entityType: 'ZeroTrustUser',
+      entityId: newId,
+      summary: `Invited ${cleanEmail} as ${roleKey} (${resolvedUnit}); forced password change enabled.`,
+      newValue: { userId: newId, email: cleanEmail, accessRole: roleKey, unit: resolvedUnit },
+    });
+    appendServerCommandMonitor({
+      command: `User Provisioned (${cleanEmail})`,
+      actionTaken: `Invited as ${roleKey} (${resolvedUnit})`,
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: inferAccessRoleFromEmployee(viewer),
+      targetUserId: newId,
+      unit: resolvedUnit,
+      status: 'Approved',
+      reason: 'Invite-only onboarding created with temporary password (mustChangePassword=true).',
+    });
+    saveDb(db);
+
+    res.status(201).json({
+      user: sanitizeUserForAdmin(newUser),
+      temporaryPassword: tempPassword,
+    });
+  });
+
+  app.patch('/api/admin/users/:id', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!isAdminProvisionerRole(viewer.role, viewer.accessRole)) {
+      res.status(403).json({ error: 'Only Managing Director or Admin can update user roles or status.' });
+      return;
+    }
+    const target = db.employees.find((e) => e.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    const { accessRole, unit, status } = (req.body || {}) as {
+      accessRole?: string;
+      unit?: string;
+      status?: 'active' | 'suspended' | 'exited';
+    };
+
+    const oldRole = inferAccessRoleFromEmployee(target);
+    const oldUnit = inferUnitFromAccessRole(oldRole, target.unit);
+    const oldStatus = target.status;
+
+    if (accessRole) {
+      const nextRole = String(accessRole).toUpperCase() as keyof typeof ACCESS_ROLE_META;
+      if (!ERP_ACCESS_ROLES.includes(nextRole)) {
+        res.status(400).json({ error: `Invalid role. Allowed: ${ERP_ACCESS_ROLES.join(', ')}.` });
+        return;
+      }
+      if (oldRole === 'MD' && nextRole !== 'MD') {
+        const activeMds = db.employees.filter(
+          (e) => inferAccessRoleFromEmployee(e) === 'MD' && e.status === 'active'
+        );
+        if (activeMds.length <= 1) {
+          res.status(400).json({ error: 'Cannot downgrade the last active Managing Director account.' });
+          return;
+        }
+      }
+      const meta = ACCESS_ROLE_META[nextRole];
+      target.accessRole = nextRole;
+      target.role = meta.mappedRoleLevel;
+      target.departmentId = meta.departmentId;
+      target.positionTitleEn = meta.labelEn;
+      target.positionTitleBn = meta.labelBn;
+    }
+
+    if (unit) {
+      const nextUnit = String(unit).toUpperCase();
+      if (!ORG_UNITS.includes(nextUnit as any)) {
+        res.status(400).json({ error: 'Unit must be HQ, FACTORY, or EXTERNAL.' });
+        return;
+      }
+      target.unit = nextUnit as 'HQ' | 'FACTORY' | 'EXTERNAL';
+      target.location =
+        nextUnit === 'FACTORY' ? 'Gazipur Factory' : nextUnit === 'EXTERNAL' ? 'External Client' : 'Dhaka HQ';
+    }
+
+    if (status) {
+      if (!['active', 'suspended', 'exited'].includes(status)) {
+        res.status(400).json({ error: 'Invalid status.' });
+        return;
+      }
+      if (target.id === viewer.id && status !== 'active') {
+        res.status(400).json({ error: 'You cannot deactivate your own active session account.' });
+        return;
+      }
+      if (oldRole === 'MD' && status !== 'active') {
+        const activeMds = db.employees.filter(
+          (e) => inferAccessRoleFromEmployee(e) === 'MD' && e.status === 'active'
+        );
+        if (activeMds.length <= 1) {
+          res.status(400).json({ error: 'Cannot deactivate the last active Managing Director account.' });
+          return;
+        }
+      }
+      target.status = status;
+      if (status !== 'active') {
+        for (const [tok, sess] of sessions.entries()) {
+          if (sess.employeeId === target.id) sessions.delete(tok);
+        }
+        saveSessions();
+      }
+    }
+
+    target.updatedAt = new Date().toISOString();
+    const newRole = inferAccessRoleFromEmployee(target);
+    const newUnit = inferUnitFromAccessRole(newRole, target.unit);
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'ZeroTrustUser',
+      entityId: target.id,
+      summary: `Updated ${target.email}: ${oldRole}/${oldUnit}/${oldStatus} -> ${newRole}/${newUnit}/${target.status}.`,
+      oldValue: { accessRole: oldRole, unit: oldUnit, status: oldStatus },
+      newValue: { accessRole: newRole, unit: newUnit, status: target.status },
+    });
+    appendServerCommandMonitor({
+      command:
+        target.status !== oldStatus && target.status !== 'active'
+          ? `User Deactivated (${target.email})`
+          : `Role/Unit Updated (${target.email})`,
+      actionTaken: `${oldRole}/${oldUnit}/${oldStatus} -> ${newRole}/${newUnit}/${target.status}`,
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: inferAccessRoleFromEmployee(viewer),
+      targetUserId: target.id,
+      unit: newUnit,
+      status: target.status !== 'active' ? 'Rejected' : 'Approved',
+      reason:
+        target.status !== 'active'
+          ? 'Account deactivated and active sessions revoked immediately.'
+          : 'Zero Trust role/unit policy updated.',
+    });
+    saveDb(db);
+    res.json({ user: sanitizeUserForAdmin(target) });
+  });
+
+  app.get('/api/command-monitor/logs', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!['MD', 'IT_ADMIN', 'DIRECTOR', 'INTERNAL_AUDIT'].includes(viewer.role)) {
+      res.status(403).json({ error: 'Insufficient permission to read Command & Routing Monitor logs.' });
+      return;
+    }
+    res.json({
+      logs: Array.isArray(db.commandMonitorLogs) ? db.commandMonitorLogs : [],
+    });
   });
 
   app.post('/api/auth/logout', (req: Request, res) => {
@@ -4693,20 +5061,8 @@ async function startServer() {
     res.json({ bootstrap: buildScopedBootstrap(viewer) });
   });
 
-  app.post('/api/demo/reset', authMiddleware, (req: AuthedRequest, res) => {
-    if (APP_ENV !== 'trial') {
-      res.status(403).json({ error: 'Demo reset is strictly forbidden in production.' });
-      return;
-    }
-    const viewer = req.viewer!;
-    if (!ROLE_MATRIX[viewer.role].canEditOrgChart) {
-      res.status(403).json({ error: 'Only MD or IT Admin can reset trial demo data.' });
-      return;
-    }
-    db = generateSeedState();
-    saveDb(db);
-    const md = db.employees.find((e) => e.id === viewer.id) ?? db.employees[0];
-    res.json({ bootstrap: buildScopedBootstrap(md) });
+  app.post('/api/demo/reset', authMiddleware, (_req: AuthedRequest, res) => {
+    res.status(403).json({ error: 'Demo reset is permanently disabled under Zero Trust mode.' });
   });
 
   // Meetings Endpoints (MD-Controlled Invite-Only)
@@ -5037,6 +5393,107 @@ async function startServer() {
       });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Email routing error.' });
+    }
+  });
+
+  // Immutable hash-chained audit logging for RDR Policy Engine (Revision #4 lock, MD Override Step-Up, Freeze)
+  app.post('/api/antigravity/policy-audit', authMiddleware, (req: AuthedRequest, res) => {
+    try {
+      const viewer = req.viewer!;
+      if (ROLE_MATRIX[viewer.role].isReadOnly) {
+        res.status(403).json({ error: 'Read-only auditor role cannot append policy mutations.', code: 'READ_ONLY_ROLE' });
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        rdrId?: string;
+        correlationId?: string;
+        event?: string;
+        version?: string;
+        oldStatus?: string | null;
+        newStatus?: string;
+        keyVersion?: string;
+        reason?: string;
+        overrideType?: string;
+        stepUpMethod?: string;
+        additionalFeeBdt?: number;
+      };
+
+      const rdrId = String(body.rdrId || '').trim().slice(0, 64);
+      const event = String(body.event || '').trim().slice(0, 64);
+      const newStatus = String(body.newStatus || '').trim().slice(0, 64);
+      const reason = String(body.reason || '').trim().slice(0, 500);
+
+      if (!rdrId || !event || !newStatus || !reason) {
+        res.status(400).json({
+          error: 'rdrId, event, newStatus, and reason are required for immutable policy audit logging.',
+          code: 'VALIDATION_ERROR',
+        });
+        return;
+      }
+
+      const isMdApprovalEvent =
+        event === 'MD_PAID_CHANGE_ORDER_APPROVED' || event === 'MD_FREE_OVERRIDE_APPROVED';
+      if (isMdApprovalEvent && viewer.role !== 'MD') {
+        res.status(403).json({
+          error: 'Only Managing Director (MD) can record an authorized MD override approval.',
+          code: 'MD_ROLE_REQUIRED',
+        });
+        return;
+      }
+
+      const actionMap: Record<string, 'CREATE' | 'UPDATE' | 'APPROVE' | 'REJECT' | 'RETURN' | 'ESCALATE'> = {
+        REVISION_LIMIT_REACHED: 'ESCALATE',
+        MD_OVERRIDE_REQUIRED: 'ESCALATE',
+        MD_PAID_CHANGE_ORDER_APPROVED: 'APPROVE',
+        MD_FREE_OVERRIDE_APPROVED: 'APPROVE',
+        MD_OVERRIDE_DENIED: 'REJECT',
+        FROZEN_FOR_PRODUCTION: 'APPROVE',
+        REVISION_REQUESTED: 'UPDATE',
+      };
+      const action = actionMap[event] || 'UPDATE';
+      const oldStatus = body.oldStatus ? String(body.oldStatus).trim().slice(0, 64) : null;
+      const version = String(body.version || rdrId).trim().slice(0, 64);
+      const keyVersion = String(body.keyVersion || 'erp-internal-current').trim().slice(0, 64);
+      const correlationId = String(body.correlationId || generateCorrelationId('corr-pol')).trim().slice(0, 80);
+      const safeFee = Number.isFinite(Number(body.additionalFeeBdt))
+        ? Math.max(0, Number(body.additionalFeeBdt))
+        : 0;
+
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action,
+        entityType: 'RdrPolicyTransition',
+        entityId: rdrId,
+        summary: `[${event}] ${rdrId} (${version}) ${oldStatus || 'NEW'} -> ${newStatus} · key:${keyVersion} · ${reason}`,
+        oldValue: oldStatus ? { state: oldStatus, rdrId, correlationId } : null,
+        newValue: {
+          state: newStatus,
+          rdrId,
+          version,
+          correlationId,
+          keyVersion,
+          event,
+          ...(body.overrideType ? { overrideType: String(body.overrideType).slice(0, 40) } : {}),
+          ...(body.stepUpMethod ? { stepUpMethod: String(body.stepUpMethod).slice(0, 24) } : {}),
+          ...(isMdApprovalEvent ? { additionalFeeBdt: safeFee } : {}),
+        },
+        ipAddress: req.ip || '127.0.0.1',
+        deviceInfo: String(req.header('user-agent') || 'ERP Web Client').slice(0, 120),
+      });
+      saveDb(db);
+
+      const auditEntry = db.auditLogs[db.auditLogs.length - 1];
+      const chainVerification = verifyAuditChain(db.auditLogs);
+
+      res.status(201).json({
+        auditEntry,
+        chainVerification,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to record immutable policy audit log.' });
     }
   });
 

@@ -31,6 +31,10 @@ import {
   MessageSquare,
   BarChart3,
   Radio,
+  UserCog,
+  Maximize2,
+  Minimize2,
+  KeyRound,
 } from 'lucide-react';
 import {
   CurrencyCode,
@@ -51,7 +55,7 @@ import {
   logCommandFlow,
 } from './core/commandMonitor';
 import { applyBrandCssVariables, DEFAULT_LOGO_PALETTE, LOGO_BRAND_ASSETS } from './config/brand';
-import { DemoAccountHint, ErpBootstrapPayload, storageService } from './services/storageService';
+import { ErpBootstrapPayload, storageService } from './services/storageService';
 import { BrandLogo } from './components/BrandLogo';
 import { PublicLayout } from './components/public/PublicLayout';
 import { PublicHome } from './components/public/PublicHome';
@@ -86,6 +90,7 @@ import { LiveChatModuleView } from './components/LiveChatModuleView';
 import { ReportsModuleView } from './components/ReportsModuleView';
 import { AntigravityBridgeView } from './components/AntigravityBridgeView';
 import { BottomLiveChat } from './components/BottomLiveChat';
+import { UsersRbacView } from './components/UsersRbacView';
 
 const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', icon: Home },
@@ -96,6 +101,7 @@ const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: 
   { id: 'brand-kit', icon: Palette },
   { id: 'brand-test', icon: ShieldCheck },
   { id: 'audit-log', icon: ShieldCheck },
+  { id: 'users-rbac', icon: UserCog },
   { id: 'notifications', icon: Bell },
   { id: 'settings', icon: Settings },
 ];
@@ -185,12 +191,15 @@ export default function App() {
   const [loadingSession, setLoadingSession] = useState<boolean>(storageService.hasSession());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [showNewRequestModal, setShowNewRequestModal] = useState(false);
-  const [demoAccounts, setDemoAccounts] = useState<DemoAccountHint[]>([]);
-  const [environment, setEnvironment] = useState<string>(
-    String(import.meta.env.VITE_APP_ENV || '').trim().toLowerCase() === 'production' ? 'production' : 'trial'
-  );
+  const [forceCurPwd, setForceCurPwd] = useState('');
+  const [forceNewPwd, setForceNewPwd] = useState('');
+  const [forceConfirmPwd, setForceConfirmPwd] = useState('');
+  const [forcePwdErr, setForcePwdErr] = useState<string | null>(null);
+  const [forcePwdBusy, setForcePwdBusy] = useState(false);
+  const [environment, setEnvironment] = useState<string>('production');
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
 
   useEffect(() => {
@@ -311,15 +320,6 @@ export default function App() {
 
   useEffect(() => {
     refreshPublicSite();
-    storageService
-      .getDemoAccounts()
-      .then((res) => {
-        setDemoAccounts(Array.isArray(res?.accounts) ? res.accounts : []);
-        if (res?.environment) setEnvironment(res.environment);
-      })
-      .catch(() => {
-        setDemoAccounts([]);
-      });
 
     if (storageService.hasSession()) {
       storageService
@@ -490,6 +490,128 @@ export default function App() {
     );
   }
 
+  // Zero Trust forced first-login password rotation gate
+  if ((bootstrap.viewer as any).mustChangePassword === true) {
+    const handleForcePasswordSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setForcePwdErr(null);
+      if (forceNewPwd.length < 10) {
+        setForcePwdErr('New password must be at least 10 characters long.');
+        return;
+      }
+      if (forceNewPwd !== forceConfirmPwd) {
+        setForcePwdErr('New passwords do not match.');
+        return;
+      }
+      setForcePwdBusy(true);
+      try {
+        const updated = await storageService.changePassword(forceCurPwd, forceNewPwd);
+        setBootstrap(updated);
+        setForceCurPwd('');
+        setForceNewPwd('');
+        setForceConfirmPwd('');
+      } catch (err: any) {
+        setForcePwdErr(err?.message || 'Could not update password.');
+      } finally {
+        setForcePwdBusy(false);
+      }
+    };
+
+    return (
+      <div className="min-h-screen bg-[var(--surface-canvas)] flex items-center justify-center p-4">
+        <form
+          onSubmit={handleForcePasswordSubmit}
+          className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-8 shadow-xl space-y-5 mm-view-enter"
+        >
+          <div className="flex items-center gap-3">
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
+            >
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-lg font-display font-bold text-[var(--text-primary)]">
+                Set Your Personal Password
+              </h1>
+              <p className="text-xs text-[var(--text-secondary)]">
+                First-time security requirement for {bootstrap.viewer.email}
+              </p>
+            </div>
+          </div>
+
+          {forcePwdErr && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-700 dark:text-red-300"
+            >
+              {forcePwdErr}
+            </div>
+          )}
+
+          <div className="space-y-3.5 text-xs">
+            <label className="block space-y-1.5">
+              <span className="font-medium text-[var(--text-secondary)]">Temporary Password</span>
+              <input
+                type="password"
+                required
+                value={forceCurPwd}
+                onChange={(e) => setForceCurPwd(e.target.value)}
+                autoComplete="current-password"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)]"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="font-medium text-[var(--text-secondary)]">New Password (min 10 chars)</span>
+              <input
+                type="password"
+                required
+                minLength={10}
+                value={forceNewPwd}
+                onChange={(e) => setForceNewPwd(e.target.value)}
+                autoComplete="new-password"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)]"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="font-medium text-[var(--text-secondary)]">Confirm New Password</span>
+              <input
+                type="password"
+                required
+                minLength={10}
+                value={forceConfirmPwd}
+                onChange={(e) => setForceConfirmPwd(e.target.value)}
+                autoComplete="new-password"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)]"
+              />
+            </label>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              onClick={async () => {
+                await storageService.logout();
+                setBootstrap(null);
+              }}
+              className="px-4 py-2.5 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              Sign Out
+            </button>
+            <button
+              type="submit"
+              disabled={forcePwdBusy}
+              className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white disabled:opacity-50"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
+            >
+              {forcePwdBusy ? 'Updating...' : 'Save Password & Enter ERP'}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
   const unreadCount = bootstrap.notifications.filter((n) => !n.read).length;
 
   async function handleSwitchCompany(nextCompanyId: string, nextConsolidated: boolean) {
@@ -513,21 +635,14 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] flex flex-col">
       {gmpQuotaBanner}
-      {bootstrap.environment === 'trial' && (
-        <div
-          className="text-white text-xs font-medium py-1 px-4 text-center no-print"
-          style={{ backgroundColor: 'var(--brand-secondary)' }}
-        >
-          {copy.trialBanner}
-        </div>
-      )}
 
       <div className="flex-1 flex min-h-0">
         {/* Desktop Sidebar: strictly neutral #F8FAFC / #0B0D12 so blue logo stands out without extra shadows */}
+        {!focusMode && (
         <aside
           className={`hidden lg:flex ${
             sidebarCollapsed ? 'lg:w-20' : 'lg:w-64'
-          } lg:flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] shrink-0 transition-all no-print print:hidden`}
+          } lg:flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] shrink-0 transition-all no-print print:hidden lg:sticky lg:top-0 lg:h-screen`}
         >
           <div className="h-16 px-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
             <button
@@ -581,7 +696,7 @@ export default function App() {
             </div>
           </div>
 
-          <nav aria-label="ERP Modules" className="flex-1 overflow-y-auto p-3 space-y-5">
+          <nav aria-label="ERP Modules" className="flex-1 overflow-y-auto no-scrollbar p-3 space-y-5">
             <div>
               {!sidebarCollapsed && (
                 <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-slate-400">
@@ -676,34 +791,15 @@ export default function App() {
           {/* Active User Footer */}
           <div className="p-3 border-t border-[var(--border-subtle)] space-y-2">
             {!sidebarCollapsed && (
-              <>
-                <div className="text-xs">
-                  <div className="font-semibold truncate">
-                    {language === 'bn' ? bootstrap.viewer.nameBn : bootstrap.viewer.nameEn}
-                  </div>
-                  <div className="text-[var(--text-secondary)] truncate">
-                    {copy.roles[bootstrap.viewer.role]}
-                  </div>
+              <div className="text-xs">
+                <div className="font-semibold truncate">
+                  {language === 'bn' ? bootstrap.viewer.nameBn : bootstrap.viewer.nameEn}
                 </div>
-
-                {bootstrap.environment === 'trial' && Array.isArray(demoAccounts) && demoAccounts.length > 0 && (
-                  <select
-                    aria-label="Quick switch demo role"
-                    value={bootstrap.viewer.id}
-                    onChange={async (e) => {
-                      const payload = await storageService.switchDemoRole(e.target.value);
-                      setBootstrap(payload);
-                    }}
-                    className="w-full px-2 py-1.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
-                  >
-                    {demoAccounts.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.role}: {acc.nameEn}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </>
+                <div className="text-[var(--text-secondary)] truncate">
+                  {(bootstrap.viewer as any).accessRole || copy.roles[bootstrap.viewer.role]}
+                  {(bootstrap.viewer as any).unit ? ` · ${(bootstrap.viewer as any).unit}` : ''}
+                </div>
+              </div>
             )}
 
             <button
@@ -713,13 +809,14 @@ export default function App() {
                 await storageService.logout();
                 setBootstrap(null);
               }}
-              className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
+              className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               {!sidebarCollapsed && <span>{copy.common.signOut}</span>}
             </button>
           </div>
         </aside>
+        )}
 
         {/* Main Workspace Column */}
         <div className="flex-1 flex flex-col min-w-0">
@@ -793,8 +890,23 @@ export default function App() {
 
               <button
                 type="button"
+                onClick={() => setFocusMode((prev) => !prev)}
+                title={focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'}
+                aria-label={focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border transition-colors whitespace-nowrap ${
+                  focusMode
+                    ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white'
+                    : 'border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {focusMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                <span className="hidden md:inline">{focusMode ? 'Exit Focus' : 'Focus'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setLanguage((l) => (l === 'en' ? 'bn' : 'en'))}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] whitespace-nowrap"
               >
                 <Languages className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{language === 'en' ? 'বাংলা' : 'EN'}</span>
@@ -804,7 +916,7 @@ export default function App() {
                 type="button"
                 aria-label="Toggle dark or light theme"
                 onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
-                className="p-1.5 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
+                className="p-1.5 rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
               >
                 {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
@@ -1049,6 +1161,10 @@ export default function App() {
               />
             )}
 
+            {activeModule === 'users-rbac' && (
+              <UsersRbacView data={bootstrap} language={language} />
+            )}
+
             {activeModule === 'notifications' && (
               <NotificationsView
                 data={bootstrap}
@@ -1177,7 +1293,7 @@ export default function App() {
       <BottomLiveChat
         data={bootstrap}
         language={language}
-        sidebarOffsetClass={sidebarCollapsed ? 'lg:left-20' : 'lg:left-64'}
+        sidebarOffsetClass={focusMode ? 'left-0' : sidebarCollapsed ? 'lg:left-20' : 'lg:left-64'}
       />
 
       <ScrollUpDownControl routeKey={`erp-${activeModule}`} />
@@ -1185,7 +1301,7 @@ export default function App() {
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden bg-black/60 flex">
-          <div className="w-72 bg-[var(--surface-sidebar)] h-full flex flex-col p-4 space-y-4 overflow-y-auto">
+          <div className="w-72 bg-[var(--surface-sidebar)] h-full flex flex-col p-4 space-y-4 overflow-y-auto no-scrollbar">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <BrandLogo
                 variant="auto"
@@ -1227,6 +1343,12 @@ export default function App() {
         data={bootstrap}
         language={language}
         onNavigate={(mod) => navigateApp(mod)}
+        onOpenNewRequest={() => {
+          setShowNewRequestModal(true);
+          navigateApp('requests');
+        }}
+        focusMode={focusMode}
+        onToggleFocusMode={() => setFocusMode((prev) => !prev)}
       />
     </div>
   );

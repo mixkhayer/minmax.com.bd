@@ -40,6 +40,7 @@ export const TRANSLATIONS = {
       reports: 'Reports & Exports',
       integrations: 'Antigravity Bridge',
       'command-monitor': 'Command Monitor',
+      'users-rbac': 'Users & RBAC',
     } satisfies Record<ModuleId, string>,
     roles: {
       MD: 'Managing Director',
@@ -126,6 +127,7 @@ export const TRANSLATIONS = {
       reports: 'রিপোর্ট ও এক্সপোর্ট',
       integrations: 'অ্যান্টিগ্র্যাভিটি ব্রিজ',
       'command-monitor': 'কমান্ড মনিটর',
+      'users-rbac': 'ব্যবহারকারী ও আরবিএসি',
     } satisfies Record<ModuleId, string>,
     roles: {
       MD: 'ব্যবস্থাপনা পরিচালক',
