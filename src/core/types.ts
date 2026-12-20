@@ -58,7 +58,8 @@ export type ModuleId =
   | 'command-monitor'
   | 'meetings'
   | 'chat'
-  | 'reports';
+  | 'reports'
+  | 'integrations';
 
 export interface BaseEntity {
   id: string;

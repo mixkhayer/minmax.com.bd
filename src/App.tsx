@@ -30,6 +30,7 @@ import {
   Calendar,
   MessageSquare,
   BarChart3,
+  Radio,
 } from 'lucide-react';
 import {
   CurrencyCode,
@@ -83,6 +84,7 @@ import { CommandMonitorView } from './components/CommandMonitorView';
 import { MeetingsModuleView } from './components/MeetingsModuleView';
 import { LiveChatModuleView } from './components/LiveChatModuleView';
 import { ReportsModuleView } from './components/ReportsModuleView';
+import { AntigravityBridgeView } from './components/AntigravityBridgeView';
 
 const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', icon: Home },
@@ -110,6 +112,7 @@ const SUITE_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: s
   { id: 'meetings', icon: Calendar },
   { id: 'chat', icon: MessageSquare },
   { id: 'reports', icon: BarChart3 },
+  { id: 'integrations', icon: Radio },
   ...(ENABLE_COMMAND_MONITOR ? [{ id: 'command-monitor' as ModuleId, icon: Terminal }] : []),
 ];
 
@@ -1156,6 +1159,10 @@ export default function App() {
 
             {activeModule === 'reports' && (
               <ReportsModuleView data={bootstrap} onUpdate={handleBootstrapUpdated} />
+            )}
+
+            {activeModule === 'integrations' && (
+              <AntigravityBridgeView data={bootstrap} onUpdate={handleBootstrapUpdated} />
             )}
           </main>
         </div>
