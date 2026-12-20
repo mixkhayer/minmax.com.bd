@@ -232,7 +232,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
     const dept = deptMap.get(node.departmentId);
 
     return (
-      <div key={node.id} className={depth > 0 ? 'ml-5 pl-4 border-l border-zinc-200 dark:border-zinc-800' : ''}>
+      <div key={node.id} className={depth > 0 ? 'ml-5 pl-4 border-l border-[var(--border-subtle)]' : ''}>
         <div
           draggable={canEdit && node.role !== 'MD'}
           onDragStart={() => setDraggedEmployeeId(node.id)}
@@ -248,7 +248,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
               ? 'border-[var(--brand-primary)] bg-[#375F9C]/10'
               : isMatch
               ? 'border-amber-500 bg-amber-500/10'
-              : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] hover:border-zinc-300 dark:hover:border-zinc-700'
+              : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-zinc-300 dark:hover:border-zinc-700'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -257,7 +257,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                 type="button"
                 onClick={() => toggleExpand(node.id)}
                 aria-label={`${isExpanded ? 'Collapse' : 'Expand'} team of ${node.nameEn}`}
-                className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500"
+                className="p-1 rounded hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)]"
               >
                 {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
               </button>
@@ -273,7 +273,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
               }}
               className="text-left min-w-0"
             >
-              <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
                 <span className="truncate">{language === 'bn' ? node.nameBn : node.nameEn}</span>
                 {node.onLeave && (
                   <span className="text-xs font-normal text-amber-600 dark:text-amber-400">
@@ -281,7 +281,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                   </span>
                 )}
               </div>
-              <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+              <div className="text-xs text-[var(--text-secondary)] truncate">
                 <span className="font-mono">{node.employeeCode}</span>
                 <span aria-hidden="true"> · </span>
                 <span>{language === 'bn' ? node.positionTitleBn : node.positionTitleEn}</span>
@@ -291,7 +291,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 text-xs text-zinc-500 dark:text-zinc-400">
+          <div className="flex items-center gap-2 shrink-0 text-xs text-[var(--text-secondary)]">
             {children.length > 0 && (
               <span className="font-mono tabular-nums">{children.length} reports</span>
             )}
@@ -304,7 +304,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                   setNewDeptId(node.departmentId);
                 }}
                 aria-label={`Reassign supervisor for ${node.nameEn}`}
-                className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
+                className="px-2 py-1 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)]"
               >
                 Reassign
               </button>
@@ -338,12 +338,12 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
-          <h1 className="text-xl font-display font-bold text-zinc-900 dark:text-zinc-50">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
             {copy.modules['org-chart']}
           </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
             {data.departments.length} Departments · {data.subDepartments.length} Sub-Departments · {data.orgNodes.length} Single-Supervisor Reporting Nodes
           </p>
         </div>
@@ -352,14 +352,14 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
           <button
             type="button"
             onClick={expandAll}
-            className="px-3 py-1.5 text-xs font-medium rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+            className="px-3 py-1.5 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-elevated)]"
           >
             Expand All
           </button>
           <button
             type="button"
             onClick={collapseToHeads}
-            className="px-3 py-1.5 text-xs font-medium rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+            className="px-3 py-1.5 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-elevated)]"
           >
             Collapse Tree
           </button>
@@ -376,7 +376,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowNewSub(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-elevated)]"
               >
                 <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Add Section</span>
@@ -403,17 +403,17 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter tree by employee name, code, or title..."
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#498FCC]"
+              className="w-full pl-9 pr-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[#498FCC]"
             />
           </div>
 
           {canEdit && (
-            <div className="text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="text-xs text-[var(--text-secondary)]">
               Drag any employee node onto another supervisor to change reporting lines, or click Reassign.
             </div>
           )}
 
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-4 max-h-[680px] overflow-y-auto">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 p-4 max-h-[680px] overflow-y-auto no-scrollbar">
             {rootNodes.map((root) => renderTreeBranch(root, 0))}
           </div>
         </div>
@@ -421,16 +421,16 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
         {/* Right Inspector & Department Overview */}
         <div className="lg:col-span-4 space-y-4">
           {selectedNode && (
-            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="text-xs font-mono text-[var(--brand-interactive)]">
                     {selectedNode.employeeCode} · {copy.roles[selectedNode.role]}
                   </div>
-                  <h2 className="mt-1 text-base font-display font-bold text-zinc-900 dark:text-zinc-50">
+                  <h2 className="mt-1 text-base font-display font-bold text-[var(--text-primary)]">
                     {language === 'bn' ? selectedNode.nameBn : selectedNode.nameEn}
                   </h2>
-                  <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <div className="text-xs text-[var(--text-secondary)]">
                     {language === 'bn' ? selectedNode.positionTitleBn : selectedNode.positionTitleEn}
                   </div>
                 </div>
@@ -442,7 +442,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                   <div className="font-semibold text-amber-700 dark:text-amber-300">
                     Vacant Managing Director Position
                   </div>
-                  <p className="text-zinc-600 dark:text-zinc-300">
+                  <p className="text-[var(--text-secondary)]">
                     Assign the Managing Director name to replace the placeholder top node.
                   </p>
                   <form
@@ -466,13 +466,13 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                       name="mdName"
                       required
                       placeholder="Full Name of Managing Director"
-                      className="w-full px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs"
+                      className="w-full px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs"
                     />
                     <input
                       name="mdEmail"
                       type="email"
                       defaultValue="md@minmaxbd.net"
-                      className="w-full px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs"
+                      className="w-full px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs"
                     />
                     <button type="submit" className="w-full py-1.5 font-semibold rounded bg-[var(--brand-primary)] text-white">
                       Assign Managing Director
@@ -482,7 +482,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
               )}
 
               {canEdit && !selectedNode.isVacant && (
-                <label className="flex items-center gap-2 pt-2 text-xs text-zinc-700 dark:text-zinc-300">
+                <label className="flex items-center gap-2 pt-2 text-xs text-[var(--text-secondary)]">
                   <input
                     type="checkbox"
                     checked={Boolean(selectedNode.showOnWebsite)}
@@ -496,28 +496,28 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                 </label>
               )}
 
-              <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 text-xs space-y-1.5">
-                <div className="text-zinc-500 dark:text-zinc-400">
-                  Department: <span className="text-zinc-900 dark:text-zinc-100 font-medium">{deptMap.get(selectedNode.departmentId)?.nameEn}</span>
+              <div className="pt-3 border-t border-[var(--border-subtle)] text-xs space-y-1.5">
+                <div className="text-[var(--text-secondary)]">
+                  Department: <span className="text-[var(--text-primary)] font-medium">{deptMap.get(selectedNode.departmentId)?.nameEn}</span>
                 </div>
                 {selectedNode.subDepartmentId && (
-                  <div className="text-zinc-500 dark:text-zinc-400">
-                    Section: <span className="text-zinc-900 dark:text-zinc-100 font-medium">{subDeptMap.get(selectedNode.subDepartmentId)?.nameEn}</span>
+                  <div className="text-[var(--text-secondary)]">
+                    Section: <span className="text-[var(--text-primary)] font-medium">{subDeptMap.get(selectedNode.subDepartmentId)?.nameEn}</span>
                   </div>
                 )}
               </div>
 
               {/* Chain of Command Path */}
-              <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-2">
+              <div className="pt-3 border-t border-[var(--border-subtle)]">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] mb-2">
                   <GitBranch className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
                   <span>Chain of Command Path</span>
                 </div>
                 <ol className="space-y-1.5 text-xs">
                   {chainOfCommand.map((item, idx) => (
-                    <li key={item.id} className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400">
+                    <li key={item.id} className="flex items-center gap-2 text-[var(--text-secondary)]">
                       <span className="font-mono text-zinc-400">{idx + 1}.</span>
-                      <span className={item.id === selectedNode.id ? 'font-semibold text-zinc-900 dark:text-zinc-100' : ''}>
+                      <span className={item.id === selectedNode.id ? 'font-semibold text-[var(--text-primary)]' : ''}>
                         {item.nameEn}
                       </span>
                       <span className="text-zinc-400">({item.role})</span>
@@ -528,16 +528,16 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
 
               {/* Delegation Control (for MD/IT Admin or self) */}
               {(canEdit || data.viewer.id === selectedNode.id) && selectedNode.role !== 'STAFF' && (
-                <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
                   <div className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
                     Leave Delegation Control
                   </div>
-                  <label className="block text-xs text-zinc-500 dark:text-zinc-400">
+                  <label className="block text-xs text-[var(--text-secondary)]">
                     Delegate approvals to:
                     <select
                       value={delegateIdInput}
                       onChange={(e) => setDelegateIdInput(e.target.value)}
-                      className="mt-1 w-full px-2.5 py-1.5 text-xs rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
+                      className="mt-1 w-full px-2.5 py-1.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)]"
                     >
                       <option value="">Select delegate employee...</option>
                       {data.orgNodes
@@ -560,7 +560,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                         delegateEmployeeId: !selectedNode.onLeave ? delegateIdInput || null : null,
                       })
                     }
-                    className="w-full py-1.5 px-3 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    className="w-full py-1.5 px-3 text-xs font-medium rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
                   >
                     {selectedNode.onLeave ? 'Mark Back On Duty (Disable Delegation)' : 'Mark On Leave & Activate Delegate'}
                   </button>
@@ -570,25 +570,25 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
           )}
 
           {/* Department Summary List */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5">
-            <div className="flex items-center gap-2 text-sm font-display font-semibold text-zinc-900 dark:text-zinc-50 mb-3">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
+            <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--text-primary)] mb-3">
               <Building2 className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
               <span>Departments ({data.departments.length})</span>
             </div>
-            <div className="divide-y divide-zinc-200 dark:divide-zinc-800 max-h-64 overflow-y-auto text-xs">
+            <div className="divide-y divide-[var(--border-subtle)] max-h-64 overflow-y-auto no-scrollbar text-xs">
               {data.departments.map((d) => {
                 const count = data.orgNodes.filter((n) => n.departmentId === d.id).length;
                 return (
                   <div key={d.id} className="py-2 flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                      <div className="font-medium text-[var(--text-primary)] truncate">
                         {language === 'bn' ? d.nameBn : d.nameEn}
                       </div>
-                      <div className="text-zinc-500 dark:text-zinc-400 font-mono">
+                      <div className="text-[var(--text-secondary)] font-mono">
                         {d.code} · {d.costCenterCode}
                       </div>
                     </div>
-                    <span className="font-mono tabular-nums text-zinc-600 dark:text-zinc-300 shrink-0">
+                    <span className="font-mono tabular-nums text-[var(--text-secondary)] shrink-0">
                       {count} staff
                     </span>
                   </div>
@@ -602,7 +602,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
       {/* Add Department Modal */}
       {showNewDept && (
         <div role="dialog" aria-modal="true" aria-label="Create Department" className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form onSubmit={handleSubmitNewDept} className="w-full max-w-md rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4">
+          <form onSubmit={handleSubmitNewDept} className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
             <h2 className="text-base font-display font-bold">Add New Department</h2>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-xs">
@@ -612,7 +612,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                   value={deptForm.code}
                   onChange={(e) => setDeptForm({ ...deptForm, code: e.target.value })}
                   placeholder="EXP"
-                  className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 />
               </label>
               <label className="text-xs">
@@ -621,7 +621,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                   required
                   value={deptForm.costCenterCode}
                   onChange={(e) => setDeptForm({ ...deptForm, costCenterCode: e.target.value })}
-                  className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 />
               </label>
             </div>
@@ -631,7 +631,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                 required
                 value={deptForm.nameEn}
                 onChange={(e) => setDeptForm({ ...deptForm, nameEn: e.target.value })}
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               />
             </label>
             <label className="block text-xs">
@@ -639,11 +639,11 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
               <input
                 value={deptForm.nameBn}
                 onChange={(e) => setDeptForm({ ...deptForm, nameBn: e.target.value })}
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               />
             </label>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowNewDept(false)} className="px-4 py-2 text-xs rounded border border-zinc-300 dark:border-zinc-700">
+              <button type="button" onClick={() => setShowNewDept(false)} className="px-4 py-2 text-xs rounded border border-[var(--border-subtle)]">
                 Cancel
               </button>
               <button type="submit" disabled={busy} className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white">
@@ -657,14 +657,14 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
       {/* Add Sub-Department Modal */}
       {showNewSub && (
         <div role="dialog" aria-modal="true" aria-label="Create Sub-Department" className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form onSubmit={handleSubmitNewSub} className="w-full max-w-md rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4">
+          <form onSubmit={handleSubmitNewSub} className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
             <h2 className="text-base font-display font-bold">Add Sub-Department / Section</h2>
             <label className="block text-xs">
               Parent Department
               <select
                 value={subForm.departmentId}
                 onChange={(e) => setSubForm({ ...subForm, departmentId: e.target.value })}
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               >
                 {data.departments.map((d) => (
                   <option key={d.id} value={d.id}>{d.nameEn}</option>
@@ -678,7 +678,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                 value={subForm.code}
                 onChange={(e) => setSubForm({ ...subForm, code: e.target.value })}
                 placeholder="PRD-LASER"
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               />
             </label>
             <label className="block text-xs">
@@ -687,11 +687,11 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                 required
                 value={subForm.nameEn}
                 onChange={(e) => setSubForm({ ...subForm, nameEn: e.target.value })}
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               />
             </label>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowNewSub(false)} className="px-4 py-2 text-xs rounded border border-zinc-300 dark:border-zinc-700">
+              <button type="button" onClick={() => setShowNewSub(false)} className="px-4 py-2 text-xs rounded border border-[var(--border-subtle)]">
                 Cancel
               </button>
               <button type="submit" disabled={busy} className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white">
@@ -705,17 +705,17 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
       {/* Reassign Supervisor Modal */}
       {reassignTarget && (
         <div role="dialog" aria-modal="true" aria-label="Reassign Supervisor" className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form onSubmit={handleConfirmReassign} className="w-full max-w-md rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4">
+          <form onSubmit={handleConfirmReassign} className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
             <h2 className="text-base font-display font-bold">Reassign Reporting Line</h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Employee: <span className="font-semibold text-zinc-900 dark:text-zinc-100">{reassignTarget.nameEn}</span>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Employee: <span className="font-semibold text-[var(--text-primary)]">{reassignTarget.nameEn}</span>
             </p>
             <label className="block text-xs">
               New Direct Supervisor
               <select
                 value={newSupId}
                 onChange={(e) => setNewSupId(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               >
                 {data.orgNodes
                   .filter((n) => n.id !== reassignTarget.id && n.role !== 'EXTERNAL_AUDITOR')
@@ -731,7 +731,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
               <select
                 value={newDeptId}
                 onChange={(e) => setNewDeptId(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               >
                 {data.departments.map((d) => (
                   <option key={d.id} value={d.id}>{d.nameEn}</option>
@@ -739,7 +739,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
               </select>
             </label>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setReassignTarget(null)} className="px-4 py-2 text-xs rounded border border-zinc-300 dark:border-zinc-700">
+              <button type="button" onClick={() => setReassignTarget(null)} className="px-4 py-2 text-xs rounded border border-[var(--border-subtle)]">
                 Cancel
               </button>
               <button type="submit" disabled={busy} className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white">

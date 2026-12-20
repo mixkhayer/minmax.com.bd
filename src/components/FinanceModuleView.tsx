@@ -940,7 +940,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
       {/* Header */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
-          <h1 className="text-xl font-display font-bold flex items-center gap-2">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)] flex items-center gap-2">
             <Wallet className="w-5 h-5 text-[var(--brand-interactive)]" aria-hidden="true" />
             <span>{isBn ? 'অর্থ ও হিসাব (ফ্যাক্টরি ও অফিস)' : 'Finance & Accounts'}</span>
           </h1>
@@ -1109,7 +1109,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
       {/* Accounts & Balances Management Section */}
       <section
         data-testid="finance-accounts-section"
-        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden"
+        className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border-subtle)]">
           <div>
@@ -1236,7 +1236,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
       </section>
 
       {/* Concern Breakdown Chart (Preserved) */}
-      <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3">
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-display font-bold">
@@ -1346,7 +1346,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
       {tab !== 'intercompany' && (
         <div
           data-testid="finance-pdf-filter-bar"
-          className="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-3 text-xs"
+          className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-3 text-xs"
         >
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1">
@@ -1420,7 +1420,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
 
       {/* Activity Table OR Inter-Company Table */}
       {tab === 'intercompany' ? (
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
           {!data.consolidatedMode ? (
             <div className="p-8 text-center text-xs text-[var(--text-secondary)] space-y-3">
               <div>
@@ -1471,7 +1471,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
           <div className="overflow-x-auto">
             <table data-testid="finance-transactions-table" className="w-full text-left text-xs border-collapse">
               <thead>
@@ -1645,7 +1645,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
           aria-label="Record Money Movement"
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-lg rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <div>
                 <h2 className="text-base font-display font-bold">
@@ -2000,7 +2000,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
           data-testid="finance-transfer-modal"
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-lg rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <div>
                 <h2 className="text-base font-display font-bold">Transfer Money Between Accounts</h2>
@@ -2147,7 +2147,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
           data-testid="finance-account-modal"
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <h2 className="text-base font-display font-bold">
                 {editingAccount
@@ -2267,7 +2267,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
           aria-label="Record Inter-Company Elimination"
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <h2 className="text-base font-display font-bold">Record Group Elimination</h2>
               <button type="button" onClick={() => setShowInterCoModal(false)} aria-label="Close modal">

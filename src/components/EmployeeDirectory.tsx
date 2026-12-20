@@ -377,14 +377,14 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
-          <h1 className="text-xl font-display font-bold text-zinc-900 dark:text-zinc-50">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
             {copy.modules.employees}
           </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
             Scope active: showing{' '}
-            <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">{data.employees.length}</span> of{' '}
+            <span className="font-mono font-semibold text-[var(--text-primary)]">{data.employees.length}</span> of{' '}
             <span className="font-mono">{data.orgNodes.length}</span> company employees based on your role (
             {copy.roles[data.viewer.role]}).
           </p>
@@ -406,7 +406,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
             <button
               type="button"
               onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-elevated)] whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{copy.common.exportCsv}</span>
@@ -428,7 +428,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               setPage(1);
             }}
             placeholder="Search by code, name, title, or email..."
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+            className="w-full pl-9 pr-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
           />
         </div>
 
@@ -439,7 +439,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
             setDeptFilter(e.target.value);
             setPage(1);
           }}
-          className="px-3 py-2 text-sm rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+          className="px-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
         >
           <option value="ALL">All Visible Departments</option>
           {data.departments.map((d) => (
@@ -456,7 +456,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
             setRoleFilter(e.target.value);
             setPage(1);
           }}
-          className="px-3 py-2 text-sm rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+          className="px-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
         >
           <option value="ALL">All Roles</option>
           {(Object.keys(copy.roles) as RoleLevel[]).map((role) => (
@@ -468,11 +468,11 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
       </div>
 
       {/* Data Grid */}
-      <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] overflow-hidden">
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 text-zinc-500 dark:text-zinc-400">
+              <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]">
                 <th className="py-2.5 px-4 font-semibold">Code</th>
                 <th className="py-2.5 px-4 font-semibold">Employee</th>
                 <th className="py-2.5 px-4 font-semibold">Department</th>
@@ -483,12 +483,12 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                 <th className="py-2.5 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+            <tbody className="divide-y divide-[var(--border-subtle)]">
               {paged.map((emp) => {
                 const dept = deptMap.get(emp.departmentId);
                 return (
-                  <tr key={emp.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-900/40">
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                  <tr key={emp.id} className="hover:bg-[var(--surface-elevated)]/60">
+                    <td className="py-2.5 px-4 font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                       {emp.employeeCode}
                     </td>
                     <td className="py-2.5 px-4">
@@ -497,7 +497,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                           <img
                             src={emp.photoDataUrl}
                             alt={emp.nameEn}
-                            className="w-8 h-8 rounded-full object-cover border border-zinc-300 dark:border-zinc-700 shrink-0"
+                            className="w-8 h-8 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
                           />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-[#375F9C]/15 text-[var(--brand-interactive)] border border-[#375F9C]/30 flex items-center justify-center font-display font-bold text-[11px] shrink-0">
@@ -505,22 +505,22 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                           </div>
                         )}
                         <div>
-                          <div className="font-semibold text-zinc-900 dark:text-zinc-100">
+                          <div className="font-semibold text-[var(--text-primary)]">
                             {language === 'bn' ? emp.nameBn : emp.nameEn}
                           </div>
-                          <div className="text-zinc-500 dark:text-zinc-400">
+                          <div className="text-[var(--text-secondary)]">
                             {language === 'bn' ? emp.positionTitleBn : emp.positionTitleEn}
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="py-2.5 px-4 text-zinc-700 dark:text-zinc-300">
+                    <td className="py-2.5 px-4 text-[var(--text-secondary)]">
                       {language === 'bn' ? dept?.nameBn : dept?.nameEn}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                    <td className="py-2.5 px-4 font-mono text-[var(--text-secondary)] whitespace-nowrap">
                       {emp.role}
                     </td>
-                    <td className="py-2.5 px-4 text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                    <td className="py-2.5 px-4 text-[var(--text-secondary)] whitespace-nowrap">
                       {emp.location}
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
@@ -533,7 +533,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                           <span>Restricted</span>
                         </span>
                       ) : (
-                        <span className="text-zinc-900 dark:text-zinc-100">
+                        <span className="text-[var(--text-primary)]">
                           {formatMoney(emp.salaryBdt, currency, data.exchangeRates)}
                         </span>
                       )}
@@ -544,7 +544,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                           type="button"
                           data-testid={`edit-emp-${emp.id}`}
                           onClick={() => openEditModal(emp)}
-                          className="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-300 hover:text-[var(--brand-interactive)] font-medium"
+                          className="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--brand-interactive)] font-medium"
                         >
                           <Edit3 className="w-3 h-3" aria-hidden="true" />
                           <span>Edit</span>
@@ -564,7 +564,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
 
               {paged.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-zinc-500 dark:text-zinc-400">
+                  <td colSpan={8} className="py-10 text-center text-[var(--text-secondary)]">
                     No employees match the current search or hierarchy filter.
                   </td>
                 </tr>
@@ -574,7 +574,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
         </div>
 
         {/* Pagination */}
-        <div className="px-4 py-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+        <div className="px-4 py-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs text-[var(--text-secondary)]">
           <span>
             Showing {paged.length} of {filtered.length} visible records
           </span>
@@ -583,7 +583,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               type="button"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 disabled:opacity-40"
+              className="px-2.5 py-1 rounded border border-[var(--border-subtle)] disabled:opacity-40"
             >
               Prev
             </button>
@@ -594,7 +594,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               type="button"
               disabled={page >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 disabled:opacity-40"
+              className="px-2.5 py-1 rounded border border-[var(--border-subtle)] disabled:opacity-40"
             >
               Next
             </button>
@@ -605,14 +605,14 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
       {/* Employee Detail Drawer */}
       {selectedEmp && (
         <div role="dialog" aria-modal="true" aria-label={`Profile ${selectedEmp.nameEn}`} className="fixed inset-0 z-50 bg-black/60 flex justify-end">
-          <div className="w-full max-w-md bg-white dark:bg-[#18181b] border-l border-zinc-200 dark:border-zinc-800 h-full overflow-y-auto p-6 space-y-5">
+          <div className="w-full max-w-md bg-[var(--surface-card)] border-l border-[var(--border-subtle)] h-full overflow-y-auto p-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 {selectedEmp.photoDataUrl ? (
                   <img
                     src={selectedEmp.photoDataUrl}
                     alt={selectedEmp.nameEn}
-                    className="w-12 h-12 rounded-full object-cover border border-zinc-300 dark:border-zinc-700 shrink-0"
+                    className="w-12 h-12 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
                   />
                 ) : (
                   <div className="w-12 h-12 rounded-full bg-[#375F9C]/15 text-[var(--brand-interactive)] border border-[#375F9C]/30 flex items-center justify-center font-display font-bold text-sm shrink-0">
@@ -624,7 +624,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                     {selectedEmp.employeeCode}
                   </div>
                   <h2 className="text-lg font-display font-bold mt-0.5">{selectedEmp.nameEn}</h2>
-                  <div className="text-xs text-zinc-500 dark:text-zinc-400">{selectedEmp.positionTitleEn}</div>
+                  <div className="text-xs text-[var(--text-secondary)]">{selectedEmp.positionTitleEn}</div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -632,7 +632,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                   <button
                     type="button"
                     onClick={() => openEditModal(selectedEmp)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
                   >
                     <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Edit</span>
@@ -642,52 +642,52 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                   type="button"
                   onClick={() => setSelectedEmp(null)}
                   aria-label="Close profile drawer"
-                  className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  className="p-1.5 rounded hover:bg-[var(--surface-elevated)]"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <dl className="divide-y divide-zinc-200 dark:divide-zinc-800 text-xs">
+            <dl className="divide-y divide-[var(--border-subtle)] text-xs">
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">Name (BN)</dt>
+                <dt className="text-[var(--text-secondary)]">Name (BN)</dt>
                 <dd>{selectedEmp.nameBn}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">Email</dt>
+                <dt className="text-[var(--text-secondary)]">Email</dt>
                 <dd className="font-mono">{selectedEmp.email}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">Phone</dt>
+                <dt className="text-[var(--text-secondary)]">Phone</dt>
                 <dd className="font-mono">{selectedEmp.phone}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">Department</dt>
+                <dt className="text-[var(--text-secondary)]">Department</dt>
                 <dd>{deptMap.get(selectedEmp.departmentId)?.nameEn}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">Location</dt>
+                <dt className="text-[var(--text-secondary)]">Location</dt>
                 <dd>{selectedEmp.location}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">Join Date</dt>
+                <dt className="text-[var(--text-secondary)]">Join Date</dt>
                 <dd className="font-mono">{selectedEmp.joinDate}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">Status</dt>
+                <dt className="text-[var(--text-secondary)]">Status</dt>
                 <dd className="font-mono uppercase">{selectedEmp.status}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">Public Team Spotlight</dt>
+                <dt className="text-[var(--text-secondary)]">Public Team Spotlight</dt>
                 <dd>{selectedEmp.showOnWebsite ? 'Shown on /leadership' : 'Internal ERP Only'}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">Leave Balance</dt>
+                <dt className="text-[var(--text-secondary)]">Leave Balance</dt>
                 <dd className="font-mono tabular-nums">{selectedEmp.leaveBalanceDays} days</dd>
               </div>
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">Monthly Salary</dt>
+                <dt className="text-[var(--text-secondary)]">Monthly Salary</dt>
                 <dd className="font-mono tabular-nums">
                   {selectedEmp.salaryBdt === null
                     ? '•••• Restricted'
@@ -695,11 +695,11 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                 </dd>
               </div>
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">Bank Account</dt>
+                <dt className="text-[var(--text-secondary)]">Bank Account</dt>
                 <dd className="font-mono">{selectedEmp.bankAccountMasked}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
-                <dt className="text-zinc-500">National ID</dt>
+                <dt className="text-[var(--text-secondary)]">National ID</dt>
                 <dd className="font-mono">{selectedEmp.nidMasked}</dd>
               </div>
             </dl>
@@ -717,15 +717,15 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
         >
           <form
             onSubmit={handleSaveEmployee}
-            className="w-full max-w-2xl rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 text-xs my-8 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-2xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4 text-xs my-8 max-h-[90vh] overflow-y-auto"
           >
-            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <div>
                 <h2 className="text-base font-display font-bold flex items-center gap-2">
                   <UserCheck className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
                   <span>{editForm.id ? `Edit Employee · ${editForm.employeeCode}` : 'Add New Employee'}</span>
                 </h2>
-                <p className="text-[11px] text-zinc-500 mt-0.5">
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
                   Bound to company <span className="font-mono">{editForm.companyId}</span> · Logged in immutable audit trail.
                 </p>
               </div>
@@ -736,21 +736,21 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                   photoAbortRef.current?.abort();
                   setEditingModalOpen(false);
                 }}
-                className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="p-1 rounded hover:bg-[var(--surface-elevated)]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Profile Photo Guided Upload */}
-            <div className="p-3.5 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 space-y-2.5">
+            <div className="p-3.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   {editForm.photoDataUrl ? (
                     <img
                       src={editForm.photoDataUrl}
                       alt="Employee avatar preview"
-                      className="w-14 h-14 rounded-full object-cover border border-zinc-300 dark:border-zinc-700"
+                      className="w-14 h-14 rounded-full object-cover border border-[var(--border-subtle)]"
                     />
                   ) : (
                     <div className="w-14 h-14 rounded-full bg-[#375F9C]/15 text-[var(--brand-interactive)] border border-[#375F9C]/30 flex items-center justify-center font-display font-bold text-base">
@@ -761,13 +761,13 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                     <div className="font-semibold text-zinc-800 dark:text-zinc-200">
                       Employee Profile Photo
                     </div>
-                    <div className="text-[11px] text-zinc-500">
+                    <div className="text-[11px] text-[var(--text-secondary)]">
                       PNG, JPG, or WebP up to 4 MB · Progress &amp; audit verified
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-medium cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-medium cursor-pointer hover:bg-[var(--surface-elevated)]">
                     <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Upload Photo</span>
                     <input
@@ -786,7 +786,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                     <button
                       type="button"
                       onClick={() => setEditForm({ ...editForm, photoDataUrl: null })}
-                      className="px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 text-red-600 hover:bg-red-500/10"
+                      className="px-2.5 py-1.5 rounded border border-[var(--border-subtle)] text-red-600 hover:bg-red-500/10"
                     >
                       Remove
                     </button>
@@ -803,48 +803,48 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="space-y-1">
-                <span className="text-zinc-500">Full Name (English) *</span>
+                <span className="text-[var(--text-secondary)]">Full Name (English) *</span>
                 <input
                   required
                   value={editForm.nameEn}
                   onChange={(e) => setEditForm({ ...editForm, nameEn: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-zinc-500">Full Name (Bengali)</span>
+                <span className="text-[var(--text-secondary)]">Full Name (Bengali)</span>
                 <input
                   value={editForm.nameBn}
                   onChange={(e) => setEditForm({ ...editForm, nameBn: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-zinc-500">Designation / Title (English) *</span>
+                <span className="text-[var(--text-secondary)]">Designation / Title (English) *</span>
                 <input
                   required
                   value={editForm.positionTitleEn}
                   onChange={(e) => setEditForm({ ...editForm, positionTitleEn: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-zinc-500">Designation / Title (Bengali)</span>
+                <span className="text-[var(--text-secondary)]">Designation / Title (Bengali)</span>
                 <input
                   value={editForm.positionTitleBn}
                   onChange={(e) => setEditForm({ ...editForm, positionTitleBn: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-zinc-500">Department *</span>
+                <span className="text-[var(--text-secondary)]">Department *</span>
                 <select
                   value={editForm.departmentId}
                   onChange={(e) =>
                     setEditForm({ ...editForm, departmentId: e.target.value, subDepartmentId: '' })
                   }
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 >
                   {data.departments.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -855,11 +855,11 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               </label>
 
               <label className="space-y-1">
-                <span className="text-zinc-500">Sub-Department</span>
+                <span className="text-[var(--text-secondary)]">Sub-Department</span>
                 <select
                   value={editForm.subDepartmentId}
                   onChange={(e) => setEditForm({ ...editForm, subDepartmentId: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 >
                   <option value="">None / Direct Report</option>
                   {filteredSubDepts.map((sd) => (
@@ -871,51 +871,51 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               </label>
 
               <label className="space-y-1">
-                <span className="text-zinc-500">Work Email *</span>
+                <span className="text-[var(--text-secondary)]">Work Email *</span>
                 <input
                   type="email"
                   required
                   value={editForm.email}
                   onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-zinc-500">Phone Number</span>
+                <span className="text-[var(--text-secondary)]">Phone Number</span>
                 <input
                   value={editForm.phone}
                   onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-zinc-500">Employee Code</span>
+                <span className="text-[var(--text-secondary)]">Employee Code</span>
                 <input
                   disabled={Boolean(editForm.id)}
                   value={editForm.employeeCode}
                   onChange={(e) => setEditForm({ ...editForm, employeeCode: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono disabled:opacity-60"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono disabled:opacity-60"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-zinc-500">Work Location</span>
+                <span className="text-[var(--text-secondary)]">Work Location</span>
                 <input
                   value={editForm.location}
                   onChange={(e) => setEditForm({ ...editForm, location: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-zinc-500">Access Role</span>
+                <span className="text-[var(--text-secondary)]">Access Role</span>
                 <select
                   disabled={!canAssignRole}
                   value={editForm.role}
                   onChange={(e) => setEditForm({ ...editForm, role: e.target.value as RoleLevel })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 disabled:opacity-60"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] disabled:opacity-60"
                 >
                   {(Object.keys(copy.roles) as RoleLevel[]).map((role) => (
                     <option key={role} value={role}>
@@ -926,13 +926,13 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               </label>
 
               <label className="space-y-1">
-                <span className="text-zinc-500">Employment Status</span>
+                <span className="text-[var(--text-secondary)]">Employment Status</span>
                 <select
                   value={editForm.status}
                   onChange={(e) =>
                     setEditForm({ ...editForm, status: e.target.value as Employee['status'] })
                   }
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 >
                   <option value="active">Active</option>
                   <option value="on_leave">On Leave</option>
@@ -942,38 +942,38 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               </label>
 
               <label className="space-y-1">
-                <span className="text-zinc-500">KPI Score (0–100)</span>
+                <span className="text-[var(--text-secondary)]">KPI Score (0–100)</span>
                 <input
                   type="number"
                   min={0}
                   max={100}
                   value={editForm.kpiScore}
                   onChange={(e) => setEditForm({ ...editForm, kpiScore: Number(e.target.value) })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="text-zinc-500">Leave Balance (Days)</span>
+                <span className="text-[var(--text-secondary)]">Leave Balance (Days)</span>
                 <input
                   type="number"
                   min={0}
                   max={90}
                   value={editForm.leaveBalanceDays}
                   onChange={(e) => setEditForm({ ...editForm, leaveBalanceDays: Number(e.target.value) })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                 />
               </label>
 
               {canEditSalaryField && (
                 <label className="space-y-1 sm:col-span-2">
-                  <span className="text-zinc-500">Monthly Gross Salary (BDT)</span>
+                  <span className="text-[var(--text-secondary)]">Monthly Gross Salary (BDT)</span>
                   <input
                     type="number"
                     min={0}
                     value={editForm.salaryBdt}
                     onChange={(e) => setEditForm({ ...editForm, salaryBdt: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                   />
                 </label>
               )}
@@ -993,14 +993,14 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               onDismiss={() => setSaveStatus(createIdleStatus())}
             />
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
               <button
                 type="button"
                 onClick={() => {
                   photoAbortRef.current?.abort();
                   setEditingModalOpen(false);
                 }}
-                className="px-4 py-2 rounded border border-zinc-300 dark:border-zinc-700"
+                className="px-4 py-2 rounded border border-[var(--border-subtle)]"
               >
                 Cancel
               </button>

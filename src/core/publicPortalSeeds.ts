@@ -31,7 +31,7 @@ export const DEFAULT_COMMANDER_PROFILE: ExecutiveCommanderProfile = {
     'Leading MinMax Rack Industry Ltd., MinMax Corporation, MinMax Furniture, and MinMax Consumer Care under unified engineering governance, ISO 9001:2015 manufacturing discipline, and real-time ERP traceability.',
   bioBn:
     'মিনম্যাক্স র‍্যাক ইন্ডাস্ট্রি লিমিটেড, মিনম্যাক্স কর্পোরেশন, মিনম্যাক্স ফার্নিচার এবং মিনম্যাক্স কনজিউমার কেয়ারের একক নেতৃত্ব ও আইএসও ৯০০১:২০১৫ মান-ব্যবস্থাপনা পরিচালনা করছেন।',
-  photoDataUrl: '/assets/aistudio/MD_minmax_bf6a7d32.png',
+  photoDataUrl: null,
   showOnHome: true,
   showOnLeadership: true,
   updatedAt: '2026-12-10T00:00:00.000Z',
@@ -62,7 +62,7 @@ export const DEFAULT_HERO_SECTION: HomeHeroSectionConfig = {
   secondaryCtaLabelEn: 'Browse Products',
   secondaryCtaLabelBn: 'সব পণ্য দেখুন',
   secondaryCtaPath: '/products',
-  heroImageUrl: '/src/assets/images/rack_manufacturing_hero_1796579579387.jpg',
+  heroImageUrl: '/assets/images/rack-manufacturing-hero.webp',
   heroBadgeLocation: 'Hotapara Industrial Zone, Gazipur, Bangladesh',
   heroBadgeIso: 'ISO 9001:2015 · EN 15512',
 };

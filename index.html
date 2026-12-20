@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MINMAX ONE – MinMax Family | Warehouse Racking &amp; Enterprise Platform</title>
     <meta name="description" content="Leading Warehouse Rack Manufacturer in Bangladesh (16+ years, 1,600+ projects, ISO 9001:2015). Heavy-duty pallet racks, industrial furniture, and connected ERP." />
+    <meta name="robots" content="index, follow" />
+    <meta name="author" content="MinMax Family" />
     <meta property="og:title" content="MINMAX ONE – MinMax Family | Warehouse Racking &amp; Enterprise Platform" />
     <meta property="og:description" content="Engineering Smarter Storage. Building Stronger Businesses. Manufactured in Gazipur, serving Bangladesh &amp; 14+ export markets." />
     <meta property="og:type" content="website" />
@@ -22,8 +24,10 @@
     <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0B0D12" media="(prefers-color-scheme: dark)" />
 
-    <!-- Preload crisp header logo SVG to prevent layout shift / late paint -->
+    <!-- Preload crisp header logo SVG & optimized hero WebP for instant LCP / zero CLS -->
     <link rel="preload" as="image" href="/brand/logo-full.svg" />
+    <link rel="preload" as="image" href="/brand/logo-dark-mode.svg" />
+    <link rel="preload" as="image" href="/assets/images/rack-manufacturing-hero.webp" type="image/webp" fetchpriority="high" />
 
     <!-- Synchronous no-flicker theme initializer: saved user preference -> OS prefers-color-scheme -->
     <script>
@@ -52,12 +56,44 @@
       })();
     </script>
 
+    <style>
+      .mm-boot-splash{min-height:100vh;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#F4F8FC;padding:24px;box-sizing:border-box}
+      .dark .mm-boot-splash{background:#090F1E}
+      .mm-boot-logo-light{display:block;width:200px;height:100px;object-fit:contain}
+      .mm-boot-logo-dark{display:none;width:200px;height:100px;object-fit:contain}
+      .dark .mm-boot-logo-light{display:none}
+      .dark .mm-boot-logo-dark{display:block}
+      .mm-boot-bar{width:144px;height:3px;border-radius:9999px;background:#D5E2F1;overflow:hidden;position:relative}
+      .dark .mm-boot-bar{background:#223357}
+      .mm-boot-bar::after{content:"";position:absolute;inset:0;width:50%;border-radius:9999px;background:#375F9C;animation:mmSlide 1.15s ease-in-out infinite}
+      .dark .mm-boot-bar::after{background:#9CD9E7}
+      @keyframes mmSlide{0%{transform:translateX(-100%)}50%{transform:translateX(100%)}100%{transform:translateX(220%)}}
+      @media (prefers-reduced-motion:reduce){.mm-boot-bar::after{animation:none;width:100%;opacity:.6}}
+    </style>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Public+Sans:wght@400;500;600;700&display=swap"
+      onload="this.onload=null;this.rel='stylesheet'"
+    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Public+Sans:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
   </head>
   <body class="bg-[var(--surface-canvas)] text-[var(--text-primary)] antialiased selection:bg-[#375F9C]/20 selection:text-[#282A75] dark:selection:text-[#9CD9E7]">
-    <div id="root"></div>
+    <div id="root">
+      <div class="mm-boot-splash" role="status" aria-label="MinMax Family">
+        <img class="mm-boot-logo-light" src="/brand/logo-full.svg" alt="MinMax Family" width="200" height="100" fetchpriority="high" />
+        <img class="mm-boot-logo-dark" src="/brand/logo-dark-mode.svg" alt="MinMax Family" width="200" height="100" fetchpriority="high" />
+        <div class="mm-boot-bar" aria-hidden="true"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

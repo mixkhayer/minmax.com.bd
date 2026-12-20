@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Building2,
@@ -17,6 +17,7 @@ import {
 import { Language, NewsUpdateItem, PublicSitePayload } from '../../core/types';
 import { formatDateDDMMYYYY } from '../../core/locale';
 import { DEFAULT_COMMANDER_PROFILE } from '../../core/publicPortalSeeds';
+import { SocialBrandLinks } from '../SocialBrandLinks';
 
 interface CompanyPageProps {
   route: string;
@@ -41,6 +42,9 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
     ...DEFAULT_COMMANDER_PROFILE,
     ...(siteSettings.commanderProfile || {}),
   };
+  useEffect(() => {
+    setCommanderImgError(false);
+  }, [commander.photoDataUrl]);
 
   const renderCommanderShowcase = () => {
     if (commander.showOnLeadership === false) return null;
@@ -50,13 +54,17 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
         className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-center"
       >
         <div className="md:col-span-4">
-          <div className="aspect-[4/5] max-h-72 mx-auto rounded-lg overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] flex items-center justify-center">
+          <div className="aspect-[4/5] max-h-80 w-full max-w-[280px] mx-auto rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] shadow-sm flex items-center justify-center">
             {commander.photoDataUrl && !commanderImgError ? (
               <img
                 src={commander.photoDataUrl}
                 alt={language === 'bn' ? commander.nameBn : commander.nameEn}
+                width={400}
+                height={500}
+                loading="lazy"
+                decoding="async"
                 onError={() => setCommanderImgError(true)}
-                className="w-full h-full object-cover object-top"
+                className="w-full h-full object-cover object-[center_18%]"
               />
             ) : (
               <div className="p-5 text-center text-white space-y-2">
@@ -107,58 +115,67 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
 
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-10">
-        <div className="border-b border-[var(--border-subtle)] pb-6 space-y-3">
-          <div className="text-xs font-mono text-[var(--brand-interactive)]">
-            {companyProfile.brandName} · About Us
+        <div className="border-b border-[var(--border-subtle)] pb-6 flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+          <div className="space-y-2.5">
+            <div className="text-xs font-mono text-[var(--brand-interactive)]">
+              {companyProfile.brandName} · About Us
+            </div>
+            <h1 className="text-3xl font-display font-bold tracking-tight text-[var(--text-primary)]">
+              {language === 'bn' ? 'মিনম্যাক্স ফ্যামিলি সম্পর্কে' : `About ${companyProfile.mainLegalEntity}`}
+            </h1>
+            <p className="text-sm text-[var(--text-secondary)] max-w-3xl leading-relaxed">
+              {language === 'bn' ? companyProfile.summaryBn : companyProfile.summaryEn}
+            </p>
           </div>
-          <h1 className="text-3xl font-display font-bold">
-            {language === 'bn' ? 'মিনম্যাক্স ফ্যামিলি সম্পর্কে' : `About ${companyProfile.mainLegalEntity}`}
-          </h1>
-          <p className="text-sm text-zinc-600 dark:text-zinc-300 max-w-3xl leading-relaxed">
-            {language === 'bn' ? companyProfile.summaryBn : companyProfile.summaryEn}
-          </p>
+          <SocialBrandLinks
+            linkedinUrl={companyProfile.socialUrls?.linkedin}
+            youtubeUrl={companyProfile.socialUrls?.youtube}
+            language={language}
+            variant="header"
+            className="shrink-0"
+          />
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-            <div className="text-zinc-500">Years in Manufacturing</div>
-            <div className="text-2xl font-mono font-bold tabular-nums mt-1 text-[var(--brand-interactive)]">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 text-xs">
+          <div className="p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+            <div className="text-[var(--text-secondary)]">Years in Manufacturing</div>
+            <div className="text-2xl font-mono font-bold tabular-nums mt-1.5 text-[var(--brand-interactive)]">
               {companyProfile.yearsExperience}
             </div>
           </div>
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-            <div className="text-zinc-500">Completed Installations</div>
-            <div className="text-2xl font-mono font-bold tabular-nums mt-1">
+          <div className="p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+            <div className="text-[var(--text-secondary)]">Completed Installations</div>
+            <div className="text-2xl font-mono font-bold tabular-nums mt-1.5 text-[var(--text-primary)]">
               {companyProfile.completedProjects}
             </div>
           </div>
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-            <div className="text-zinc-500">Quality Certification</div>
-            <div className="text-lg font-mono font-bold mt-1 text-emerald-600 dark:text-emerald-400">
+          <div className="p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+            <div className="text-[var(--text-secondary)]">Quality Certification</div>
+            <div className="text-lg font-mono font-bold mt-1.5 text-emerald-600 dark:text-emerald-400">
               {companyProfile.isoCertification}
             </div>
           </div>
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-            <div className="text-zinc-500">Markets Served</div>
-            <div className="text-xl font-mono font-bold mt-1">{companyProfile.countriesServed}</div>
+          <div className="p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+            <div className="text-[var(--text-secondary)]">Markets Served</div>
+            <div className="text-xl font-mono font-bold tabular-nums mt-1.5 text-[var(--text-primary)]">{companyProfile.countriesServed}</div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <section className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2.5">
+          <section className="p-6 sm:p-7 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2.5">
             <div className="flex items-center gap-2 text-sm font-display font-bold text-[var(--brand-interactive)]">
               <Target className="w-4 h-4" aria-hidden="true" />
               <span>{language === 'bn' ? 'আমাদের লক্ষ্য (Mission)' : 'Our Engineering Mission'}</span>
             </div>
-            <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">{mission}</p>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{mission}</p>
           </section>
 
-          <section className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2.5">
+          <section className="p-6 sm:p-7 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2.5">
             <div className="flex items-center gap-2 text-sm font-display font-bold text-emerald-600 dark:text-emerald-400">
               <ShieldCheck className="w-4 h-4" aria-hidden="true" />
               <span>{language === 'bn' ? 'আমাদের দৃষ্টিভঙ্গি (Vision)' : 'Our Strategic Vision'}</span>
             </div>
-            <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">{vision}</p>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{vision}</p>
           </section>
         </div>
 
@@ -195,40 +212,49 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
   if (route === '/company') {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-10">
-        <div className="border-b border-[var(--border-subtle)] pb-6 space-y-2">
-          <div className="text-xs font-mono text-[var(--brand-interactive)]">
-            {companyProfile.brandName} · Group Entity Directory
+        <div className="border-b border-[var(--border-subtle)] pb-6 flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+          <div className="space-y-2">
+            <div className="text-xs font-mono text-[var(--brand-interactive)]">
+              {companyProfile.brandName} · Group Entity Directory
+            </div>
+            <h1 className="text-3xl font-display font-bold tracking-tight text-[var(--text-primary)]">
+              Our Company &amp; MinMax Family Concerns
+            </h1>
+            <p className="text-sm text-[var(--text-secondary)] max-w-3xl leading-relaxed">
+              {language === 'bn' ? companyProfile.summaryBn : companyProfile.summaryEn}
+            </p>
           </div>
-          <h1 className="text-3xl font-display font-bold">
-            Our Company &amp; MinMax Family Concerns
-          </h1>
-          <p className="text-sm text-zinc-600 dark:text-zinc-300 max-w-3xl">
-            {language === 'bn' ? companyProfile.summaryBn : companyProfile.summaryEn}
-          </p>
+          <SocialBrandLinks
+            linkedinUrl={companyProfile.socialUrls?.linkedin}
+            youtubeUrl={companyProfile.socialUrls?.youtube}
+            language={language}
+            variant="header"
+            className="shrink-0"
+          />
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
-          <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-1.5">
-            <div className="flex items-center gap-1.5 font-semibold text-zinc-500">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
+          <div className="p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-1.5">
+            <div className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
               <MapPin className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
               <span>Corporate Head Office</span>
             </div>
-            <div className="text-sm font-semibold">{companyProfile.hqAddress}</div>
+            <div className="text-sm font-semibold text-[var(--text-primary)]">{companyProfile.hqAddress}</div>
           </div>
-          <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-1.5">
-            <div className="flex items-center gap-1.5 font-semibold text-zinc-500">
+          <div className="p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-1.5">
+            <div className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
               <Factory className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
               <span>Manufacturing Plant</span>
             </div>
-            <div className="text-sm font-semibold">{companyProfile.factoryAddress}</div>
+            <div className="text-sm font-semibold text-[var(--text-primary)]">{companyProfile.factoryAddress}</div>
           </div>
-          <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-1.5">
-            <div className="flex items-center gap-1.5 font-semibold text-zinc-500">
+          <div className="p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-1.5">
+            <div className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
               <Phone className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
               <span>Official Contact Lines</span>
             </div>
-            <div className="text-sm font-mono font-semibold">{companyProfile.hotline}</div>
-            <div className="text-zinc-500 font-mono">{companyProfile.emails.info}</div>
+            <div className="text-sm font-mono font-semibold text-[var(--text-primary)]">{companyProfile.hotline}</div>
+            <div className="text-[var(--text-secondary)] font-mono">{companyProfile.emails.info}</div>
           </div>
         </div>
 

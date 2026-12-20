@@ -1,0 +1,643 @@
+{
+  "version": "2.0.0",
+  "lastUpdated": "2026-12-20T19:48:32.696Z",
+  "companyProfile": {
+    "brandName": "MinMax Family",
+    "brandNameBn": "মিনম্যাক্স ফ্যামিলি",
+    "platformTitle": "MINMAX ONE – Warehouse Racking & Enterprise Platform",
+    "mainLegalEntity": "MinMax Rack Industry Ltd.",
+    "alternateLegalName": "MinMax Rack Industry Limited",
+    "taglineEn": "Leading Warehouse Rack Manufacturer in Bangladesh",
+    "taglineBn": "বাংলাদেশের শীর্ষস্থানীয় ওয়্যারহাউস র‍্যাক প্রস্তুতকারক",
+    "positioningEn": "Engineering Smarter Storage. Building Stronger Businesses.",
+    "positioningBn": "স্মার্ট স্টোরেজ ইঞ্জিনিয়ারিং। শক্তিশালী ব্যবসার ভিত্তি।",
+    "summaryEn": "We manufacture high-quality warehouse racking, heavy-duty pallet systems, industrial furniture, and safety guard rails engineered in Gazipur for domestic industry and international export.",
+    "summaryBn": "আমরা গাজীপুর কারখানায় আন্তর্জাতিক মানের ওয়্যারহাউস র‍্যাকিং, হেভি-ডিউটি প্যালেট সিস্টেম, ইন্ডাস্ট্রিয়াল ফার্নিচার এবং সেফটি গার্ড রেল উৎপাদন করি।",
+    "completedProjects": "1,600+",
+    "projectsDiscrepancyNote": "Legacy minmax.com.bd lists 1,600+ projects on Home and 1,400+ on About. Single editable field defaulted to 1,600+ for MD/Marketing verification.",
+    "yearsExperience": "16+",
+    "isoCertification": "ISO 9001:2015 Certified",
+    "countriesServed": "14+",
+    "hqAddress": "House # 06, Road # 11, Sector # 12, Uttara, Dhaka – 1230, Bangladesh",
+    "factoryAddress": "Hotapara, Gazipur, Dhaka, Bangladesh",
+    "hotline": "+880 1955 576980",
+    "whatsappNumber": "8801713001300",
+    "emails": {
+      "info": "info@minmaxbd.net",
+      "hr": "hr@minmaxbd.net",
+      "accounts": "ac@minmaxbd.net"
+    },
+    "socialUrls": {
+      "facebook": "https://www.facebook.com/minmaxfamily",
+      "linkedin": "https://www.linkedin.com/company/minmax-family",
+      "youtube": "https://www.youtube.com/@minmaxfamily",
+      "website": "https://minmax.com.bd"
+    },
+    "dateFormat": "DD-MM-YYYY",
+    "timezone": "Asia/Dhaka",
+    "primaryKeywords": [
+      "warehouse rack manufacturer in bangladesh",
+      "pallet rack bangladesh",
+      "industrial racking system dhaka",
+      "mezzanine floor rack manufacturer",
+      "garments industrial furniture bangladesh",
+      "heavy duty storage rack gazipur"
+    ]
+  },
+  "brandKit": {
+    "logoFullLightUrl": "/brand/logo-full.svg",
+    "logoFullDarkUrl": "/brand/logo-dark-mode.svg",
+    "logoIconUrl": "/brand/favicon-full-badge.svg",
+    "logoNeedsUploadNotice": false,
+    "colors": {
+      "primary": "#375F9C",
+      "secondary": "#282A75",
+      "accent": "#282A75",
+      "neutral": "#0A1020",
+      "success": "#15803D",
+      "warning": "#B45309",
+      "danger": "#B91C1C"
+    },
+    "documentHeaderText": "MINMAX FAMILY · MinMax Rack Industry Ltd. (ISO 9001:2015 Certified)",
+    "documentFooterText": "HQ: House # 06, Road # 11, Sector # 12, Uttara, Dhaka-1230 | Factory: Hotapara, Gazipur | +880 1955 576980 | info@minmaxbd.net",
+    "templates": [
+      {
+        "id": "quotation",
+        "title": "Quotation",
+        "headerSubtitle": "Technical & Commercial Offer — Subject to Engineering Site Verification",
+        "footerText": "MinMax Rack Industry Ltd. · House # 06, Road # 11, Sector # 12, Uttara, Dhaka-1230 · info@minmaxbd.net"
+      },
+      {
+        "id": "proforma_invoice",
+        "title": "Proforma Invoice",
+        "headerSubtitle": "Proforma Billing for Domestic & Export LC / Wire Settlement",
+        "footerText": "Accounts Desk: ac@minmaxbd.net · Hotline: +880 1955 576980 · ISO 9001:2015 Certified"
+      },
+      {
+        "id": "commercial_invoice",
+        "title": "Commercial Invoice",
+        "headerSubtitle": "Export / Commercial Tax Invoice & HS Code Schedule",
+        "footerText": "MinMax Rack Industry Ltd. · Factory: Hotapara, Gazipur, Dhaka, Bangladesh"
+      },
+      {
+        "id": "sales_order",
+        "title": "Sales Order",
+        "headerSubtitle": "Confirmed Production & Delivery Release Order",
+        "footerText": "Internal ERP Controlled Copy · Verify Quote # before fabrication scheduling"
+      },
+      {
+        "id": "purchase_order",
+        "title": "Purchase Order",
+        "headerSubtitle": "Authorized Vendor Material & Steel Coil Purchase Order",
+        "footerText": "Segregation of Duties Enforced · Valid only with ERP Approval Signature"
+      },
+      {
+        "id": "grn",
+        "title": "Goods Received Note (GRN)",
+        "headerSubtitle": "Incoming Raw Steel & Hardware Inspection Receipt",
+        "footerText": "QC Inspection & Store Entry Record · Gazipur Manufacturing Plant"
+      },
+      {
+        "id": "delivery_challan",
+        "title": "Delivery Challan",
+        "headerSubtitle": "Gate Pass & Site Dispatch Challan for Racking Consignment",
+        "footerText": "Receiver signature & seal required upon physical unloading at site"
+      },
+      {
+        "id": "packing_list",
+        "title": "Packing List",
+        "headerSubtitle": "Export Crate, Bundle Weight & Volume Manifest",
+        "footerText": "MinMax Rack Industry Ltd. · Export Logistics & Customs Documentation"
+      },
+      {
+        "id": "payslip",
+        "title": "Employee Payslip",
+        "headerSubtitle": "Confidential Monthly Salary & Statutory Deduction Statement",
+        "footerText": "HR & Payroll Desk · hr@minmaxbd.net · System-generated confidential statement"
+      },
+      {
+        "id": "experience_letter",
+        "title": "Experience / Employment Letter",
+        "headerSubtitle": "Official Verification of Service & Role Tenure",
+        "footerText": "Human Resources & Administration · MinMax Family · Uttara, Dhaka-1230"
+      },
+      {
+        "id": "appointment_letter",
+        "title": "Appointment Letter",
+        "headerSubtitle": "Official Offer & Terms of Employment under Chain of Command",
+        "footerText": "HR & Admin Department · MinMax Rack Industry Ltd. · hr@minmaxbd.net"
+      },
+      {
+        "id": "approval_print",
+        "title": "Approval-Request Print View",
+        "headerSubtitle": "Multi-Stage ERP Approval Chain & SLA Audit Record",
+        "footerText": "Hash-Chained Audit Controlled Document · MinMax ONE ERP"
+      },
+      {
+        "id": "audit_pack_cover",
+        "title": "Audit Pack Cover",
+        "headerSubtitle": "Statutory & Internal Audit Evidence Dossier Cover Sheet",
+        "footerText": "Internal Audit Reports Directly to Managing Director · ISO 9001:2015"
+      }
+    ]
+  },
+  "companies": [
+    {
+      "id": "comp-rack",
+      "code": "MMRI",
+      "nameEn": "MinMax Rack Industry Ltd.",
+      "nameBn": "মিনম্যাক্স র‍্যাক ইন্ডাস্ট্রি লিমিটেড",
+      "legalName": "MinMax Rack Industry Limited",
+      "sector": "Warehouse Racks, Industrial Racking, Guard Rails & Structural Storage",
+      "websiteUrl": "https://minmax.com.bd",
+      "hqAddress": "House # 06, Road # 11, Sector # 12, Uttara, Dhaka – 1230, Bangladesh",
+      "factoryAddress": "Hotapara, Gazipur, Dhaka, Bangladesh",
+      "isPrimary": true,
+      "seeded": true,
+      "active": true,
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "comp-corp",
+      "code": "MMCP",
+      "nameEn": "MinMax Corporation",
+      "nameBn": "মিনম্যাক্স কর্পোরেশন",
+      "legalName": "MinMax Corporation",
+      "sector": "Industrial Supply, Corporate Procurement & Trading",
+      "websiteUrl": "https://minmax.com.bd/concern",
+      "hqAddress": "House # 06, Road # 11, Sector # 12, Uttara, Dhaka – 1230, Bangladesh",
+      "factoryAddress": "",
+      "isPrimary": false,
+      "seeded": false,
+      "active": true,
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "comp-care",
+      "code": "MMCC",
+      "nameEn": "MinMax Consumer Care",
+      "nameBn": "মিনম্যাক্স কনজিউমার কেয়ার",
+      "legalName": "MinMax Consumer Care",
+      "sector": "Consumer Goods & Retail Distribution",
+      "websiteUrl": "https://minmax.com.bd/concern",
+      "hqAddress": "House # 06, Road # 11, Sector # 12, Uttara, Dhaka – 1230, Bangladesh",
+      "factoryAddress": "",
+      "isPrimary": false,
+      "seeded": false,
+      "active": true,
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "comp-furn",
+      "code": "MMFN",
+      "nameEn": "MinMax Furniture",
+      "nameBn": "মিনম্যাক্স ফার্নিচার",
+      "legalName": "MinMax Furniture",
+      "sector": "Home, Office, Institutional, Lab & Hospital Furniture",
+      "websiteUrl": "https://mf.minmax.com.bd/",
+      "hqAddress": "House # 06, Road # 11, Sector # 12, Uttara, Dhaka – 1230, Bangladesh",
+      "factoryAddress": "Hotapara, Gazipur, Dhaka, Bangladesh",
+      "isPrimary": false,
+      "seeded": false,
+      "active": true,
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced"
+    }
+  ],
+  "interCompanyTransactions": [],
+  "departments": [
+    {
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced",
+      "id": "dept-mgmt",
+      "companyId": "comp-rack",
+      "code": "MGT",
+      "nameEn": "Management Office",
+      "nameBn": "ব্যবস্থাপনা দপ্তর",
+      "headEmployeeId": null,
+      "costCenterCode": "CC-100",
+      "annualBudgetBdt": 0,
+      "descriptionEn": "Executive governance and corporate oversight."
+    },
+    {
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced",
+      "id": "dept-accounts",
+      "companyId": "comp-rack",
+      "code": "ACC",
+      "nameEn": "Accounts & Finance",
+      "nameBn": "অর্থ ও হিসাব",
+      "headEmployeeId": null,
+      "costCenterCode": "CC-200",
+      "annualBudgetBdt": 0,
+      "descriptionEn": "Ledgers, cash/bank wallets, billing, and payroll."
+    },
+    {
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced",
+      "id": "dept-sales",
+      "companyId": "comp-rack",
+      "code": "SLS",
+      "nameEn": "Marketing & Sales",
+      "nameBn": "মার্কেটিং ও বিক্রয়",
+      "headEmployeeId": null,
+      "costCenterCode": "CC-300",
+      "annualBudgetBdt": 0,
+      "descriptionEn": "Leads, quotations, client relations, and CMS."
+    },
+    {
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced",
+      "id": "dept-eng",
+      "companyId": "comp-rack",
+      "code": "ENG",
+      "nameEn": "Engineering & Design",
+      "nameBn": "ডিজাইন ও ইঞ্জিনিয়ারিং",
+      "headEmployeeId": null,
+      "costCenterCode": "CC-400",
+      "annualBudgetBdt": 0,
+      "descriptionEn": "Rack structural layout, RDR versions, and BOMs."
+    },
+    {
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced",
+      "id": "dept-prod",
+      "companyId": "comp-rack",
+      "code": "PRD",
+      "nameEn": "Factory & Production",
+      "nameBn": "কারখানা ও উৎপাদন",
+      "headEmployeeId": null,
+      "costCenterCode": "CC-500",
+      "annualBudgetBdt": 0,
+      "descriptionEn": "Gazipur plant fabrication, coating, and dispatch."
+    },
+    {
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced",
+      "id": "dept-qc",
+      "companyId": "comp-rack",
+      "code": "QC",
+      "nameEn": "Quality Control",
+      "nameBn": "মান নিয়ন্ত্রণ",
+      "headEmployeeId": null,
+      "costCenterCode": "CC-600",
+      "annualBudgetBdt": 0,
+      "descriptionEn": "Inspection gates, DFT tests, and NCR management."
+    },
+    {
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced",
+      "id": "dept-hr",
+      "companyId": "comp-rack",
+      "code": "HR",
+      "nameEn": "HR & Administration",
+      "nameBn": "মানবসম্পদ ও প্রশাসন",
+      "headEmployeeId": null,
+      "costCenterCode": "CC-700",
+      "annualBudgetBdt": 0,
+      "descriptionEn": "Staff onboarding, attendance, and facilities."
+    },
+    {
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced",
+      "id": "dept-scm",
+      "companyId": "comp-rack",
+      "code": "SCM",
+      "nameEn": "Supply Chain & Store",
+      "nameBn": "সরবরাহ ও গুদাম",
+      "headEmployeeId": null,
+      "costCenterCode": "CC-800",
+      "annualBudgetBdt": 0,
+      "descriptionEn": "Steel procurement, vendor SLAs, and store inventory."
+    }
+  ],
+  "subDepartments": [],
+  "employees": [],
+  "approvalRules": [],
+  "requests": [],
+  "auditLogs": [],
+  "notifications": [],
+  "announcements": [],
+  "exchangeRates": [
+    {
+      "currency": "BDT",
+      "rateToBdt": 1,
+      "effectiveDate": "2026-12-06"
+    },
+    {
+      "currency": "USD",
+      "rateToBdt": 119.5,
+      "effectiveDate": "2026-12-06"
+    },
+    {
+      "currency": "EUR",
+      "rateToBdt": 129.2,
+      "effectiveDate": "2026-12-06"
+    },
+    {
+      "currency": "GBP",
+      "rateToBdt": 151.8,
+      "effectiveDate": "2026-12-06"
+    },
+    {
+      "currency": "AED",
+      "rateToBdt": 32.54,
+      "effectiveDate": "2026-12-06"
+    }
+  ],
+  "siteSettings": {
+    "monthlyCapacityTons": "420+ Tons / mo",
+    "factoryFloorAreaSqft": "48,000 sq. ft. (Hotapara, Gazipur)",
+    "cncLinesCount": "4 Roll-Forming & CNC Press Brake Lines",
+    "powderCoatingSpec": "7-Tank Chemical Pre-Treatment · 65–85 µm Epoxy-Polyester",
+    "aboutMissionEn": "Engineer precision, ISO 9001:2015 compliant steel storage and industrial systems in Bangladesh that multiply usable warehouse volume while safeguarding people and inventory.",
+    "aboutMissionBn": "বাংলাদেশে আইএসও ৯০০১:২০১৫ মানসম্মত নিখুঁত স্টিল স্টোরেজ ও ইন্ডাস্ট্রিয়াল সিস্টেম উৎপাদন করে গুদামের ধারণক্ষমতা ও কর্মস্থলের নিরাপত্তা সর্বোচ্চ পর্যায়ে উন্নীত করা।",
+    "aboutVisionEn": "To be South Asia’s most trusted structural storage partner—connecting Gazipur precision fabrication with real-time ERP traceability across every bay installed.",
+    "aboutVisionBn": "গাজীপুরের আধুনিক উৎপাদন ব্যবস্থা ও ইআরপি-নিয়ন্ত্রিত মান ব্যবস্থাপনার মাধ্যমে দক্ষিণ এশিয়ার সবচেয়ে নির্ভরযোগ্য স্টোরেজ সমাধানদাতা হয়ে ওঠা।",
+    "engineeringStandardsEn": "Beams engineered to L/200 max deflection at working load, 1.65× structural upright buckling safety factor, and HILTI/anchor-grade slab bolting checks.",
+    "engineeringStandardsBn": "কার্যকরী লোডে L/২০০ সর্বোচ্চ ডিফ্লেকশন সীমা, ১.৬৫ গুণ স্ট্রাকচারাল সেফটি ফ্যাক্টর এবং ফ্লোর স্ল্যাব অ্যাঙ্করিং যাচাইসহ প্রকৌশল নকশা।",
+    "qualityPolicyEn": "Zero uninspected steel coils enter roll forming. Every batch passes heat-number verification, ultrasonic/visual MIG weld checks, 7-tank phosphating pH balance, and dry film thickness gauging.",
+    "qualityPolicyBn": "প্রতিটি স্টিল কয়েল হিট-নম্বর যাচাই, ওয়েল্ডিং পরিদর্শন, ৭-ট্যাংক প্রি-ট্রিটমেন্ট এবং ড্রাই ফিল্ম থিকনেস পরীক্ষার পরই সরবরাহ করা হয়।",
+    "complaintSlaHours": 24,
+    "consultationSlots": [
+      "10:00 AM – 11:00 AM",
+      "12:00 PM – 01:00 PM",
+      "03:00 PM – 04:00 PM",
+      "04:30 PM – 05:30 PM"
+    ],
+    "showNewsSection": true,
+    "showBrochuresPage": true,
+    "showConsultationBooking": true,
+    "showComplaintsPortal": true,
+    "commanderProfile": {
+      "sectionTitleEn": "MinMax Family Leadership",
+      "sectionTitleBn": "মিনম্যাক্স ফ্যামিলি নেতৃত্ব",
+      "nameEn": "Ruhul Amin Shoayeb",
+      "nameBn": "রুহুল আমিন শোয়েব",
+      "titleEn": "Founder, Managing Director & Chief Commander · MinMax Family",
+      "titleBn": "প্রতিষ্ঠাতা, ব্যবস্থাপনা পরিচালক ও প্রধান কমান্ডার · মিনম্যাক্স ফ্যামিলি",
+      "badgeLabel": "Single Chain of Command · 2007 – 2026",
+      "quoteEn": "Every steel upright, pallet beam, and client commitment across MinMax Family moves under one accountable standard—engineering precision in Gazipur and on-time delivery without compromise.",
+      "quoteBn": "গাজীপুরের কারখানা থেকে গ্রাহকের গুদাম পর্যন্ত মিনম্যাক্স ফ্যামিলির প্রতিটি র‍্যাক, বিম ও প্রতিশ্রুতি একক জবাবদিহিতা ও নিখুঁত প্রকৌশল মানদণ্ডে পরিচালিত হয়।",
+      "bioEn": "Leading MinMax Rack Industry Ltd., MinMax Corporation, MinMax Furniture, and MinMax Consumer Care under unified engineering governance, ISO 9001:2015 manufacturing discipline, and real-time ERP traceability.",
+      "bioBn": "মিনম্যাক্স র‍্যাক ইন্ডাস্ট্রি লিমিটেড, মিনম্যাক্স কর্পোরেশন, মিনম্যাক্স ফার্নিচার এবং মিনম্যাক্স কনজিউমার কেয়ারের একক নেতৃত্ব ও আইএসও ৯০০১:২০১৫ মান-ব্যবস্থাপনা পরিচালনা করছেন।",
+      "photoDataUrl": null,
+      "showOnHome": true,
+      "showOnLeadership": true,
+      "updatedAt": "2026-12-10T00:00:00.000Z"
+    },
+    "headerControl": {
+      "showTopTrustStrip": true,
+      "trustStripBadgeEn": "ISO 9001:2015 Certified · Gazipur Steel Fabrication Plant",
+      "trustStripBadgeBn": "আইএসও ৯০০১:২০১৫ সনদপ্রাপ্ত · গাজীপুর উৎপাদন কারখানা",
+      "ctaLabelEn": "Contact Us",
+      "ctaLabelBn": "যোগাযোগ করুন",
+      "ctaPath": "/contact",
+      "showErpPortalButton": true
+    },
+    "heroSection": {
+      "eyebrowEn": "ISO 9001:2015 Certified Storage & Industrial Rack Manufacturer",
+      "eyebrowBn": "আইএসও ৯০০১:২০১৫ সনদপ্রাপ্ত ইন্ডাস্ট্রিয়াল র‍্যাক ও স্টোরেজ সিস্টেম প্রস্তুতকারক",
+      "headlineEn": "Precision Steel Storage Infrastructure Built in Gazipur for High-Density Warehouses",
+      "headlineBn": "হাই-ডেনসিটি গুদামের জন্য গাজীপুরে তৈরি নিখুঁত স্টিল স্টোরেজ অবকাঠামো",
+      "subheadlineEn": "MinMax Family designs, roll-forms, powder-coats, and installs heavy-duty pallet racks, structural mezzanines, shelving, and laboratory furniture with end-to-end ERP traceability.",
+      "subheadlineBn": "মিনম্যাক্স ফ্যামিলি ইআরপি-নিয়ন্ত্রিত মান ব্যবস্থাপনায় হেভি-ডিউটি প্যালেট র‍্যাক, মেজানাইন ফ্লোর, শেলভিং ও ইন্ডাস্ট্রিয়াল ফার্নিচার ডিজাইন ও স্থাপন করে।",
+      "primaryCtaLabelEn": "Launch Rack Configurator",
+      "primaryCtaLabelBn": "র‍্যাক কনফিগারেটর চালু করুন",
+      "primaryCtaPath": "#home-rack-configurator",
+      "secondaryCtaLabelEn": "Browse Products",
+      "secondaryCtaLabelBn": "সব পণ্য দেখুন",
+      "secondaryCtaPath": "/products",
+      "heroImageUrl": "/assets/images/rack-manufacturing-hero.webp",
+      "heroBadgeLocation": "Hotapara Industrial Zone, Gazipur, Bangladesh",
+      "heroBadgeIso": "ISO 9001:2015 · EN 15512"
+    },
+    "footerControl": {
+      "brandSummaryEn": "Bangladesh’s integrated warehouse racking, mezzanine floor, and industrial furniture manufacturer operating from Uttara HQ & Hotapara Gazipur Plant.",
+      "brandSummaryBn": "উত্তরা কর্পোরেট অফিস ও হোতাপাড়া গাজীপুর কারখানা থেকে পরিচালিত বাংলাদেশের অন্যতম প্রধান ওয়্যারহাউস র‍্যাকিং ও ইন্ডাস্ট্রিয়াল ফার্নিচার প্রস্তুতকারক।",
+      "showPlantAddress": true,
+      "showConcernsColumn": true,
+      "copyrightText": "2007-2026 · MinMax Family",
+      "legalNoteEn": "ISO 9001:2015 · EN 15512 Compliant",
+      "legalNoteBn": "আইএসও ৯০০১:২০১৫ · ইএন ১৫৫১২ মানদণ্ড অনুসরণকৃত"
+    },
+    "siteTitle": "MinMax Rack Industry Ltd. — Industrial Warehouse Racking Systems",
+    "metaDescription": "ISO-aligned heavy-duty pallet racking, mezzanine floors, and industrial storage systems engineered in Bangladesh.",
+    "heroHeadlineEn": "Engineered Industrial Racking Systems for High-Density Warehouses",
+    "heroHeadlineBn": "আধুনিক ওয়্যারহাউজের জন্য নির্ভরযোগ্য ইন্ডাস্ট্রিয়াল র‍্যাকিং সিস্টেম",
+    "heroSubEn": "Custom-fabricated in Gazipur. Precision load ratings, powder-coated finish, and nationwide installation.",
+    "heroSubBn": "গাজীপুরে নিজস্ব কারখানায় তৈরি, নিখুঁত লোড ক্যাপাসিটি এবং সারাদেশে ইনস্টলেশন সুবিধা।",
+    "clientShowcasePublicEnabled": false,
+    "analyticsConversionCount": 0,
+    "consentTextEn": "I consent to MinMax Rack Industry Ltd. processing this inquiry.",
+    "consentTextBn": "আমি মিনম্যাক্স র‍্যাক ইন্ডাস্ট্রি লি.-কে এই তথ্য প্রক্রিয়াকরণের সম্মতি দিচ্ছি।"
+  },
+  "productCategories": [],
+  "products": [],
+  "clients": [],
+  "caseStudies": [],
+  "certificates": [],
+  "blogArticles": [],
+  "jobOpenings": [],
+  "jobApplicants": [],
+  "careerFormConfig": {
+    "recipientEmail": "hr@minmaxbd.net",
+    "headlineEn": "Careers at MinMax Family",
+    "headlineBn": "মিনম্যাক্স ফ্যামিলিতে ক্যারিয়ার",
+    "subtextEn": "Join our engineering, Gazipur manufacturing plant, sales, or corporate operations teams. Submit your CV and supporting credentials directly to MinMax HR.",
+    "subtextBn": "আমাদের প্রকৌশল, গাজীপুর কারখানা, বিক্রয় ও কর্পোরেট টিমে যোগ দিন। আপনার সিভি এবং প্রয়োজনীয় কাগজপত্র সরাসরি এইচআর দপ্তরে জমা দিন।",
+    "allowGeneralApplication": true,
+    "allowExtraCandidateUploads": true,
+    "maxExtraUploads": 5,
+    "maxFileSizeMb": 2,
+    "customFields": [
+      {
+        "id": "education",
+        "labelEn": "Highest Academic Qualification & Institution",
+        "labelBn": "সর্বোচ্চ শিক্ষাগত যোগ্যতা ও প্রতিষ্ঠান",
+        "type": "text",
+        "placeholder": "e.g., B.Sc. in Mechanical Engineering, BUET / Diploma in Engineering",
+        "required": true,
+        "enabled": true
+      },
+      {
+        "id": "currentCompany",
+        "labelEn": "Current / Last Organization & Designation",
+        "labelBn": "বর্তমান / পূর্ববর্তী প্রতিষ্ঠান ও পদবি",
+        "type": "text",
+        "placeholder": "e.g., Design Engineer at ABC Steel Works",
+        "required": false,
+        "enabled": true
+      },
+      {
+        "id": "skills",
+        "labelEn": "Core Technical, CAD, Machine, or Domain Skills",
+        "labelBn": "মূল কারিগরি, ক্যাড বা পেশাগত দক্ষতা",
+        "type": "textarea",
+        "placeholder": "List AutoCAD, SolidWorks, CNC operation, racking BOM, B2B sales, or ERP skills...",
+        "required": true,
+        "enabled": true
+      },
+      {
+        "id": "expectedSalary",
+        "labelEn": "Expected Monthly Salary (BDT)",
+        "labelBn": "প্রত্যাশিত মাসিক বেতন (টাকা)",
+        "type": "number",
+        "placeholder": "e.g., 45000",
+        "required": false,
+        "enabled": true
+      },
+      {
+        "id": "noticePeriod",
+        "labelEn": "Availability / Notice Period",
+        "labelBn": "যোগদানের সময় / নোটিশ পিরিয়ড",
+        "type": "select",
+        "placeholder": "Select availability",
+        "required": true,
+        "enabled": true,
+        "options": [
+          "Immediate Joiner",
+          "15 Days Notice",
+          "30 Days Notice",
+          "60 Days Notice"
+        ]
+      },
+      {
+        "id": "portfolioUrl",
+        "labelEn": "LinkedIn or Portfolio Link (Optional)",
+        "labelBn": "লিংকডইন বা পোর্টফোলিও লিংক",
+        "type": "url",
+        "placeholder": "https://linkedin.com/in/...",
+        "required": false,
+        "enabled": true
+      }
+    ],
+    "documentSlots": [
+      {
+        "id": "cv_resume",
+        "labelEn": "Updated CV / Resume (PDF or Word)",
+        "labelBn": "আপডেটেড সিভি / জীবনবৃত্তান্ত",
+        "description": "Upload your complete CV matching job requirements (PDF, DOC, DOCX, or Image, max 2 MB).",
+        "required": true,
+        "enabled": true,
+        "acceptedExtensions": ".pdf,.doc,.docx,.png,.jpg,.jpeg"
+      },
+      {
+        "id": "academic_cert",
+        "labelEn": "Academic Certificate / Transcript (Optional)",
+        "labelBn": "শিক্ষাগত সনদ / ট্রান্সক্রিপ্ট (ঐচ্ছিক)",
+        "description": "Optional degree or diploma certificate PDF/scan.",
+        "required": false,
+        "enabled": true,
+        "acceptedExtensions": ".pdf,.png,.jpg,.jpeg"
+      },
+      {
+        "id": "portfolio_doc",
+        "labelEn": "Work Portfolio / CAD Sample / Experience Letter (Optional)",
+        "labelBn": "কাজের নমুনা / অভিজ্ঞতা সনদ (ঐচ্ছিক)",
+        "description": "Optional CAD portfolio, project summary, or previous experience certificate.",
+        "required": false,
+        "enabled": true,
+        "acceptedExtensions": ".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp"
+      }
+    ]
+  },
+  "faqs": [
+    {
+      "id": "faq-1",
+      "questionEn": "How do you calculate the right load capacity and upright section for my warehouse?",
+      "questionBn": "আমার গুদামের জন্য সঠিক লোড ক্ষমতা ও ফ্রেম সাইজ কীভাবে নির্ধারণ করা হয়?",
+      "answerEn": "Our engineers calculate beam deflection, upright gauge, and floor slab bearing pressure from your exact pallet dimensions, weight, and forklift lift height during site survey. Every preliminary web spec is marked for engineering confirmation prior to fabrication.",
+      "answerBn": "সাইট সার্ভের সময় প্যালেটের মাপ, ওজন, ফর্কলিফটের উচ্চতা ও ফ্লোরের ভারবহন ক্ষমতা অনুযায়ী আমাদের প্রকৌশলীরা সঠিক বিম ও ফ্রেম ডিজাইন নির্ধারণ করেন।",
+      "order": 1,
+      "published": true,
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "faq-2",
+      "questionEn": "What is the typical lead time from order confirmation to Gazipur factory dispatch?",
+      "questionBn": "অর্ডার নিশ্চিত হওয়ার পর গাজীপুর কারখানা থেকে ডেলিভারি পেতে কত দিন লাগে?",
+      "answerEn": "Standard selective pallet rack and longspan orders generally fabricate and powder-coat within 12–21 working days depending on tonnage and custom mezzanine steelwork. Live order milestones are visible in the Customer Quote Tracker.",
+      "answerBn": "সাধারণত অর্ডারের পরিমাণের ওপর ভিত্তি করে ১২ থেকে ২১ কর্মদিবসের মধ্যে উৎপাদন ও পাউডার কোটিং সম্পন্ন হয় এবং কোট ট্র্যাকারে লাইভ অগ্রগতি দেখা যায়।",
+      "order": 2,
+      "published": true,
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "faq-3",
+      "questionEn": "Do you handle nationwide installation across Bangladesh as well as export crating?",
+      "questionBn": "আপনারা কি সারা বাংলাদেশে ইনস্টলেশন এবং বিদেশে রপ্তানি সুবিধা দেন?",
+      "answerEn": "Yes. Dedicated installation crews execute anchoring, leveling, and load-signage installation across Dhaka, Chattogram, Gazipur, Savar, Narayanganj, and industrial zones nationwide, alongside export-grade crating for international shipments.",
+      "answerBn": "হ্যাঁ, আমাদের নিজস্ব ইনস্টলেশন টিম সারা দেশের শিল্পাঞ্চলে অ্যাঙ্করিং ও সেফটি সাইনেজসহ ইনস্টলেশন সম্পন্ন করে এবং বিদেশে রপ্তানির জন্য বিশেষ প্যাকিং সরবরাহ করে।",
+      "order": 3,
+      "published": true,
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "faq-4",
+      "questionEn": "Can existing warehouse racks be expanded, re-beamed, or relocated later?",
+      "questionBn": "ভবিষ্যতে কি বিদ্যমান র‍্যাকিং সিস্টেম বাড়ানো বা স্থানান্তর করা যায়?",
+      "answerEn": "Modular bolt-free and slotted-upright designs allow beam elevation adjustments, add-on bays, row-spacer extensions, and full disassembly/re-installation when your facility scales.",
+      "answerBn": "মডুলার ডিজাইনের কারণে প্রয়োজনে যেকোনো সময় বিমের উচ্চতা পরিবর্তন, অতিরিক্ত বে সংযোজন বা র‍্যাক স্থানান্তর করা সম্ভব।",
+      "order": 4,
+      "published": true,
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "faq-5",
+      "questionEn": "What documentation and quality proof comes with an industrial racking project?",
+      "questionBn": "একটি ইন্ডাস্ট্রিয়াল র‍্যাকিং প্রজেক্টের সাথে কী কী মান সনদ ও নথি প্রদান করা হয়?",
+      "answerEn": "Customers receive approved GA layout drawings, QC coating thickness & weld inspection sheets, ISO 9001:2015 factory traceability, and load-limit signage for workplace safety compliance.",
+      "answerBn": "গ্রাহকরা অনুমোদিত লেআউট ড্রয়িং, কিউসি কোটিং ও ওয়েল্ডিং পরিদর্শন প্রতিবেদন, আইএসও ৯০০১:২০১৫ ট্রেসেবিলিটি এবং সেফটি লোড-লিমিট সাইনেজ পান।",
+      "order": 5,
+      "published": true,
+      "createdAt": "2026-12-20T19:48:32.695Z",
+      "updatedAt": "2026-12-20T19:48:32.695Z",
+      "syncStatus": "synced"
+    }
+  ],
+  "leads": [],
+  "quoteTrackers": [],
+  "userLocations": [],
+  "rackComponents": [],
+  "productionOrders": [],
+  "qrScanEvents": [],
+  "vendorReliabilities": [],
+  "storageSolutions": [],
+  "industrySectors": [],
+  "manufacturingStages": [],
+  "newsUpdates": [],
+  "brochures": [],
+  "customerComplaints": [],
+  "financeAccounts": [],
+  "financeEntries": [],
+  "qualityInspections": [],
+  "payrollPolicies": [],
+  "attendanceRecords": [],
+  "meetings": [],
+  "chatMessages": [],
+  "commandMonitorLogs": []
+}

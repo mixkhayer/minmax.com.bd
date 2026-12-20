@@ -245,7 +245,7 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
             <Factory className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Hotapara, Gazipur Plant · Shop-Floor MES &amp; QR Tracking</span>
           </div>
-          <h1 className="text-xl font-display font-bold mt-0.5">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)] mt-0.5">
             Production &amp; Batch QR Work-Order Console
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
@@ -306,23 +306,23 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Active Work Orders</div>
           <div className="text-2xl font-mono font-bold tabular-nums mt-1">{orders.length}</div>
         </div>
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Units Completed / Target</div>
           <div className="text-2xl font-mono font-bold tabular-nums text-[var(--brand-interactive)] mt-1">
             {totalCompletedUnits} / {totalTargetUnits}
           </div>
         </div>
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Overall Floor Progress</div>
           <div className="text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
             {overallYieldPct}%
           </div>
         </div>
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Station QR Scans</div>
           <div className="text-2xl font-mono font-bold tabular-nums mt-1">{scanEvents.length}</div>
         </div>
@@ -349,7 +349,7 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
       {showNewForm && !isReadOnly && (
         <form
           onSubmit={handleCreateOrder}
-          className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-4 text-xs"
+          className="p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-4 text-xs"
         >
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-display font-bold">Issue Production Work Order &amp; QR Traveler</h2>
@@ -604,7 +604,7 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
           return (
             <article
               key={order.id}
-              className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-3 text-xs"
+              className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-3 text-xs"
             >
               <div className="flex items-start gap-3">
                 <button
@@ -691,7 +691,7 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
       </div>
 
       {/* Recent Production Scan Feed */}
-      <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden text-xs">
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden text-xs">
         <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
           <h2 className="text-sm font-display font-bold">Recent Shop-Floor QR Station Logs</h2>
           <span className="font-mono text-[11px] text-[var(--text-secondary)]">

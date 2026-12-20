@@ -21,6 +21,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
   const [verification, setVerification] = useState<AuditChainVerification | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<AuditLogEntry | null>(null);
+  const [visibleCount, setVisibleCount] = useState(25);
 
   const logsDesc = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -53,29 +54,29 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'apexrack-immutable-audit-trail.json';
+    a.download = 'minmax-immutable-audit-trail.json';
     a.click();
     URL.revokeObjectURL(url);
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
-        <div>
-          <h1 className="text-xl font-display font-bold text-zinc-900 dark:text-zinc-50">
+    <div className="space-y-6 mm-view-enter">
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
             {copy.modules['audit-log']}
           </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs text-[var(--text-secondary)]">
             Append-only SHA-256 hash-chained log. Every record stores the previous entry hash to make tampering mathematically detectable.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             disabled={verifying}
             onClick={handleVerify}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap transition-colors"
           >
             <ShieldCheck className="w-4 h-4" aria-hidden="true" />
             <span>{verifying ? 'Verifying SHA-256...' : 'Verify Chain Integrity'}</span>
@@ -83,7 +84,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
           <button
             type="button"
             onClick={exportJson}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-canvas)] text-[var(--text-primary)] whitespace-nowrap transition-colors"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{copy.common.exportJson}</span>
@@ -94,7 +95,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
       {verification && (
         <div
           role="status"
-          className={`p-3.5 rounded-md border text-xs flex items-center gap-2.5 ${
+          className={`p-4 rounded-xl border text-xs flex items-center gap-2.5 ${
             verification.valid
               ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
               : 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300'
@@ -122,93 +123,112 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder="Filter by actor, action, entity, summary, or SHA-256 hash..."
-        className="w-full max-w-md px-3 py-2 text-sm rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+        className="w-full max-w-md px-3.5 py-2.5 text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
       />
 
-      <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] overflow-hidden">
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 text-zinc-500 dark:text-zinc-400">
-                <th className="py-2.5 px-4 font-semibold">#</th>
-                <th className="py-2.5 px-4 font-semibold">Timestamp</th>
-                <th className="py-2.5 px-4 font-semibold">Actor</th>
-                <th className="py-2.5 px-4 font-semibold">Action / Entity</th>
-                <th className="py-2.5 px-4 font-semibold">Summary</th>
-                <th className="py-2.5 px-4 font-semibold">SHA-256 Hash</th>
-                <th className="py-2.5 px-4 font-semibold text-right">Diff</th>
+              <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]">
+                <th className="py-3 px-4 font-semibold">#</th>
+                <th className="py-3 px-4 font-semibold">Timestamp</th>
+                <th className="py-3 px-4 font-semibold">Actor</th>
+                <th className="py-3 px-4 font-semibold">Action / Entity</th>
+                <th className="py-3 px-4 font-semibold">Summary</th>
+                <th className="py-3 px-4 font-semibold">SHA-256 Hash</th>
+                <th className="py-3 px-4 font-semibold text-right">Diff</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {logsDesc.map((entry) => (
-                <tr key={entry.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-900/40">
-                  <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-500">{entry.sequence}</td>
-                  <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-500 whitespace-nowrap">
-                    {new Date(entry.timestamp).toLocaleString()}
-                  </td>
-                  <td className="py-2.5 px-4">
-                    <div className="font-medium text-zinc-900 dark:text-zinc-100">{entry.actorName}</div>
-                    <div className="font-mono text-zinc-500">{entry.actorRole} · {entry.ipAddress}</div>
-                  </td>
-                  <td className="py-2.5 px-4 font-mono whitespace-nowrap">
-                    <span className="text-[var(--brand-interactive)]">{entry.action}</span>
-                    <span className="text-zinc-400"> · {entry.entityType}</span>
-                  </td>
-                  <td className="py-2.5 px-4 text-zinc-700 dark:text-zinc-300 max-w-xs truncate">
-                    {entry.summary}
-                  </td>
-                  <td className="py-2.5 px-4 font-mono text-zinc-500 whitespace-nowrap">
-                    {entry.hash.slice(0, 14)}…
-                  </td>
-                  <td className="py-2.5 px-4 text-right">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEntry(entry)}
-                      className="text-[var(--brand-interactive)] hover:underline font-medium"
-                    >
-                      Inspect
-                    </button>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {logsDesc.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 px-4 text-center text-[var(--text-secondary)]">
+                    No immutable audit entries recorded yet. Security and policy actions will appear here automatically.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                logsDesc.slice(0, visibleCount).map((entry) => (
+                  <tr key={entry.id} className="hover:bg-[var(--surface-elevated)]/50 transition-colors">
+                    <td className="py-3 px-4 font-mono tabular-nums text-[var(--text-secondary)]">{entry.sequence}</td>
+                    <td className="py-3 px-4 font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                      {new Date(entry.timestamp).toLocaleString()}
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="font-medium text-[var(--text-primary)]">{entry.actorName}</div>
+                      <div className="font-mono text-[var(--text-secondary)]">{entry.actorRole} · {entry.ipAddress}</div>
+                    </td>
+                    <td className="py-3 px-4 font-mono whitespace-nowrap">
+                      <span className="text-[var(--brand-interactive)]">{entry.action}</span>
+                      <span className="text-[var(--text-secondary)]"> · {entry.entityType}</span>
+                    </td>
+                    <td className="py-3 px-4 text-[var(--text-primary)] max-w-xs truncate">
+                      {entry.summary}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                      {entry.hash.slice(0, 14)}…
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEntry(entry)}
+                        className="text-[var(--brand-interactive)] hover:underline font-medium"
+                      >
+                        Inspect
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
+        {logsDesc.length > visibleCount && (
+          <div className="p-4 border-t border-[var(--border-subtle)] text-center">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((n) => n + 25)}
+              className="px-5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-canvas)]"
+            >
+              Show More ({logsDesc.length - visibleCount} remaining)
+            </button>
+          </div>
+        )}
       </div>
 
       {selectedEntry && (
-        <div role="dialog" aria-modal="true" aria-label="Audit Entry Inspector" className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="w-full max-w-xl rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+        <div role="dialog" aria-modal="true" aria-label="Audit Entry Inspector" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4 max-h-[85vh] overflow-y-auto no-scrollbar shadow-2xl">
             <div className="flex items-start justify-between">
               <div>
                 <div className="text-xs font-mono text-[var(--brand-interactive)]">Sequence #{selectedEntry.sequence}</div>
-                <h2 className="text-base font-display font-bold mt-0.5">{selectedEntry.summary}</h2>
+                <h2 className="text-base font-display font-bold mt-0.5 text-[var(--text-primary)]">{selectedEntry.summary}</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedEntry(null)}
                 aria-label="Close audit detail"
-                className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="p-1.5 rounded-lg hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="text-xs space-y-1.5 font-mono bg-zinc-50 dark:bg-zinc-900 p-3 rounded border border-zinc-200 dark:border-zinc-800 break-all">
+            <div className="text-xs space-y-1.5 font-mono bg-[var(--surface-elevated)] p-3.5 rounded-xl border border-[var(--border-subtle)] text-[var(--text-primary)] break-all">
               <div>prevHash: {selectedEntry.previousHash}</div>
               <div>currHash: {selectedEntry.hash}</div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <div className="font-semibold mb-1 text-zinc-500">Old Value</div>
-                <pre className="p-3 rounded bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 overflow-x-auto font-mono">
+                <div className="font-semibold mb-1 text-[var(--text-secondary)]">Old Value</div>
+                <pre className="p-3 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] overflow-x-auto font-mono">
                   {JSON.stringify(selectedEntry.oldValue, null, 2)}
                 </pre>
               </div>
               <div>
-                <div className="font-semibold mb-1 text-zinc-500">New Value</div>
-                <pre className="p-3 rounded bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 overflow-x-auto font-mono">
+                <div className="font-semibold mb-1 text-[var(--text-secondary)]">New Value</div>
+                <pre className="p-3 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] overflow-x-auto font-mono">
                   {JSON.stringify(selectedEntry.newValue, null, 2)}
                 </pre>
               </div>

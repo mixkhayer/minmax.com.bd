@@ -345,12 +345,12 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
-          <h1 className="text-xl font-display font-bold text-zinc-900 dark:text-zinc-50">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
             CRM, Website Leads, Quote Tracker &amp; Client Showcase
           </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
             Connected sales &amp; marketing hub: strict client logo permission compliance, live website leads, and ERP-driven customer quote tracking.
           </p>
         </div>
@@ -359,21 +359,21 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
           <button
             type="button"
             onClick={() => setTab('clients')}
-            className={`px-3 py-1.5 rounded-md font-medium ${tab === 'clients' ? 'bg-[var(--brand-primary)] text-white' : 'border border-zinc-300 dark:border-zinc-700'}`}
+            className={`px-3 py-1.5 rounded-md font-medium ${tab === 'clients' ? 'bg-[var(--brand-primary)] text-white' : 'border border-[var(--border-subtle)]'}`}
           >
             Clients Showcase ({data.clients.length})
           </button>
           <button
             type="button"
             onClick={() => setTab('leads')}
-            className={`px-3 py-1.5 rounded-md font-medium ${tab === 'leads' ? 'bg-[var(--brand-primary)] text-white' : 'border border-zinc-300 dark:border-zinc-700'}`}
+            className={`px-3 py-1.5 rounded-md font-medium ${tab === 'leads' ? 'bg-[var(--brand-primary)] text-white' : 'border border-[var(--border-subtle)]'}`}
           >
             Website CRM Leads ({data.leads.length})
           </button>
           <button
             type="button"
             onClick={() => setTab('quotes')}
-            className={`px-3 py-1.5 rounded-md font-medium ${tab === 'quotes' ? 'bg-[var(--brand-primary)] text-white' : 'border border-zinc-300 dark:border-zinc-700'}`}
+            className={`px-3 py-1.5 rounded-md font-medium ${tab === 'quotes' ? 'bg-[var(--brand-primary)] text-white' : 'border border-[var(--border-subtle)]'}`}
           >
             Quote Tracker ({data.quoteTrackers.length})
           </button>
@@ -395,31 +395,31 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
         <div className="space-y-6">
           {/* Marketing Dashboard Summary */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
-              <div className="text-[11px] text-zinc-500">Total Records</div>
+            <div className="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+              <div className="text-[11px] text-[var(--text-secondary)]">Total Records</div>
               <div className="text-xl font-mono font-bold tabular-nums mt-1">{stats.total}</div>
             </div>
-            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
-              <div className="text-[11px] text-zinc-500">Live Published Logos</div>
+            <div className="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+              <div className="text-[11px] text-[var(--text-secondary)]">Live Published Logos</div>
               <div className="text-xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">{stats.published}</div>
             </div>
-            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
-              <div className="text-[11px] text-zinc-500">Pending Marketing Review</div>
+            <div className="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+              <div className="text-[11px] text-[var(--text-secondary)]">Pending Marketing Review</div>
               <div className="text-xl font-mono font-bold tabular-nums text-[var(--brand-interactive)] mt-1">{stats.pending}</div>
             </div>
-            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
-              <div className="text-[11px] text-zinc-500">Expiring &lt; 30 Days</div>
+            <div className="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+              <div className="text-[11px] text-[var(--text-secondary)]">Expiring &lt; 30 Days</div>
               <div className="text-xl font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1">{stats.expiringSoon}</div>
             </div>
-            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
-              <div className="text-[11px] text-zinc-500">Public Showcase Clicks</div>
+            <div className="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+              <div className="text-[11px] text-[var(--text-secondary)]">Public Showcase Clicks</div>
               <div className="text-xl font-mono font-bold tabular-nums mt-1">{stats.totalClicks}</div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Client List */}
-            <div className="lg:col-span-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-4 space-y-3">
+            <div className="lg:col-span-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-display font-semibold">ERP Client Accounts</h2>
                 {canManage && (
@@ -427,7 +427,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowBulkModal(true)}
-                      className="px-2.5 py-1 text-xs rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      className="px-2.5 py-1 text-xs rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
                     >
                       Bulk CSV
                     </button>
@@ -445,7 +445,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
 
               {/* Batch Image Pipeline Toolbar */}
               {canManage && data.clients.length > 0 && (
-                <div className="p-2.5 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="p-2.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -456,11 +456,11 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                             : data.clients.map((c) => c.id)
                         )
                       }
-                      className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-medium"
+                      className="px-2 py-1 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] font-medium"
                     >
                       {selectedIds.length === data.clients.length ? 'Clear All' : 'Select All'}
                     </button>
-                    <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                    <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
                       {selectedIds.length} selected
                     </span>
                   </div>
@@ -478,7 +478,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
               )}
 
               {batchResults && (
-                <div className="p-2.5 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 space-y-1 text-[11px]">
+                <div className="p-2.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 space-y-1 text-[11px]">
                   <div className="font-semibold text-zinc-700 dark:text-zinc-200">
                     Batch Processing Breakdown
                   </div>
@@ -499,7 +499,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                 </div>
               )}
 
-              <div className="divide-y divide-zinc-200 dark:divide-zinc-800 max-h-[540px] overflow-y-auto">
+              <div className="divide-y divide-[var(--border-subtle)] max-h-[540px] overflow-y-auto">
                 {[...data.clients]
                   .sort((a, b) => a.displayOrder - b.displayOrder)
                   .map((c) => {
@@ -509,7 +509,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                       <div
                         key={c.id}
                         className={`py-3 px-2 rounded flex items-center justify-between gap-2 cursor-pointer ${
-                          selectedClient?.id === c.id ? 'bg-[#375F9C]/10' : 'hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                          selectedClient?.id === c.id ? 'bg-[#375F9C]/10' : 'hover:bg-[var(--surface-elevated)]'
                         }`}
                         onClick={() => setSelectedClient(c)}
                       >
@@ -525,10 +525,10 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                             />
                           )}
                           <div className="min-w-0">
-                            <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                            <div className="text-sm font-medium text-[var(--text-primary)] truncate">
                               {c.displayName}
                             </div>
-                            <div className="text-[11px] text-zinc-500 flex flex-wrap items-center gap-2 mt-0.5">
+                            <div className="text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center gap-2 mt-0.5">
                               <span className="font-mono uppercase">{c.status}</span>
                               <span>· {c.industry}</span>
                               {c.logoVariants?.webp && (
@@ -548,7 +548,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                               type="button"
                               aria-label="Move client up"
                               onClick={() => handleReorder(c.id, -1)}
-                              className="p-1 rounded border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                              className="p-1 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
                             >
                               <ArrowUp className="w-3 h-3" />
                             </button>
@@ -556,7 +556,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                               type="button"
                               aria-label="Move client down"
                               onClick={() => handleReorder(c.id, 1)}
-                              className="p-1 rounded border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                              className="p-1 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
                             >
                               <ArrowDown className="w-3 h-3" />
                             </button>
@@ -569,17 +569,17 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
             </div>
 
             {/* Client Website Showcase Editor */}
-            <div className="lg:col-span-7 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
+            <div className="lg:col-span-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
               {!selectedClient ? (
-                <div className="text-xs text-zinc-500">Select or create a client record to configure Website Showcase.</div>
+                <div className="text-xs text-[var(--text-secondary)]">Select or create a client record to configure Website Showcase.</div>
               ) : (
                 <>
-                  <div className="flex items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+                  <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
                     <div>
                       <h2 className="text-base font-display font-bold">
                         Customer “Website Showcase” Tab
                       </h2>
-                      <div className="text-xs text-zinc-500 font-mono">
+                      <div className="text-xs text-[var(--text-secondary)] font-mono">
                         Status: {selectedClient.status.toUpperCase()} · Clicks: {selectedClient.clickCount}
                       </div>
                     </div>
@@ -629,59 +629,59 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <label className="space-y-1">
-                      <span className="text-zinc-500">Public Display Name *</span>
+                      <span className="text-[var(--text-secondary)]">Public Display Name *</span>
                       <input
                         disabled={!canManage}
                         value={selectedClient.displayName}
                         onChange={(e) => setSelectedClient({ ...selectedClient, displayName: e.target.value })}
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-sm"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-sm"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-zinc-500">Client Website URL</span>
+                      <span className="text-[var(--text-secondary)]">Client Website URL</span>
                       <input
                         disabled={!canManage}
                         value={selectedClient.websiteUrl}
                         onChange={(e) => setSelectedClient({ ...selectedClient, websiteUrl: e.target.value })}
                         placeholder="https://"
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-sm"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-sm"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-zinc-500">Industry</span>
+                      <span className="text-[var(--text-secondary)]">Industry</span>
                       <input
                         disabled={!canManage}
                         value={selectedClient.industry}
                         onChange={(e) => setSelectedClient({ ...selectedClient, industry: e.target.value })}
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-sm"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-sm"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-zinc-500">Project Type</span>
+                      <span className="text-[var(--text-secondary)]">Project Type</span>
                       <input
                         disabled={!canManage}
                         value={selectedClient.projectType}
                         onChange={(e) => setSelectedClient({ ...selectedClient, projectType: e.target.value })}
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-sm"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-sm"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-zinc-500">Country</span>
+                      <span className="text-[var(--text-secondary)]">Country</span>
                       <input
                         disabled={!canManage}
                         value={selectedClient.country}
                         onChange={(e) => setSelectedClient({ ...selectedClient, country: e.target.value })}
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-sm"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-sm"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-zinc-500">First Project Year</span>
+                      <span className="text-[var(--text-secondary)]">First Project Year</span>
                       <input
                         type="number"
                         disabled={!canManage}
                         value={selectedClient.firstProjectYear}
                         onChange={(e) => setSelectedClient({ ...selectedClient, firstProjectYear: Number(e.target.value) })}
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-sm font-mono"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-sm font-mono"
                       />
                     </label>
                   </div>
@@ -718,11 +718,11 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                   </div>
 
                   {/* Logo Upload & Validation Box */}
-                  <div className="p-3.5 rounded border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 space-y-2.5">
+                  <div className="p-3.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] space-y-2.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold">Logo Asset (PNG/JPG/WebP/Sanitized SVG · min 200px wide · max 5MB)</span>
                       {canManage && (
-                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 cursor-pointer font-medium">
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white cursor-pointer font-medium">
                           <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Upload &amp; Validate</span>
                           <input
@@ -762,7 +762,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                               className="h-12 max-w-[180px] object-contain"
                             />
                           </div>
-                          <div className="text-[11px] font-mono text-zinc-500 space-y-0.5">
+                          <div className="text-[11px] font-mono text-[var(--text-secondary)] space-y-0.5">
                             <div>
                               Format: {selectedClient.logoFormat?.toUpperCase()} ({selectedClient.logoWidth}×{selectedClient.logoHeight})
                             </div>
@@ -777,7 +777,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                         </div>
 
                         {selectedClient.logoVariants && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800 text-[11px] font-mono">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-[11px] font-mono">
                             <div className="flex flex-wrap items-center gap-2 text-emerald-700 dark:text-emerald-400">
                               <span>WebP (160/320/640px)</span>
                               <span aria-hidden="true">·</span>
@@ -799,7 +799,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setPreviewGrayscale((g) => !g)}
-                                className="px-2 py-0.5 rounded border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-zinc-800"
+                                className="px-2 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-zinc-200/60 dark:hover:bg-[var(--surface-elevated)]"
                               >
                                 {previewGrayscale ? 'Show Color' : 'Preview Grayscale'}
                               </button>
@@ -808,13 +808,13 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                         )}
                       </div>
                     ) : (
-                      <div className="text-xs text-zinc-500">No logo uploaded yet.</div>
+                      <div className="text-xs text-[var(--text-secondary)]">No logo uploaded yet.</div>
                     )}
                   </div>
 
                   {/* Mandatory Permission Compliance Section */}
-                  <div className="p-3.5 rounded border border-zinc-200 dark:border-zinc-700 space-y-3 text-xs">
-                    <div className="font-semibold text-zinc-900 dark:text-zinc-100">
+                  <div className="p-3.5 rounded border border-[var(--border-subtle)] space-y-3 text-xs">
+                    <div className="font-semibold text-[var(--text-primary)]">
                       Mandatory Permission Compliance Record
                     </div>
                     <label className="inline-flex items-center gap-2 font-medium">
@@ -833,7 +833,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="space-y-1">
-                        <span className="text-zinc-500">Permission Method *</span>
+                        <span className="text-[var(--text-secondary)]">Permission Method *</span>
                         <select
                           disabled={!canManage}
                           value={selectedClient.permission.method ?? ''}
@@ -846,7 +846,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                               },
                             })
                           }
-                          className="w-full px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                          className="w-full px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                         >
                           <option value="">Select method...</option>
                           <option value="signed_form">Signed Release Form</option>
@@ -856,7 +856,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                         </select>
                       </label>
                       <label className="space-y-1">
-                        <span className="text-zinc-500">Granted By (Client Contact) *</span>
+                        <span className="text-[var(--text-secondary)]">Granted By (Client Contact) *</span>
                         <input
                           disabled={!canManage}
                           value={selectedClient.permission.grantedBy}
@@ -866,11 +866,11 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                               permission: { ...selectedClient.permission, grantedBy: e.target.value },
                             })
                           }
-                          className="w-full px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                          className="w-full px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-zinc-500">Granted Date *</span>
+                        <span className="text-[var(--text-secondary)]">Granted Date *</span>
                         <input
                           type="date"
                           disabled={!canManage}
@@ -881,11 +881,11 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                               permission: { ...selectedClient.permission, grantedDate: e.target.value },
                             })
                           }
-                          className="w-full px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                          className="w-full px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-zinc-500">Permission Expiry Date (Optional)</span>
+                        <span className="text-[var(--text-secondary)]">Permission Expiry Date (Optional)</span>
                         <input
                           type="date"
                           disabled={!canManage}
@@ -896,7 +896,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                               permission: { ...selectedClient.permission, expiryDate: e.target.value || null },
                             })
                           }
-                          className="w-full px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                          className="w-full px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                         />
                       </label>
                     </div>
@@ -908,7 +908,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => handleSaveClient('draft')}
-                        className="px-4 py-2 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        className="px-4 py-2 text-xs font-medium rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
                       >
                         Save as Draft
                       </button>
@@ -944,9 +944,9 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
       )}
 
       {tab === 'leads' && (
-        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] overflow-x-auto">
+        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 bg-zinc-50 dark:bg-zinc-900/50">
+            <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] bg-[var(--surface-elevated)]/50">
               <tr>
                 <th className="py-3 px-4">Lead # &amp; Source</th>
                 <th className="py-3 px-4">Contact &amp; Company</th>
@@ -955,20 +955,20 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                 <th className="py-3 px-4">Stage</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+            <tbody className="divide-y divide-[var(--border-subtle)]">
               {data.leads.map((lead) => (
                 <tr key={lead.id}>
                   <td className="py-3 px-4 font-mono">
-                    <div className="font-semibold text-zinc-900 dark:text-zinc-100">{lead.leadNumber}</div>
-                    <div className="text-[11px] text-zinc-500 capitalize">{lead.source.replace(/_/g, ' ')}</div>
+                    <div className="font-semibold text-[var(--text-primary)]">{lead.leadNumber}</div>
+                    <div className="text-[11px] text-[var(--text-secondary)] capitalize">{lead.source.replace(/_/g, ' ')}</div>
                   </td>
                   <td className="py-3 px-4">
                     <div className="font-semibold">{lead.companyName || lead.name}</div>
-                    <div className="text-zinc-500">{lead.name} · {lead.phone} · {lead.email}</div>
+                    <div className="text-[var(--text-secondary)]">{lead.name} · {lead.phone} · {lead.email}</div>
                   </td>
                   <td className="py-3 px-4 max-w-xs">
                     <div className="font-medium">{lead.productInterest}</div>
-                    <div className="text-zinc-500 truncate">{lead.configSummary || lead.notes}</div>
+                    <div className="text-[var(--text-secondary)] truncate">{lead.configSummary || lead.notes}</div>
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">
                     {lead.estimatedValueBdt ? formatMoneyLocalized(lead.estimatedValueBdt, 'BDT') : '—'}
@@ -984,7 +984,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                         );
                         onUpdated(res);
                       }}
-                      className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      className="px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                     >
                       <option value="new">New</option>
                       <option value="qualified">Qualified</option>
@@ -1002,9 +1002,9 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
 
       {tab === 'quotes' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-8 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] overflow-x-auto">
+          <div className="lg:col-span-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 bg-zinc-50 dark:bg-zinc-900/50">
+              <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] bg-[var(--surface-elevated)]/50">
                 <tr>
                   <th className="py-3 px-4">Quote #</th>
                   <th className="py-3 px-4">Project &amp; Contact</th>
@@ -1012,15 +1012,15 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                   <th className="py-3 px-4">Public Tracker Stage</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+              <tbody className="divide-y divide-[var(--border-subtle)]">
                 {data.quoteTrackers.map((q) => (
                   <tr key={q.id}>
                     <td className="py-3 px-4 font-mono font-semibold text-[var(--brand-interactive)]">
                       {q.quoteNumber}
                     </td>
                     <td className="py-3 px-4">
-                      <div className="font-medium text-zinc-900 dark:text-zinc-100">{q.projectTitle}</div>
-                      <div className="text-zinc-500">{q.customerEmail} · {q.customerPhone}</div>
+                      <div className="font-medium text-[var(--text-primary)]">{q.projectTitle}</div>
+                      <div className="text-[var(--text-secondary)]">{q.customerEmail} · {q.customerPhone}</div>
                     </td>
                     <td className="py-3 px-4 font-mono">{formatDateDDMMYYYY(q.estimatedDispatchDate)}</td>
                     <td className="py-3 px-4">
@@ -1034,7 +1034,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                           });
                           onUpdated(res);
                         }}
-                        className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                        className="px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                       >
                         {QUOTE_STAGES.map((st) => (
                           <option key={st} value={st}>{st}</option>
@@ -1067,7 +1067,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                   totalAmountBdt: '550000',
                 });
               }}
-              className="lg:col-span-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3 text-xs"
+              className="lg:col-span-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 text-xs"
             >
               <h2 className="text-sm font-display font-semibold flex items-center gap-1.5">
                 <ExternalLink className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
@@ -1078,28 +1078,28 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                 placeholder="Quote # (e.g. QT-2026-1095)"
                 value={newQuoteForm.quoteNumber}
                 onChange={(e) => setNewQuoteForm({ ...newQuoteForm, quoteNumber: e.target.value })}
-                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
               />
               <input
                 required
                 placeholder="Customer Email"
                 value={newQuoteForm.customerEmail}
                 onChange={(e) => setNewQuoteForm({ ...newQuoteForm, customerEmail: e.target.value })}
-                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               />
               <input
                 required
                 placeholder="Customer Phone"
                 value={newQuoteForm.customerPhone}
                 onChange={(e) => setNewQuoteForm({ ...newQuoteForm, customerPhone: e.target.value })}
-                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               />
               <input
                 required
                 placeholder="Project Title"
                 value={newQuoteForm.projectTitle}
                 onChange={(e) => setNewQuoteForm({ ...newQuoteForm, projectTitle: e.target.value })}
-                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               />
               <button type="submit" className="w-full py-2 font-semibold rounded bg-[var(--brand-primary)] text-white">
                 Publish to Quote Tracker
@@ -1112,9 +1112,9 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
       {/* 1-Click Takedown Modal */}
       {takedownTargetId && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4">
+          <div className="w-full max-w-md rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
             <h2 className="text-base font-display font-bold text-red-600">Confirm 1-Click Logo Takedown</h2>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-[var(--text-secondary)]">
               This immediately removes the client logo from the public website and records an immutable audit log entry.
             </p>
             <textarea
@@ -1123,10 +1123,10 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
               placeholder="Mandatory audit reason (e.g., Client requested removal / NDA update)..."
               value={takedownReason}
               onChange={(e) => setTakedownReason(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              className="w-full px-3 py-2 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setTakedownTargetId(null)} className="px-3 py-1.5 text-xs rounded border border-zinc-300 dark:border-zinc-700">
+              <button type="button" onClick={() => setTakedownTargetId(null)} className="px-3 py-1.5 text-xs rounded border border-[var(--border-subtle)]">
                 Cancel
               </button>
               <button
@@ -1149,18 +1149,18 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
       {/* Bulk CSV Import Modal */}
       {showBulkModal && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form onSubmit={handleBulkImport} className="w-full max-w-lg rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4">
+          <form onSubmit={handleBulkImport} className="w-full max-w-lg rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
             <h2 className="text-base font-display font-bold">Bulk Import Client Records (Draft)</h2>
-            <p className="text-xs text-zinc-500">One per line: <code className="font-mono">Display Name, Country, Industry, Project Type</code></p>
+            <p className="text-xs text-[var(--text-secondary)]">One per line: <code className="font-mono">Display Name, Country, Industry, Project Type</code></p>
             <textarea
               rows={5}
               value={bulkText}
               onChange={(e) => setBulkText(e.target.value)}
               placeholder="Sample Logistics Ltd, Bangladesh, 3PL, Selective Pallet Rack"
-              className="w-full px-3 py-2 text-xs font-mono rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              className="w-full px-3 py-2 text-xs font-mono rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setShowBulkModal(false)} className="px-3 py-1.5 text-xs rounded border border-zinc-300 dark:border-zinc-700">Cancel</button>
+              <button type="button" onClick={() => setShowBulkModal(false)} className="px-3 py-1.5 text-xs rounded border border-[var(--border-subtle)]">Cancel</button>
               <button type="submit" className="px-4 py-1.5 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white">Import Drafts</button>
             </div>
           </form>

@@ -339,7 +339,7 @@ export const storageService = {
 
   // Public Website APIs
   async fetchPublicSiteData(): Promise<PublicSitePayload> {
-    return apiFetch('/api/public/site-data');
+    return apiFetch(`/api/public/site-data?ts=${Date.now()}`, { cache: 'no-store' });
   },
 
   async lookupQuoteStatus(quoteNumber: string, contact: string): Promise<{
@@ -1638,5 +1638,87 @@ export const storageService = {
     });
     const data = await res.json().catch(() => ({}));
     return { status: res.status, data };
+  },
+  async fetchAntigravityConfig(): Promise<{
+    config: {
+      webhookUrl: string;
+      active: boolean;
+      maskedToken: string | null;
+      tokenConfigured: boolean;
+      tokenSource: 'env' | 'runtime' | 'none';
+      tokenFingerprint: string | null;
+      healthStatus: 'Connected' | 'Disconnected' | 'Pending';
+      lastPingAt: string | null;
+      lastPingStatus: string | null;
+      lastPingHttpStatus: number | null;
+      lastPingLatencyMs: number | null;
+      keyVersion: string;
+      updatedAt: string | null;
+      updatedBy: string | null;
+    };
+  }> {
+    return apiFetch('/api/antigravity/config', { cache: 'no-store' });
+  },
+  async saveAntigravityConfig(payload: {
+    webhookUrl?: string;
+    webhookToken?: string;
+    clearToken?: boolean;
+    active?: boolean;
+  }): Promise<{
+    config: {
+      webhookUrl: string;
+      active: boolean;
+      maskedToken: string | null;
+      tokenConfigured: boolean;
+      tokenSource: 'env' | 'runtime' | 'none';
+      tokenFingerprint: string | null;
+      healthStatus: 'Connected' | 'Disconnected' | 'Pending';
+      lastPingAt: string | null;
+      lastPingStatus: string | null;
+      lastPingHttpStatus: number | null;
+      lastPingLatencyMs: number | null;
+      keyVersion: string;
+      updatedAt: string | null;
+      updatedBy: string | null;
+    };
+    auditEntry: AuditLogEntry;
+    chainVerification: AuditChainVerification;
+  }> {
+    return apiFetch('/api/antigravity/config', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async pingAntigravityBridge(): Promise<{
+    reachable: boolean;
+    signedSelfCheckOk: boolean;
+    httpStatus: number | null;
+    latencyMs: number;
+    correlationId: string;
+    tokenAttached: boolean;
+    statusMessage: string;
+    config: {
+      webhookUrl: string;
+      active: boolean;
+      maskedToken: string | null;
+      tokenConfigured: boolean;
+      tokenSource: 'env' | 'runtime' | 'none';
+      tokenFingerprint: string | null;
+      healthStatus: 'Connected' | 'Disconnected' | 'Pending';
+      lastPingAt: string | null;
+      lastPingStatus: string | null;
+      lastPingHttpStatus: number | null;
+      lastPingLatencyMs: number | null;
+      keyVersion: string;
+      updatedAt: string | null;
+      updatedBy: string | null;
+    };
+    auditEntry: AuditLogEntry;
+    chainVerification: AuditChainVerification;
+  }> {
+    return apiFetch('/api/antigravity/ping', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
   },
 };

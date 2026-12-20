@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Bell,
   Building2,
@@ -57,40 +57,109 @@ import {
 import { applyBrandCssVariables, DEFAULT_LOGO_PALETTE, LOGO_BRAND_ASSETS } from './config/brand';
 import { ErpBootstrapPayload, storageService } from './services/storageService';
 import { BrandLogo } from './components/BrandLogo';
+import { BrandedSplash } from './components/BrandedSplash';
 import { PublicLayout } from './components/public/PublicLayout';
 import { PublicHome } from './components/public/PublicHome';
-import { PublicCatalog } from './components/public/PublicCatalog';
-import { PublicConfigurator, PublicLayoutPlanner, PublicQuoteTracker } from './components/public/PublicTools';
-import { PublicSecondaryPages } from './components/public/PublicSecondaryPages';
-import { ErpLogin } from './components/ErpLogin';
-import { EmployeeHome } from './components/EmployeeHome';
-import { OrgChartView } from './components/OrgChartView';
-import { EmployeeDirectory } from './components/EmployeeDirectory';
-import { RequestsWorkflowView } from './components/RequestsWorkflowView';
-import { AuditLogView } from './components/AuditLogView';
-import { NotificationsView, SettingsView } from './components/NotificationsAndSettings';
-import { BrandKitAdmin } from './components/BrandKitAdmin';
-import { LogoTestSheet } from './components/LogoTestSheet';
-import { ClientShowcaseManager } from './components/ClientShowcaseManager';
-import { WebsiteCmsView } from './components/WebsiteCmsView';
-import { FinanceModuleView } from './components/FinanceModuleView';
-import { QualityControlView } from './components/QualityControlView';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { WorkspaceHubView } from './components/WorkspaceHubView';
-import { AdminModuleView } from './components/AdminModuleView';
-import { LocationTrackerView, NonMdLocationStatusBar } from './components/LocationTrackerView';
-import { HrCareersModuleView } from './components/HrCareersModuleView';
 import { ScrollUpDownControl } from './components/ScrollUpDownControl';
-import { SupplyChainQrView } from './components/SupplyChainQrView';
-import { ProductionQrView } from './components/ProductionQrView';
-import { CommandMonitorView } from './components/CommandMonitorView';
-import { MeetingsModuleView } from './components/MeetingsModuleView';
-import { LiveChatModuleView } from './components/LiveChatModuleView';
-import { ReportsModuleView } from './components/ReportsModuleView';
-import { AntigravityBridgeView } from './components/AntigravityBridgeView';
-import { BottomLiveChat } from './components/BottomLiveChat';
-import { UsersRbacView } from './components/UsersRbacView';
+import { NonMdLocationStatusBar } from './components/LocationTrackerView';
+
+// Code-split secondary public routes & full ERP modules so the landing page loads ultra-fast
+const PublicCatalog = lazy(() =>
+  import('./components/public/PublicCatalog').then((m) => ({ default: m.PublicCatalog }))
+);
+const PublicConfigurator = lazy(() =>
+  import('./components/public/PublicTools').then((m) => ({ default: m.PublicConfigurator }))
+);
+const PublicLayoutPlanner = lazy(() =>
+  import('./components/public/PublicTools').then((m) => ({ default: m.PublicLayoutPlanner }))
+);
+const PublicQuoteTracker = lazy(() =>
+  import('./components/public/PublicTools').then((m) => ({ default: m.PublicQuoteTracker }))
+);
+const PublicSecondaryPages = lazy(() =>
+  import('./components/public/PublicSecondaryPages').then((m) => ({ default: m.PublicSecondaryPages }))
+);
+const ErpLogin = lazy(() => import('./components/ErpLogin').then((m) => ({ default: m.ErpLogin })));
+const EmployeeHome = lazy(() =>
+  import('./components/EmployeeHome').then((m) => ({ default: m.EmployeeHome }))
+);
+const OrgChartView = lazy(() =>
+  import('./components/OrgChartView').then((m) => ({ default: m.OrgChartView }))
+);
+const EmployeeDirectory = lazy(() =>
+  import('./components/EmployeeDirectory').then((m) => ({ default: m.EmployeeDirectory }))
+);
+const RequestsWorkflowView = lazy(() =>
+  import('./components/RequestsWorkflowView').then((m) => ({ default: m.RequestsWorkflowView }))
+);
+const AuditLogView = lazy(() =>
+  import('./components/AuditLogView').then((m) => ({ default: m.AuditLogView }))
+);
+const NotificationsView = lazy(() =>
+  import('./components/NotificationsAndSettings').then((m) => ({ default: m.NotificationsView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/NotificationsAndSettings').then((m) => ({ default: m.SettingsView }))
+);
+const BrandKitAdmin = lazy(() =>
+  import('./components/BrandKitAdmin').then((m) => ({ default: m.BrandKitAdmin }))
+);
+const LogoTestSheet = lazy(() =>
+  import('./components/LogoTestSheet').then((m) => ({ default: m.LogoTestSheet }))
+);
+const ClientShowcaseManager = lazy(() =>
+  import('./components/ClientShowcaseManager').then((m) => ({ default: m.ClientShowcaseManager }))
+);
+const WebsiteCmsView = lazy(() =>
+  import('./components/WebsiteCmsView').then((m) => ({ default: m.WebsiteCmsView }))
+);
+const FinanceModuleView = lazy(() =>
+  import('./components/FinanceModuleView').then((m) => ({ default: m.FinanceModuleView }))
+);
+const QualityControlView = lazy(() =>
+  import('./components/QualityControlView').then((m) => ({ default: m.QualityControlView }))
+);
+const WorkspaceHubView = lazy(() =>
+  import('./components/WorkspaceHubView').then((m) => ({ default: m.WorkspaceHubView }))
+);
+const AdminModuleView = lazy(() =>
+  import('./components/AdminModuleView').then((m) => ({ default: m.AdminModuleView }))
+);
+const LocationTrackerView = lazy(() =>
+  import('./components/LocationTrackerView').then((m) => ({ default: m.LocationTrackerView }))
+);
+const HrCareersModuleView = lazy(() =>
+  import('./components/HrCareersModuleView').then((m) => ({ default: m.HrCareersModuleView }))
+);
+const SupplyChainQrView = lazy(() =>
+  import('./components/SupplyChainQrView').then((m) => ({ default: m.SupplyChainQrView }))
+);
+const ProductionQrView = lazy(() =>
+  import('./components/ProductionQrView').then((m) => ({ default: m.ProductionQrView }))
+);
+const CommandMonitorView = lazy(() =>
+  import('./components/CommandMonitorView').then((m) => ({ default: m.CommandMonitorView }))
+);
+const MeetingsModuleView = lazy(() =>
+  import('./components/MeetingsModuleView').then((m) => ({ default: m.MeetingsModuleView }))
+);
+const LiveChatModuleView = lazy(() =>
+  import('./components/LiveChatModuleView').then((m) => ({ default: m.LiveChatModuleView }))
+);
+const ReportsModuleView = lazy(() =>
+  import('./components/ReportsModuleView').then((m) => ({ default: m.ReportsModuleView }))
+);
+const AntigravityBridgeView = lazy(() =>
+  import('./components/AntigravityBridgeView').then((m) => ({ default: m.AntigravityBridgeView }))
+);
+const BottomLiveChat = lazy(() =>
+  import('./components/BottomLiveChat').then((m) => ({ default: m.BottomLiveChat }))
+);
+const UsersRbacView = lazy(() =>
+  import('./components/UsersRbacView').then((m) => ({ default: m.UsersRbacView }))
+);
 
 const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', icon: Home },
@@ -335,6 +404,16 @@ export default function App() {
     }
   }, [refreshPublicSite, activeCompanyId, consolidatedMode]);
 
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'minmax_public_site_updated') {
+        refreshPublicSite();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [refreshPublicSite]);
+
   const navigatePublic = useCallback((pathWithQuery: string) => {
     const cleanUrl = pathWithQuery.startsWith('/') ? pathWithQuery : `/${pathWithQuery}`;
     const [pathnameOnly] = cleanUrl.split('?');
@@ -346,8 +425,9 @@ export default function App() {
     }
     setIsAppRoute(false);
     setPublicPath(normalizedPath);
+    refreshPublicSite();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  }, [refreshPublicSite]);
 
   const navigateApp = useCallback((mod: ModuleId = 'home') => {
     const nextPath = mod === 'brand-test' ? '/app/brand/test' : `/app/${mod}`;
@@ -363,6 +443,11 @@ export default function App() {
     (payload: ErpBootstrapPayload) => {
       setBootstrap(payload);
       refreshPublicSite();
+      try {
+        window.localStorage.setItem('minmax_public_site_updated', String(Date.now()));
+      } catch {
+        // ignore storage quota restrictions
+      }
     },
     [refreshPublicSite]
   );
@@ -370,11 +455,7 @@ export default function App() {
   // Public Website Router
   if (!isAppRoute) {
     if (!siteData) {
-      return (
-        <div className="min-h-screen bg-[var(--surface-canvas)] flex items-center justify-center text-sm text-[var(--text-secondary)]">
-          Loading MinMax Family...
-        </div>
-      );
+      return <BrandedSplash />;
     }
 
     const queryCat = new URLSearchParams(window.location.search).get('category') || '';
@@ -461,7 +542,7 @@ export default function App() {
             setWeightUnit((u) => (u === 'kg' ? 'lb' : 'kg'));
           }}
         >
-          {pageNode}
+          <Suspense fallback={<BrandedSplash compact />}>{pageNode}</Suspense>
         </PublicLayout>
       </>
     );
@@ -469,24 +550,22 @@ export default function App() {
 
   // ERP Loading / Login Gates
   if (loadingSession) {
-    return (
-      <div className="min-h-screen bg-[var(--surface-canvas)] flex items-center justify-center text-sm text-[var(--text-secondary)]">
-        Loading MinMax Family ERP workspace...
-      </div>
-    );
+    return <BrandedSplash />;
   }
 
   if (!bootstrap) {
     return (
-      <ErpLogin
-        language={language}
-        environment={environment}
-        onAuthenticated={(payload) => {
-          setBootstrap(payload);
-          navigateApp(activeModule);
-        }}
-        onBackToWebsite={() => navigatePublic('/')}
-      />
+      <Suspense fallback={<BrandedSplash />}>
+        <ErpLogin
+          language={language}
+          environment={environment}
+          onAuthenticated={(payload) => {
+            setBootstrap(payload);
+            navigateApp(activeModule);
+          }}
+          onBackToWebsite={() => navigatePublic('/')}
+        />
+      </Suspense>
     );
   }
 
@@ -933,6 +1012,7 @@ export default function App() {
               />
             )}
 
+            <Suspense fallback={<BrandedSplash compact />}>
             {activeModule === 'home' && (
               <EmployeeHome
                 data={bootstrap}
@@ -1286,15 +1366,18 @@ export default function App() {
             {activeModule === 'integrations' && (
               <AntigravityBridgeView data={bootstrap} language={language} onUpdate={handleBootstrapUpdated} />
             )}
+            </Suspense>
           </main>
         </div>
       </div>
 
-      <BottomLiveChat
-        data={bootstrap}
-        language={language}
-        sidebarOffsetClass={focusMode ? 'left-0' : sidebarCollapsed ? 'lg:left-20' : 'lg:left-64'}
-      />
+      <Suspense fallback={null}>
+        <BottomLiveChat
+          data={bootstrap}
+          language={language}
+          sidebarOffsetClass={focusMode ? 'left-0' : sidebarCollapsed ? 'lg:left-20' : 'lg:left-64'}
+        />
+      </Suspense>
 
       <ScrollUpDownControl routeKey={`erp-${activeModule}`} />
 

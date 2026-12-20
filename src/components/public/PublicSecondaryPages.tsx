@@ -19,6 +19,7 @@ import { PublicCompanyPages } from './PublicCompanyPages';
 import { PublicSystemsPages } from './PublicSystemsPages';
 import { PublicSupportPages } from './PublicSupportPages';
 import { formatWhatsAppTarget } from '../../lib/scrollHelper';
+import { SocialBrandLinks } from '../SocialBrandLinks';
 
 interface SecondaryPageProps {
   route: string;
@@ -180,18 +181,27 @@ export const PublicSecondaryPages: React.FC<SecondaryPageProps> = ({
   const isDealer = route === '/dealer-inquiry';
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-      <div className="border-b border-zinc-200 dark:border-zinc-800 pb-5">
-        <p className="text-xs font-mono text-[var(--brand-interactive)]">
-          {isDealer ? 'Authorized Dealer & Export Partnership' : 'Direct Engineering Sales & Site Survey Desk'}
-        </p>
-        <h1 className="text-3xl font-display font-bold mt-1">
-          {isDealer ? 'Dealer & International Export Inquiry' : 'Contact MinMax Family & Book a Site Survey'}
-        </h1>
+      <div className="border-b border-[var(--border-subtle)] pb-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-mono text-[var(--brand-interactive)]">
+            {isDealer ? 'Authorized Dealer & Export Partnership' : 'Direct Engineering Sales & Site Survey Desk'}
+          </p>
+          <h1 className="text-3xl font-display font-bold tracking-tight text-[var(--text-primary)] mt-1">
+            {isDealer ? 'Dealer & International Export Inquiry' : 'Contact MinMax Family & Book a Site Survey'}
+          </h1>
+        </div>
+        <SocialBrandLinks
+          linkedinUrl={companyProfile.socialUrls?.linkedin}
+          youtubeUrl={companyProfile.socialUrls?.youtube}
+          language={language}
+          variant="header"
+          className="shrink-0"
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-5 space-y-4 text-xs">
-          <div className="p-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] space-y-3">
+        <div className="lg:col-span-5 space-y-5 text-xs">
+          <div className="p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-3.5">
             <h2 className="text-sm font-display font-bold">Corporate HQ &amp; Gazipur Plant</h2>
             <div className="flex items-start gap-2.5 text-zinc-600 dark:text-zinc-300">
               <MapPin className="w-4 h-4 text-[var(--brand-interactive)] shrink-0 mt-0.5" aria-hidden="true" />
@@ -233,18 +243,18 @@ export const PublicSecondaryPages: React.FC<SecondaryPageProps> = ({
             </div>
           </div>
 
-          <div className="p-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] space-y-2">
-            <div className="font-semibold flex items-center gap-1.5">
+          <div className="p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2.5">
+            <div className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
               <Globe className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
               Export &amp; Multi-Currency Quotes
             </div>
-            <p className="text-zinc-500 leading-relaxed">
+            <p className="text-[var(--text-secondary)] leading-relaxed">
               Formal Quotations &amp; Proforma Invoices can be issued in BDT, USD, EUR, GBP, or AED with stored exchange rates per transaction date.
             </p>
           </div>
         </div>
 
-        <div className="lg:col-span-7 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6">
+        <div className="lg:col-span-7 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 sm:p-7">
           <h2 className="text-base font-display font-bold mb-4">
             {isDealer ? 'Partner Application Form' : 'Request Quote or Site Inspection'}
           </h2>

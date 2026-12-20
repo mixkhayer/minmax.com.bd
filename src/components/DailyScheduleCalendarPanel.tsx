@@ -276,19 +276,19 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
   }
 
   return (
-    <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 text-xs">
+    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4 text-xs">
       {/* Header + Date Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
         <div>
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
-            <h2 className="text-sm font-display font-bold text-zinc-900 dark:text-zinc-50">
+            <h2 className="text-sm font-display font-bold text-[var(--text-primary)]">
               {compact
                 ? "Today's Schedule"
                 : 'Daily Task Schedules & Google Calendar Agenda'}
             </h2>
           </div>
-          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+          <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
             {activeUser
               ? `Synced as ${activeUser.email} — upcoming Google Calendar events alongside your internal ERP task list.`
               : 'View upcoming Google Calendar events alongside your internal ERP task list and create events directly.'}
@@ -296,14 +296,14 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="inline-flex items-center rounded border border-zinc-300 dark:border-zinc-700 overflow-hidden" role="group" aria-label="Event horizon toggle">
+          <div className="inline-flex items-center rounded border border-[var(--border-subtle)] overflow-hidden" role="group" aria-label="Event horizon toggle">
             <button
               type="button"
               onClick={() => setRangeMode('upcoming')}
               className={`px-2.5 py-1.5 text-xs font-medium ${
                 rangeMode === 'upcoming'
                   ? 'bg-[var(--brand-primary)] text-white'
-                  : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  : 'hover:bg-[var(--surface-elevated)]'
               }`}
             >
               Upcoming
@@ -311,22 +311,22 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
             <button
               type="button"
               onClick={() => setRangeMode('day')}
-              className={`px-2.5 py-1.5 text-xs font-medium border-l border-zinc-300 dark:border-zinc-700 ${
+              className={`px-2.5 py-1.5 text-xs font-medium border-l border-[var(--border-subtle)] ${
                 rangeMode === 'day'
                   ? 'bg-[var(--brand-primary)] text-white'
-                  : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  : 'hover:bg-[var(--surface-elevated)]'
               }`}
             >
               Selected Day
             </button>
           </div>
 
-          <div className="inline-flex items-center rounded border border-zinc-300 dark:border-zinc-700 overflow-hidden">
+          <div className="inline-flex items-center rounded border border-[var(--border-subtle)] overflow-hidden">
             <button
               type="button"
               aria-label="Previous day"
               onClick={() => handleDateSwitch(shiftYmd(selectedDateYmd, -1))}
-              className="px-2 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="px-2 py-1.5 hover:bg-[var(--surface-elevated)]"
             >
               <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -335,13 +335,13 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
               aria-label="Schedule date"
               value={selectedDateYmd}
               onChange={(e) => e.target.value && handleDateSwitch(e.target.value)}
-              className="px-2 py-1 bg-transparent font-mono text-xs border-x border-zinc-300 dark:border-zinc-700"
+              className="px-2 py-1 bg-transparent font-mono text-xs border-x border-[var(--border-subtle)]"
             />
             <button
               type="button"
               aria-label="Next day"
               onClick={() => handleDateSwitch(shiftYmd(selectedDateYmd, 1))}
-              className="px-2 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="px-2 py-1.5 hover:bg-[var(--surface-elevated)]"
             >
               <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -350,7 +350,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
           <button
             type="button"
             onClick={() => handleDateSwitch(getLocalTodayYmd())}
-            className="px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="px-2.5 py-1.5 rounded border border-[var(--border-subtle)] font-medium hover:bg-[var(--surface-elevated)]"
           >
             Today
           </button>
@@ -370,7 +370,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
               type="button"
               disabled={signingIn}
               onClick={() => connectOrReauthorizeCalendar(false)}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-600 bg-[var(--surface-elevated)] text-[var(--text-primary)] font-semibold hover:bg-[var(--surface-elevated)] disabled:opacity-50"
             >
               <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
                 <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
@@ -386,7 +386,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
             <button
               type="button"
               onClick={onOpenWorkspaces}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 text-[var(--brand-interactive)] font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] text-[var(--brand-interactive)] font-semibold hover:bg-[var(--surface-elevated)]"
             >
               <span>Workspaces Schedule</span>
               <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -418,9 +418,9 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
       {/* Side-by-Side Split: Daily Task Schedule (Left) vs Google Calendar Events + Quick Creator (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left Column: Unified Daily Task Schedule (ERP Tasks + Google Tasks) */}
-        <div className="lg:col-span-6 rounded-md border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
-            <div className="flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-zinc-100">
+        <div className="lg:col-span-6 rounded-md border border-[var(--border-subtle)] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+            <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
               <CheckSquare className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
               <span>
                 {compact ? 'Internal ERP Task List' : 'Daily Task Schedule'} ({dailyTasks.length})
@@ -439,7 +439,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                     });
                   }
                 }}
-                className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent text-[11px]"
+                className="px-2 py-1 rounded border border-[var(--border-subtle)] bg-transparent text-[11px]"
               >
                 {taskLists.map((tl) => (
                   <option key={tl.id} value={tl.id}>
@@ -457,7 +457,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                 placeholder="Add Google Task (e.g. Verify Gazipur beam weld QA)..."
                 value={newTaskTitle}
                 onChange={(e) => setNewTaskTitle(e.target.value)}
-                className="flex-1 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="flex-1 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
               />
               <button
                 type="button"
@@ -485,7 +485,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
             </div>
           )}
 
-          <div className={`divide-y divide-zinc-200 dark:divide-zinc-800 ${compact ? 'max-h-64' : 'max-h-80'} overflow-y-auto`}>
+          <div className={`divide-y divide-[var(--border-subtle)] ${compact ? 'max-h-64' : 'max-h-80'} overflow-y-auto no-scrollbar`}>
             {dailyTasks.slice(0, compact ? 6 : 14).map((item) => (
               <div key={item.id} className="py-2.5 flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -505,16 +505,16 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                         ? 'ERP Approval'
                         : 'ERP Dispatch'}
                     </span>
-                    <span className="text-[11px] font-mono text-zinc-500">{item.timeOrDeadline}</span>
+                    <span className="text-[11px] font-mono text-[var(--text-secondary)]">{item.timeOrDeadline}</span>
                   </div>
                   <div
                     className={`font-semibold mt-1 truncate ${
-                      item.completed ? 'line-through text-zinc-400' : 'text-zinc-900 dark:text-zinc-100'
+                      item.completed ? 'line-through text-zinc-400' : 'text-[var(--text-primary)]'
                     }`}
                   >
                     {item.title}
                   </div>
-                  <div className="text-[11px] text-zinc-500 truncate">{item.subtitle}</div>
+                  <div className="text-[11px] text-[var(--text-secondary)] truncate">{item.subtitle}</div>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -539,7 +539,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                           },
                         })
                       }
-                      className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 text-[11px]"
+                      className="px-2 py-1 rounded border border-[var(--border-subtle)] text-[11px]"
                     >
                       {item.completed ? 'Done' : 'Complete'}
                     </button>
@@ -552,7 +552,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                           item.source === 'erp_dispatch' ? 'erp_dispatch' : 'erp_approval'
                         )
                       }
-                      className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 text-[11px] text-[var(--brand-interactive)] hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      className="px-2 py-1 rounded border border-[var(--border-subtle)] text-[11px] text-[var(--brand-interactive)] hover:bg-[var(--surface-elevated)]"
                     >
                       Open
                     </button>
@@ -561,7 +561,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                     type="button"
                     onClick={() => prefillEventFromTask(item.title)}
                     title="Prefill Calendar event form from this task"
-                    className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 text-[11px] hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    className="px-2 py-1 rounded border border-[var(--border-subtle)] text-[11px] hover:bg-[var(--surface-elevated)]"
                   >
                     Schedule
                   </button>
@@ -569,7 +569,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
               </div>
             ))}
             {dailyTasks.length === 0 && (
-              <div className="py-6 text-center text-zinc-500">
+              <div className="py-6 text-center text-[var(--text-secondary)]">
                 No scheduled ERP tasks or Google Tasks for {selectedDateYmd}.
               </div>
             )}
@@ -577,9 +577,9 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
         </div>
 
         {/* Right Column: Google Calendar Events + Event Creator */}
-        <div className="lg:col-span-6 rounded-md border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
-            <div className="flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-zinc-100">
+        <div className="lg:col-span-6 rounded-md border border-[var(--border-subtle)] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+            <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
               <Clock className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
               <span>
                 {rangeMode === 'upcoming'
@@ -594,7 +594,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
             )}
           </div>
 
-          <div className="divide-y divide-zinc-200 dark:divide-zinc-800 max-h-48 overflow-y-auto">
+          <div className="divide-y divide-[var(--border-subtle)] max-h-48 overflow-y-auto no-scrollbar">
             {events.length > 0 ? (
               events.map((ev) => {
                 const formatted = formatCalendarEventDateAndRange(ev.start, ev.end);
@@ -605,11 +605,11 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                         <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--brand-primary)]/10 text-[var(--brand-interactive)] shrink-0">
                           {formatted.dateBadge}
                         </span>
-                        <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                        <span className="font-semibold text-[var(--text-primary)] truncate">
                           {ev.summary}
                         </span>
                       </div>
-                      <div className="text-[11px] font-mono text-zinc-500 mt-0.5 truncate">
+                      <div className="text-[11px] font-mono text-[var(--text-secondary)] mt-0.5 truncate">
                         {formatted.timeRange}
                         {ev.location ? ` · ${ev.location}` : ''}
                       </div>
@@ -631,7 +631,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                           target="_blank"
                           rel="noopener noreferrer"
                           aria-label={`Open ${ev.summary} in Google Calendar`}
-                          className="p-1 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                          className="p-1 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
                         >
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </a>
@@ -641,7 +641,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                 );
               })
             ) : (
-              <div className="py-4 text-center text-zinc-500">
+              <div className="py-4 text-center text-[var(--text-secondary)]">
                 {activeToken
                   ? rangeMode === 'upcoming'
                     ? 'No upcoming Google Calendar events found from this date. Create an event below.'
@@ -652,7 +652,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
           </div>
 
           {/* Create Calendar Event Form (available both on Dashboard & Workspaces) */}
-          <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2.5">
+          <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
             <div className="font-semibold text-zinc-800 dark:text-zinc-200">
               Create Google Calendar Event
             </div>
@@ -662,7 +662,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
               placeholder="Event title (e.g. Site Survey at Gazipur Warehouse)"
               value={eventSummary}
               onChange={(e) => setEventSummary(e.target.value)}
-              className="w-full px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+              className="w-full px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
             />
             <input
               type="text"
@@ -670,7 +670,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
               placeholder="Location (e.g. Gazipur Manufacturing Plant)"
               value={eventLocation}
               onChange={(e) => setEventLocation(e.target.value)}
-              className="w-full px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+              className="w-full px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
             />
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_130px] gap-2">
               <input
@@ -678,13 +678,13 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                 aria-label="Calendar event start time"
                 value={eventStartLocal}
                 onChange={(e) => setEventStartLocal(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent font-mono"
+                className="w-full px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent font-mono"
               />
               <select
                 aria-label="Calendar event duration"
                 value={eventDurationMins}
                 onChange={(e) => setEventDurationMins(Number(e.target.value) || 60)}
-                className="w-full px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="w-full px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
               >
                 <option value={30}>30 minutes</option>
                 <option value={60}>1 hour</option>
@@ -718,7 +718,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                         },
                       })
                     }
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-semibold disabled:opacity-40"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] font-semibold disabled:opacity-40"
                   >
                     <Video className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Instant Meet</span>
@@ -788,14 +788,14 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
           aria-modal="true"
           aria-label={pendingConfirm.title}
         >
-          <div className="w-full max-w-md rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 shadow-xl">
+          <div className="w-full max-w-md rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4 shadow-xl">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
-                <h3 className="text-sm font-display font-bold text-zinc-900 dark:text-zinc-50">
+                <h3 className="text-sm font-display font-bold text-[var(--text-primary)]">
                   {pendingConfirm.title}
                 </h3>
-                <p className="text-xs text-zinc-600 dark:text-zinc-300">
+                <p className="text-xs text-[var(--text-secondary)]">
                   {pendingConfirm.description}
                 </p>
               </div>
@@ -804,7 +804,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
               <button
                 type="button"
                 onClick={() => setPendingConfirm(null)}
-                className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700"
+                className="px-3 py-1.5 rounded border border-[var(--border-subtle)]"
               >
                 Cancel
               </button>

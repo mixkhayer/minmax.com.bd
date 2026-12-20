@@ -110,7 +110,7 @@ export const ModulePlaceholder: React.FC<ModulePlaceholderProps> = ({
 
   return (
     <div className="max-w-3xl space-y-6">
-      <div className="border-b border-zinc-200 dark:border-zinc-800 pb-4">
+      <div className="border-b border-zinc-200 dark:border-[var(--border-subtle)] pb-4">
         <div className="flex items-center gap-2 text-xs text-[var(--brand-interactive)] font-medium">
           <CalendarClock className="w-4 h-4" aria-hidden="true" />
           <span>{info.phase}</span>
@@ -118,14 +118,14 @@ export const ModulePlaceholder: React.FC<ModulePlaceholderProps> = ({
         <h1 className="mt-1 text-2xl font-display font-bold text-zinc-900 dark:text-zinc-50">
           {copy.modules[moduleId]}
         </h1>
-        <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">{info.summary}</p>
+        <p className="mt-2 text-sm text-[var(--text-secondary)]">{info.summary}</p>
       </div>
 
-      <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4">
+      <div className="rounded-lg border border-zinc-200 dark:border-[var(--border-subtle)] bg-white dark:bg-[#18181b] p-6 space-y-4">
         <h2 className="text-sm font-display font-semibold text-zinc-900 dark:text-zinc-100">
           Planned Capabilities
         </h2>
-        <ul className="space-y-2.5 text-sm text-zinc-700 dark:text-zinc-300">
+        <ul className="space-y-2.5 text-sm text-[var(--text-secondary)]">
           {info.deliverables.map((item) => (
             <li key={item} className="flex items-start gap-2.5">
               <CheckSquare className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" aria-hidden="true" />
@@ -134,8 +134,8 @@ export const ModulePlaceholder: React.FC<ModulePlaceholderProps> = ({
           ))}
         </ul>
 
-        <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-          <span className="text-xs text-zinc-500">
+        <div className="pt-4 border-t border-zinc-200 dark:border-[var(--border-subtle)] flex items-center justify-between">
+          <span className="text-xs text-[var(--text-secondary)]">
             Connected to Phase 1 RBAC, Approval Engine, and Audit Trail.
           </span>
           <button

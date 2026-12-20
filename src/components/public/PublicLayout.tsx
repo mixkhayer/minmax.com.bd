@@ -28,6 +28,7 @@ import { formatWhatsAppTarget } from '../../lib/scrollHelper';
 import { resolveFooterControl, resolveHeaderControl } from '../../core/cmsWorkflow';
 import { BrandLogo } from '../BrandLogo';
 import { ScrollUpDownControl } from '../ScrollUpDownControl';
+import { SocialBrandLinks } from '../SocialBrandLinks';
 
 interface PublicLayoutProps {
   siteData: PublicSitePayload;
@@ -318,6 +319,12 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
 
   return (
     <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] flex flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-[var(--brand-primary)] focus:text-white focus:text-xs focus:font-semibold"
+      >
+        Skip to main content
+      </a>
       {environment === 'trial' && (
         <div
           className="text-white text-xs font-medium py-1.5 px-4 text-center"
@@ -627,7 +634,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       </div>
 
       {/* Main Content */}
-      <main className="flex-1">{children}</main>
+      <main id="main-content" className="flex-1">{children}</main>
 
       {/* Footer on logo-matched clean surface */}
       <footer className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] py-12 pb-24 md:pb-12">
@@ -646,12 +653,23 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
             <p className="leading-relaxed">
               {language === 'bn' ? footerCfg.brandSummaryBn : footerCfg.brandSummaryEn}
             </p>
-            <div className="space-y-1 font-mono text-[11px]">
+            <div className="space-y-1 font-mono text-[11px] text-[var(--text-secondary)]">
               <div>HQ: {companyProfile.hqAddress}</div>
               {footerCfg.showPlantAddress !== false && <div>Plant: {companyProfile.factoryAddress}</div>}
               <div>
                 WhatsApp: {waTarget.displayNumber} · {companyProfile.emails.info}
               </div>
+            </div>
+            <div className="pt-2 space-y-1.5">
+              <div className="text-[11px] font-semibold text-[var(--text-primary)]">
+                {language === 'bn' ? 'অফিসিয়াল চ্যানেলসমূহ' : 'Official Channels'}
+              </div>
+              <SocialBrandLinks
+                linkedinUrl={companyProfile.socialUrls?.linkedin}
+                youtubeUrl={companyProfile.socialUrls?.youtube}
+                language={language}
+                variant="footer"
+              />
             </div>
           </div>
 
@@ -871,10 +889,16 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 e.preventDefault();
                 go('/terms');
               }}
-              className="hover:text-slate-900 dark:hover:text-slate-200"
+              className="hover:text-[var(--text-primary)] transition-colors"
             >
               Terms &amp; Engineering Disclaimer
             </a>
+            <SocialBrandLinks
+              linkedinUrl={companyProfile.socialUrls?.linkedin}
+              youtubeUrl={companyProfile.socialUrls?.youtube}
+              language={language}
+              variant="compact"
+            />
           </div>
         </div>
       </footer>

@@ -473,7 +473,7 @@ export const PublicCatalog: React.FC<PublicCatalogProps> = ({
             <div>
               <div className="aspect-[16/9] bg-zinc-100 dark:bg-zinc-900 flex items-center justify-center overflow-hidden">
                 {prod.imageUrl ? (
-                  <img src={prod.imageUrl} alt={prod.imageAlt} className="w-full h-full object-cover" />
+                  <img src={prod.imageUrl} alt={prod.imageAlt} width={640} height={360} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                 ) : (
                   <div className="text-center p-4 text-xs text-zinc-500 space-y-1">
                     <Layers className="w-6 h-6 mx-auto text-zinc-400" aria-hidden="true" />

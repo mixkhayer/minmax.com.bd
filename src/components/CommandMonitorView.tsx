@@ -135,7 +135,7 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
-          <h1 className="text-xl font-display font-bold flex items-center gap-2">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)] flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-[var(--brand-interactive)]" aria-hidden="true" />
             <span>Command &amp; Routing Monitor</span>
           </h1>
@@ -179,7 +179,7 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
       </div>
 
       {/* Isolation Info Strip */}
-      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-2.5 text-xs text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-2.5 text-xs text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2">
         <span>
           Isolated Testing Mode · Flag <span className="font-mono font-semibold text-[var(--text-primary)]">ENABLE_COMMAND_MONITOR = true</span> · Non-blocking execution
         </span>
@@ -189,7 +189,7 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
       </div>
 
       {/* Lightweight Filters: User, Module, Status */}
-      <div className="flex flex-wrap items-end gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 text-xs">
+      <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 text-xs">
         <label className="space-y-1 flex-1 min-w-[200px]">
           <span className="block text-[11px] text-[var(--text-secondary)] font-medium">Search Command / Ref / Reason</span>
           <div className="relative">
@@ -262,7 +262,7 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
       </div>
 
       {/* Routing Table */}
-      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
         <div className="overflow-x-auto">
           <table data-testid="command-monitor-table" className="w-full text-left text-xs border-collapse">
             <thead>

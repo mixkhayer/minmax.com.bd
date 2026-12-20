@@ -168,12 +168,12 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
-          <h1 className="text-xl font-display font-bold text-zinc-900 dark:text-zinc-50">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
             {copy.modules.requests}
           </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
             Chain-of-command approval engine with threshold routing, leave delegation, SLA escalation, and immutable timeline.
           </p>
         </div>
@@ -185,7 +185,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={handleRunSlaSweep}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-elevated)] whitespace-nowrap"
               >
                 <Clock className="w-3.5 h-3.5 text-orange-500" aria-hidden="true" />
                 <span>Run SLA Escalation</span>
@@ -204,14 +204,14 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
       </div>
 
       {/* Segmented Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-zinc-200/70 dark:bg-zinc-900 w-fit">
+      <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--surface-elevated)] w-fit">
         <button
           type="button"
           onClick={() => setTab('inbox')}
           className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
             tab === 'inbox'
-              ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
-              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+              ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
+              : 'text-[var(--text-secondary)] hover:text-zinc-900 dark:hover:text-zinc-100'
           }`}
         >
           Action Required ({inboxRequests.length})
@@ -221,8 +221,8 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
           onClick={() => setTab('mine')}
           className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
             tab === 'mine'
-              ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
-              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+              ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
+              : 'text-[var(--text-secondary)] hover:text-zinc-900 dark:hover:text-zinc-100'
           }`}
         >
           My Requests ({myRequests.length})
@@ -232,8 +232,8 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
           onClick={() => setTab('all')}
           className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
             tab === 'all'
-              ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
-              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+              ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
+              : 'text-[var(--text-secondary)] hover:text-zinc-900 dark:hover:text-zinc-100'
           }`}
         >
           All Visible ({data.requests.length})
@@ -243,8 +243,8 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
           onClick={() => setTab('rules')}
           className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
             tab === 'rules'
-              ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
-              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+              ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
+              : 'text-[var(--text-secondary)] hover:text-zinc-900 dark:hover:text-zinc-100'
           }`}
         >
           Approval Chains ({data.approvalRules.length})
@@ -263,31 +263,31 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
       )}
 
       {tab === 'rules' ? (
-        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] overflow-hidden">
-          <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
+          <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-display font-semibold">
               <SlidersHorizontal className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
               <span>Configured Approval Chain Policies</span>
             </div>
-            <span className="text-xs text-zinc-500">
+            <span className="text-xs text-[var(--text-secondary)]">
               {data.roleCapabilities.canConfigureApprovalRules ? 'Editable by MD / IT Admin' : 'Read-only policy view'}
             </span>
           </div>
-          <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+          <div className="divide-y divide-[var(--border-subtle)]">
             {data.approvalRules.map((rule) => (
               <div key={rule.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                  <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <div className="text-xs text-[var(--text-secondary)]">
                     <span>{copy.requestTypes[rule.requestType]}</span>
                     <span aria-hidden="true"> · </span>
                     <span className="font-mono">
                       {rule.minAmountBdt.toLocaleString()} – {rule.maxAmountBdt ? rule.maxAmountBdt.toLocaleString() : '∞'} BDT
                     </span>
                   </div>
-                  <div className="mt-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  <div className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
                     {language === 'bn' ? rule.labelBn : rule.labelEn}
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
                     {rule.stages.map((st, idx) => (
                       <span key={`${rule.id}-${idx}`} className="font-mono">
                         Stage {st.stageOrder}: {st.approverType} ({st.mode}, {st.slaHours}h SLA)
@@ -300,7 +300,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onSaveRule({ ...rule, active: !rule.active })}
-                    className="px-3 py-1.5 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0"
+                    className="px-3 py-1.5 text-xs font-medium rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] shrink-0"
                   >
                     {rule.active ? 'Disable Rule' : 'Enable Rule'}
                   </button>
@@ -312,7 +312,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Request List */}
-          <div className="lg:col-span-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] divide-y divide-zinc-200 dark:divide-zinc-800 max-h-[680px] overflow-y-auto">
+          <div className="lg:col-span-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] divide-y divide-[var(--border-subtle)] max-h-[680px] overflow-y-auto">
             {listToDisplay.map((req) => {
               const requester = nodeMap.get(req.requesterId);
               const isSelected = selectedRequest?.id === req.id;
@@ -324,17 +324,17 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                   className={`w-full text-left p-4 transition-colors ${
                     isSelected
                       ? 'bg-[#375F9C]/10'
-                      : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/50'
+                      : 'hover:bg-[var(--surface-elevated)]/50'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
                     <span className="font-mono">{req.requestNumber}</span>
-                    <span className="capitalize font-medium text-zinc-700 dark:text-zinc-300">{req.status}</span>
+                    <span className="capitalize font-medium text-[var(--text-secondary)]">{req.status}</span>
                   </div>
-                  <div className="mt-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                  <div className="mt-1 text-sm font-semibold text-[var(--text-primary)] truncate">
                     {req.title}
                   </div>
-                  <div className="mt-1 flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+                  <div className="mt-1 flex items-center justify-between text-xs text-[var(--text-secondary)]">
                     <span>{requester?.nameEn ?? 'Employee'} · {copy.requestTypes[req.type]}</span>
                     <span className="font-mono tabular-nums">
                       {req.amountBdt > 0 ? formatMoney(req.amountBdt, currency, data.exchangeRates) : '—'}
@@ -344,7 +344,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
               );
             })}
             {listToDisplay.length === 0 && (
-              <div className="p-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
+              <div className="p-8 text-center text-xs text-[var(--text-secondary)]">
                 No requests in this view.
               </div>
             )}
@@ -353,45 +353,45 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
           {/* Delivery Tracker & Decision Panel */}
           <div className="lg:col-span-7">
             {selectedRequest ? (
-              <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-6">
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
                   <div>
                     <div className="text-xs font-mono text-[var(--brand-interactive)]">
                       {selectedRequest.requestNumber} · {copy.requestTypes[selectedRequest.type]}
                     </div>
-                    <h2 className="mt-1 text-lg font-display font-bold text-zinc-900 dark:text-zinc-50">
+                    <h2 className="mt-1 text-lg font-display font-bold text-[var(--text-primary)]">
                       {selectedRequest.title}
                     </h2>
-                    <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                    <div className="mt-1 text-xs text-[var(--text-secondary)]">
                       Requested by {nodeMap.get(selectedRequest.requesterId)?.nameEn} · Priority: {selectedRequest.priority}
                     </div>
                   </div>
 
                   <div className="text-right">
-                    <div className="text-lg font-mono font-bold tabular-nums text-zinc-900 dark:text-zinc-50">
+                    <div className="text-lg font-mono font-bold tabular-nums text-[var(--text-primary)]">
                       {selectedRequest.amountBdt > 0
                         ? formatMoney(selectedRequest.amountBdt, currency, data.exchangeRates)
                         : 'Non-Financial'}
                     </div>
-                    <div className="text-xs text-zinc-500 capitalize">Status: {selectedRequest.status}</div>
+                    <div className="text-xs text-[var(--text-secondary)] capitalize">Status: {selectedRequest.status}</div>
                   </div>
                 </div>
 
                 {selectedRequest.description && (
-                  <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                  <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
                     {selectedRequest.description}
                   </p>
                 )}
 
                 {selectedRequest.attachmentNames.length > 0 && (
-                  <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <div className="text-xs text-[var(--text-secondary)]">
                     Attachments: <span className="font-mono text-zinc-800 dark:text-zinc-200">{selectedRequest.attachmentNames.join(', ')}</span>
                   </div>
                 )}
 
                 {/* Delivery Tracker Steps */}
                 <div>
-                  <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-3">
+                  <h3 className="text-xs font-semibold text-[var(--text-secondary)] mb-3">
                     Approval Delivery Tracker
                   </h3>
                   <div className="space-y-2.5">
@@ -406,21 +406,21 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                               ? 'border-orange-500/50 bg-orange-500/5'
                               : step.status === 'approved'
                               ? 'border-emerald-500/30 bg-emerald-500/5'
-                              : 'border-zinc-200 dark:border-zinc-800'
+                              : 'border-[var(--border-subtle)]'
                           }`}
                         >
                           <div>
-                            <div className="font-semibold text-zinc-900 dark:text-zinc-100">
+                            <div className="font-semibold text-[var(--text-primary)]">
                               Stage {step.stageOrder}: {step.roleLabel}
                             </div>
-                            <div className="text-zinc-500 dark:text-zinc-400 mt-0.5">
+                            <div className="text-[var(--text-secondary)] mt-0.5">
                               Approver: {approver?.nameEn ?? step.assignedApproverId}
                               {delegatedFrom ? ` (Delegated from ${delegatedFrom.nameEn})` : ''}
                               {' · '}
                               <span className="font-mono">{step.mode}</span>
                             </div>
                             {step.comment && (
-                              <div className="mt-1 text-zinc-700 dark:text-zinc-300 italic">
+                              <div className="mt-1 text-[var(--text-secondary)] italic">
                                 "{step.comment}"
                               </div>
                             )}
@@ -446,7 +446,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
 
                 {/* Segregation of Duties Guard Notice */}
                 {selectedRequest.requesterId === data.viewer.id && selectedRequest.status === 'pending' && (
-                  <div className="p-3 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 text-xs text-zinc-600 dark:text-zinc-400 flex items-center gap-2">
+                  <div className="p-3 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 text-xs text-[var(--text-secondary)] flex items-center gap-2">
                     <ShieldAlert className="w-4 h-4 text-orange-500 shrink-0" aria-hidden="true" />
                     <span>
                       Segregation of Duties enforced: You raised this request, so approval buttons are locked for your account.
@@ -456,15 +456,15 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
 
                 {/* Action Controls */}
                 {!data.roleCapabilities.isReadOnly && (
-                  <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
-                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+                    <label className="block text-xs font-medium text-[var(--text-secondary)]">
                       Decision Comment / Audit Note (mandatory for Reject or Return)
                       <textarea
                         rows={2}
                         value={actionComment}
                         onChange={(e) => setActionComment(e.target.value)}
                         placeholder="Add approval remarks, budget verification, or return instructions..."
-                        className="mt-1.5 w-full px-3 py-2 text-sm rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                        className="mt-1.5 w-full px-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                       />
                     </label>
 
@@ -505,7 +505,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                         type="button"
                         disabled={busy || !actionComment.trim()}
                         onClick={() => handleAction('comment')}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] disabled:opacity-40"
                       >
                         <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Post Comment</span>
@@ -515,17 +515,17 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                 )}
 
                 {/* Immutable History Timeline */}
-                <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800">
-                  <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-3">
+                <div className="pt-4 border-t border-[var(--border-subtle)]">
+                  <h3 className="text-xs font-semibold text-[var(--text-secondary)] mb-3">
                     Immutable Action Log ({selectedRequest.timeline.length} events)
                   </h3>
                   <div className="space-y-2.5 text-xs">
                     {selectedRequest.timeline.map((ev) => (
                       <div key={ev.id} className="flex items-start justify-between gap-3">
                         <div>
-                          <span className="font-semibold text-zinc-900 dark:text-zinc-100">{ev.actorName}</span>
-                          <span className="text-zinc-500"> ({ev.action}) — </span>
-                          <span className="text-zinc-700 dark:text-zinc-300">{ev.comment}</span>
+                          <span className="font-semibold text-[var(--text-primary)]">{ev.actorName}</span>
+                          <span className="text-[var(--text-secondary)]"> ({ev.action}) — </span>
+                          <span className="text-[var(--text-secondary)]">{ev.comment}</span>
                         </div>
                         <span className="font-mono text-zinc-400 shrink-0">
                           {new Date(ev.timestamp).toLocaleString()}
@@ -536,7 +536,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-12 text-center text-sm text-zinc-500">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-12 text-center text-sm text-[var(--text-secondary)]">
                 Select a request to view its approval tracker and audit timeline.
               </div>
             )}
@@ -547,10 +547,10 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
       {/* Raise Request Modal */}
       {showNewModal && (
         <div role="dialog" aria-modal="true" aria-label="Raise New Request" className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form onSubmit={handleSubmitNewRequest} className="w-full max-w-lg rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4">
+          <form onSubmit={handleSubmitNewRequest} className="w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-display font-bold">Submit New Request</h2>
-              <span className="text-xs text-zinc-500">Auto-routed via Chain of Command</span>
+              <span className="text-xs text-[var(--text-secondary)]">Auto-routed via Chain of Command</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -559,7 +559,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                 <select
                   value={newForm.type}
                   onChange={(e) => setNewForm({ ...newForm, type: e.target.value as RequestType })}
-                  className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 >
                   {(Object.keys(copy.requestTypes) as RequestType[]).map((rt) => (
                     <option key={rt} value={rt}>{copy.requestTypes[rt]}</option>
@@ -572,7 +572,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                 <select
                   value={newForm.priority}
                   onChange={(e) => setNewForm({ ...newForm, priority: e.target.value as any })}
-                  className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 >
                   <option value="normal">Normal</option>
                   <option value="high">High</option>
@@ -588,7 +588,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                 value={newForm.title}
                 onChange={(e) => setNewForm({ ...newForm, title: e.target.value })}
                 placeholder="e.g., 2.0mm Galvanized Sheet Batch / Leave Application"
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               />
             </label>
 
@@ -601,7 +601,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                     min={1}
                     value={newForm.amount}
                     onChange={(e) => setNewForm({ ...newForm, amount: e.target.value })}
-                    className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono"
+                    className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                     placeholder="Enter amount"
                   />
                 </label>
@@ -611,7 +611,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                   <select
                     value={newForm.currency}
                     onChange={(e) => setNewForm({ ...newForm, currency: e.target.value as CurrencyCode })}
-                    className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                    className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   >
                     <option value="BDT">BDT (৳)</option>
                     <option value="USD">USD ($)</option>
@@ -629,7 +629,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                 rows={3}
                 value={newForm.description}
                 onChange={(e) => setNewForm({ ...newForm, description: e.target.value })}
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               />
             </label>
 
@@ -638,7 +638,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
               <input
                 value={newForm.attachmentName}
                 onChange={(e) => setNewForm({ ...newForm, attachmentName: e.target.value })}
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono"
+                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
               />
             </label>
 
@@ -650,7 +650,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
             )}
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => onSetShowNewModal(false)} className="px-4 py-2 text-xs rounded border border-zinc-300 dark:border-zinc-700">
+              <button type="button" onClick={() => onSetShowNewModal(false)} className="px-4 py-2 text-xs rounded border border-[var(--border-subtle)]">
                 {copy.common.cancel}
               </button>
               <button type="submit" disabled={busy} className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white">

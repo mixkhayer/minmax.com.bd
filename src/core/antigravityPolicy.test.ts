@@ -501,4 +501,26 @@ test('Revision #4 MD_OVERRIDE_REQUIRED and MD override approval maintain a tampe
   assert.equal(invalidResult.brokenAtSequence, 2);
 });
 
+test('validateSafeWebhookUrl enforces HTTPS and blocks private/loopback targets; maskWebhookToken hides raw secrets', async () => {
+  const { validateSafeWebhookUrl, maskWebhookToken } = await import('./antigravityBridge');
+
+  const okUrl = validateSafeWebhookUrl('https://bridge.antigravity.minmaxbd.net/v1/webhook/minmax-rack-industry');
+  assert.equal(okUrl.valid, true);
+  assert.equal(okUrl.normalizedUrl, 'https://bridge.antigravity.minmaxbd.net/v1/webhook/minmax-rack-industry');
+
+  assert.equal(validateSafeWebhookUrl('http://bridge.example.com/hook').valid, false);
+  assert.equal(validateSafeWebhookUrl('https://localhost:3000/hook').valid, false);
+  assert.equal(validateSafeWebhookUrl('https://127.0.0.1/hook').valid, false);
+  assert.equal(validateSafeWebhookUrl('https://169.254.169.254/latest/meta-data').valid, false);
+  assert.equal(validateSafeWebhookUrl('https://10.0.0.5/internal').valid, false);
+  assert.equal(validateSafeWebhookUrl('https://192.168.1.10/hook').valid, false);
+  assert.equal(validateSafeWebhookUrl('https://user:pass@bridge.example.com/hook').valid, false);
+  assert.equal(validateSafeWebhookUrl('https://api.internal/hook').valid, false);
+
+  assert.equal(maskWebhookToken(''), null);
+  assert.equal(maskWebhookToken('abc'), '••••••••');
+  assert.equal(maskWebhookToken('ag_live_secret_token_9f2a'), '••••••••9f2a');
+});
+
+
 

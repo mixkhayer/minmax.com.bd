@@ -304,17 +304,17 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
   }
 
   return (
-    <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 text-xs">
+    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4 text-xs">
       {/* Header & Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
         <div>
           <div className="flex items-center gap-2">
             <Inbox className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
-            <h2 className="text-sm font-display font-bold text-zinc-900 dark:text-zinc-50">
+            <h2 className="text-sm font-display font-bold text-[var(--text-primary)]">
               {title}
             </h2>
           </div>
-          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+          <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
             {activeUser
               ? `Connected Gmail: ${activeUser.email} — read, search, compose, and reply to project threads inside MinMax ERP.`
               : 'Connect your Google account to read, send, and reply to project-related emails directly inside MinMax ERP.'}
@@ -331,7 +331,7 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded font-semibold border transition-colors ${
               panelMode === 'compose'
                 ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)]'
-                : 'border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                : 'border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]'
             }`}
           >
             <PenSquare className="w-3.5 h-3.5" aria-hidden="true" />
@@ -343,7 +343,7 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
               type="button"
               disabled={loadingList}
               onClick={() => loadInbox()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[var(--border-subtle)] font-semibold hover:bg-[var(--surface-elevated)] disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingList ? 'animate-spin' : ''}`} aria-hidden="true" />
               <span>{loadingList ? 'Loading...' : 'Load Inbox'}</span>
@@ -374,7 +374,7 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
               void loadInbox(val);
             }
           }}
-          className="md:w-64 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+          className="md:w-64 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
         >
           <option value="">All Inbox Messages</option>
           {projectFilters.map((f) => (
@@ -397,7 +397,7 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
                   void loadInbox();
                 }
               }}
-              className="w-full pl-8 pr-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+              className="w-full pl-8 pr-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
             />
           </div>
           <button
@@ -434,8 +434,8 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
       {/* Split Pane: Inbox List (left) + Thread Reader / Compose (right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1">
         {/* Left: Message List */}
-        <div className="lg:col-span-5 rounded-md border border-zinc-200 dark:border-zinc-800 flex flex-col max-h-[460px] overflow-hidden">
-          <div className="px-3 py-2 bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between font-semibold text-zinc-700 dark:text-zinc-300">
+        <div className="lg:col-span-5 rounded-md border border-[var(--border-subtle)] flex flex-col max-h-[460px] overflow-hidden">
+          <div className="px-3 py-2 bg-[var(--surface-elevated)] border-b border-[var(--border-subtle)] flex items-center justify-between font-semibold text-[var(--text-secondary)]">
             <span>Inbox Threads ({messages.length})</span>
             {projectFilterKeyword && (
               <button
@@ -451,9 +451,9 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
             )}
           </div>
 
-          <div className="divide-y divide-zinc-200 dark:divide-zinc-800 overflow-y-auto flex-1">
+          <div className="divide-y divide-[var(--border-subtle)] overflow-y-auto no-scrollbar flex-1">
             {messages.length === 0 ? (
-              <div className="p-6 text-center text-zinc-500 space-y-2">
+              <div className="p-6 text-center text-[var(--text-secondary)] space-y-2">
                 <Mail className="w-6 h-6 mx-auto opacity-50" aria-hidden="true" />
                 <div>
                   {activeToken
@@ -472,16 +472,16 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
                     className={`w-full text-left p-3 space-y-1 transition-colors ${
                       isSelected
                         ? 'bg-[var(--brand-primary)]/10 border-l-2 border-[var(--brand-primary)]'
-                        : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/50'
+                        : 'hover:bg-[var(--surface-elevated)]/50'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                      <span className="font-semibold text-[var(--text-primary)] truncate">
                         {m.subject}
                       </span>
                     </div>
-                    <div className="text-[11px] font-mono text-zinc-500 truncate">{m.from}</div>
-                    <p className="text-[11px] text-zinc-600 dark:text-zinc-400 line-clamp-2">
+                    <div className="text-[11px] font-mono text-[var(--text-secondary)] truncate">{m.from}</div>
+                    <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2">
                       {m.snippet}
                     </p>
                   </button>
@@ -492,22 +492,22 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
         </div>
 
         {/* Right: Thread Reader + Reply OR Compose */}
-        <div className="lg:col-span-7 rounded-md border border-zinc-200 dark:border-zinc-800 p-4 flex flex-col space-y-3">
+        <div className="lg:col-span-7 rounded-md border border-[var(--border-subtle)] p-4 flex flex-col space-y-3">
           {panelMode === 'reader' && selectedMsg ? (
             <>
-              <div className="flex items-start justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2.5">
+              <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
                 <div className="min-w-0">
-                  <div className="font-display font-bold text-sm text-zinc-900 dark:text-zinc-50">
+                  <div className="font-display font-bold text-sm text-[var(--text-primary)]">
                     {selectedMsg.subject}
                   </div>
-                  <div className="text-[11px] font-mono text-zinc-500 truncate mt-0.5">
+                  <div className="text-[11px] font-mono text-[var(--text-secondary)] truncate mt-0.5">
                     Thread ID: {selectedMsg.threadId} · From: {selectedMsg.from}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPanelMode('compose')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 text-[11px] shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[var(--border-subtle)] text-[11px] shrink-0"
                 >
                   <ArrowLeft className="w-3 h-3" aria-hidden="true" />
                   <span>New Email</span>
@@ -515,22 +515,22 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
               </div>
 
               {loadingThread ? (
-                <div className="py-8 text-center text-zinc-500">Loading thread messages...</div>
+                <div className="py-8 text-center text-[var(--text-secondary)]">Loading thread messages...</div>
               ) : (
-                <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
+                <div className="space-y-3 max-h-60 overflow-y-auto no-scrollbar pr-1">
                   {(threadMessages.length > 0 ? threadMessages : [selectedMsg as ParsedGmailMessageDetail]).map(
                     (tm) => (
                       <div
                         key={tm.id}
-                        className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 space-y-1.5"
+                        className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 space-y-1.5"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] border-b border-zinc-200 dark:border-zinc-800 pb-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] border-b border-[var(--border-subtle)] pb-1">
                           <span className="font-semibold text-zinc-800 dark:text-zinc-200 truncate">
                             {tm.from}
                           </span>
-                          <span className="font-mono text-zinc-500">{tm.date}</span>
+                          <span className="font-mono text-[var(--text-secondary)]">{tm.date}</span>
                         </div>
-                        <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
+                        <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[var(--text-secondary)]">
                           {tm.bodyText || tm.snippet || '(No plain text content)'}
                         </pre>
                       </div>
@@ -540,7 +540,7 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
               )}
 
               {/* Inline Reply Box */}
-              <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
                 <div className="flex items-center gap-1.5 font-semibold text-zinc-800 dark:text-zinc-200">
                   <Reply className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
                   <span>
@@ -553,7 +553,7 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
                   placeholder="Write your reply to this project thread..."
                   value={replyBody}
                   onChange={(e) => setReplyBody(e.target.value)}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
                 <div className="flex justify-end">
                   <button
@@ -570,15 +570,15 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
             </>
           ) : (
             <div className="space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
-                <div className="font-display font-bold text-sm text-zinc-900 dark:text-zinc-50">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                <div className="font-display font-bold text-sm text-[var(--text-primary)]">
                   Compose Project Email
                 </div>
                 <select
                   aria-label="Prefill from ERP project record"
                   value={composeProjectRef}
                   onChange={(e) => handleSelectComposeProject(e.target.value)}
-                  className="px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent text-[11px]"
+                  className="px-2.5 py-1 rounded border border-[var(--border-subtle)] bg-transparent text-[11px]"
                 >
                   <option value="">Prefill from ERP Quote / Lead...</option>
                   {projectFilters.map((f) => (
@@ -590,39 +590,39 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
               </div>
 
               <label className="block">
-                <span className="text-zinc-500">To</span>
+                <span className="text-[var(--text-secondary)]">To</span>
                 <input
                   type="email"
                   placeholder="client@company.com"
                   value={emailTo}
                   onChange={(e) => setEmailTo(e.target.value)}
-                  className="mt-1 w-full px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="mt-1 w-full px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
               </label>
 
               <label className="block">
-                <span className="text-zinc-500">Subject</span>
+                <span className="text-[var(--text-secondary)]">Subject</span>
                 <input
                   type="text"
                   placeholder="Project reference & subject"
                   value={emailSubject}
                   onChange={(e) => setEmailSubject(e.target.value)}
-                  className="mt-1 w-full px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="mt-1 w-full px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
               </label>
 
               <label className="block">
-                <span className="text-zinc-500">Message Body</span>
+                <span className="text-[var(--text-secondary)]">Message Body</span>
                 <textarea
                   rows={5}
                   value={emailBody}
                   onChange={(e) => setEmailBody(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="mt-1 w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
               </label>
 
               <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="text-[11px] text-zinc-500">
+                <span className="text-[11px] text-[var(--text-secondary)]">
                   Requires confirmation before sending from your connected Gmail account.
                 </span>
                 <button
@@ -648,16 +648,16 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
           aria-modal="true"
           aria-label={`Confirm ${pendingConfirm.mode === 'reply' ? 'Reply' : 'Email Send'}`}
         >
-          <div className="w-full max-w-md rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 shadow-xl">
+          <div className="w-full max-w-md rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4 shadow-xl">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
-                <h3 className="text-sm font-display font-bold text-zinc-900 dark:text-zinc-50">
+                <h3 className="text-sm font-display font-bold text-[var(--text-primary)]">
                   {pendingConfirm.mode === 'reply'
                     ? `Send Reply to ${pendingConfirm.to}?`
                     : `Send Email to ${pendingConfirm.to}?`}
                 </h3>
-                <p className="text-xs text-zinc-600 dark:text-zinc-300">
+                <p className="text-xs text-[var(--text-secondary)]">
                   Subject: &ldquo;{pendingConfirm.subject}&rdquo;. Sends immediately via Gmail API on your behalf.
                 </p>
               </div>
@@ -666,7 +666,7 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setPendingConfirm(null)}
-                className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700"
+                className="px-3 py-1.5 rounded border border-[var(--border-subtle)]"
               >
                 Cancel
               </button>

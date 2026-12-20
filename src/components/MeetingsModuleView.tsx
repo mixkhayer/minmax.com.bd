@@ -192,7 +192,7 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-6 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-2xl p-6 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-[var(--brand-bright)] text-xs font-semibold uppercase tracking-wider mb-1">
             <ShieldCheck className="w-4 h-4" />
@@ -245,7 +245,7 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
       {/* Meetings List */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {meetings.length === 0 ? (
-          <div className="col-span-full bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-12 text-center text-[var(--text-secondary)]">
+          <div className="col-span-full bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-2xl p-12 text-center text-[var(--text-secondary)]">
             <Calendar className="w-10 h-10 mx-auto mb-3 opacity-50" />
             <h3 className="text-base font-semibold text-[var(--text-primary)]">
               {isBn ? 'কোনো মিটিং নির্ধারিত নেই' : 'No Meetings Scheduled'}
@@ -266,7 +266,7 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
             return (
               <div
                 key={m.id}
-                className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-5 shadow-sm hover:border-[var(--brand-primary)] transition flex flex-col justify-between"
+                className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-2xl p-5 shadow-sm hover:border-[var(--brand-primary)] transition flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
@@ -337,7 +337,7 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
       {/* Create Meeting Modal (MD Only) */}
       {showCreateModal && isMd && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl w-full max-w-xl p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+          <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-xl p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setShowCreateModal(false)}
@@ -406,7 +406,7 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
                     ? 'আমন্ত্রিত সদস্য নির্বাচন করুন'
                     : 'Select Invitees (Invite-Only Access)'}
                 </label>
-                <div className="max-h-48 overflow-y-auto space-y-1 bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-2.5 rounded-lg">
+                <div className="max-h-48 overflow-y-auto no-scrollbar space-y-1 bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-2.5 rounded-lg">
                   {employees.map((emp: SanitizedEmployee) => {
                     const isSelected = selectedInvitees.includes(emp.id);
                     return (

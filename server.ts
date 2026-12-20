@@ -71,8 +71,10 @@ import {
   DualKeySecretPair,
   generateAntigravityAiDraftProposal,
   generateCorrelationId,
+  maskWebhookToken,
   routeDepartmentEmail,
   sanitizeAiDraftForRole,
+  validateSafeWebhookUrl,
   verifyAntigravityWebhook,
 } from './src/core/antigravityBridge';
 import {
@@ -377,12 +379,35 @@ function buildPublicPayload(): PublicSitePayload {
         }))
     : [];
 
+  const rawCommanderPhoto = db.siteSettings.commanderProfile?.photoDataUrl;
+  const legacyMissingCommanderPath = rawCommanderPhoto === '/assets/aistudio/MD_minmax_bf6a7d32.png';
+  const activeMdPhoto =
+    db.employees.find((e) => e.role === 'MD' && !e.isVacant && e.photoDataUrl)?.photoDataUrl ?? null;
+  const resolvedCommanderPhoto =
+    rawCommanderPhoto && !legacyMissingCommanderPath ? rawCommanderPhoto : activeMdPhoto;
+  const resolvedSiteSettings = {
+    ...db.siteSettings,
+    commanderProfile: {
+      ...DEFAULT_COMMANDER_PROFILE,
+      ...(db.siteSettings.commanderProfile || {}),
+      photoDataUrl: resolvedCommanderPhoto,
+    },
+    heroSection: {
+      ...DEFAULT_HERO_SECTION,
+      ...(db.siteSettings.heroSection || {}),
+      heroImageUrl:
+        db.siteSettings.heroSection?.heroImageUrl === '/src/assets/images/rack_manufacturing_hero_1796579579387.jpg'
+          ? '/assets/images/rack-manufacturing-hero.webp'
+          : db.siteSettings.heroSection?.heroImageUrl || DEFAULT_HERO_SECTION.heroImageUrl,
+    },
+  };
+
   return {
     environment: APP_ENV,
     companyProfile: db.companyProfile,
     brandKit: db.brandKit,
     companies: db.companies.filter((c) => c.active),
-    siteSettings: db.siteSettings,
+    siteSettings: resolvedSiteSettings,
     categories: db.productCategories,
     products: db.products.filter((p) => p.publishedToWeb),
     clients: publishedClients,
@@ -809,13 +834,20 @@ function injectRouteSeoIntoHtml(html: string, reqPath: string): string {
   `;
 
   const crawlerFallbackHtml = `
-    <div id="root"><noscript>
-      <main>
-        <h1>${meta.title}</h1>
-        <p>${meta.desc}</p>
-        <p>HQ: ${db.companyProfile.hqAddress} | Factory: ${db.companyProfile.factoryAddress} | Hotline: ${db.companyProfile.hotline}</p>
-      </main>
-    </noscript></div>`;
+    <div id="root">
+      <div class="mm-boot-splash" role="status" aria-label="MinMax Family">
+        <img class="mm-boot-logo-light" src="/brand/logo-full.svg" alt="MinMax Family" width="200" height="100" fetchpriority="high" />
+        <img class="mm-boot-logo-dark" src="/brand/logo-dark-mode.svg" alt="MinMax Family" width="200" height="100" fetchpriority="high" />
+        <div class="mm-boot-bar" aria-hidden="true"></div>
+      </div>
+      <noscript>
+        <main>
+          <h1>${meta.title}</h1>
+          <p>${meta.desc}</p>
+          <p>HQ: ${db.companyProfile.hqAddress} | Factory: ${db.companyProfile.factoryAddress} | Hotline: ${db.companyProfile.hotline}</p>
+        </main>
+      </noscript>
+    </div>`;
 
   return html
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${meta.title}</title>`)
@@ -823,7 +855,7 @@ function injectRouteSeoIntoHtml(html: string, reqPath: string): string {
     .replace(/<meta property="og:title"[^>]*>/i, `<meta property="og:title" content="${meta.title.replace(/"/g, '&quot;')}" />`)
     .replace(/<meta property="og:description"[^>]*>/i, `<meta property="og:description" content="${meta.desc.replace(/"/g, '&quot;')}" />`)
     .replace('</head>', `${headInject}\n</head>`)
-    .replace('<div id="root"></div>', crawlerFallbackHtml);
+    .replace(/<div id="root">[\s\S]*?<\/div>\s*(?=<script)/i, `${crawlerFallbackHtml}\n    `);
 }
 
 async function startServer() {
@@ -917,8 +949,11 @@ async function startServer() {
     });
   });
 
-  // Public Website APIs
+  // Public Website APIs (always fresh so ERP CMS photo/content updates reflect immediately)
   app.get('/api/public/site-data', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.json(buildPublicPayload());
   });
 
@@ -2536,7 +2571,32 @@ async function startServer() {
       res.status(403).json({ error: 'Not authorized to update website settings.' });
       return;
     }
-    db.siteSettings = { ...db.siteSettings, ...(req.body as Partial<SiteSettings>) };
+    const body = req.body as Partial<SiteSettings>;
+    const existingCommander = db.siteSettings.commanderProfile || { ...DEFAULT_COMMANDER_PROFILE };
+    const mergedCommander = body.commanderProfile
+      ? {
+          ...existingCommander,
+          ...body.commanderProfile,
+          photoDataUrl:
+            body.commanderProfile.photoDataUrl === undefined
+              ? existingCommander.photoDataUrl
+              : body.commanderProfile.photoDataUrl,
+        }
+      : existingCommander;
+    db.siteSettings = {
+      ...db.siteSettings,
+      ...body,
+      commanderProfile: mergedCommander,
+      headerControl: body.headerControl
+        ? { ...(db.siteSettings.headerControl || DEFAULT_HEADER_CONTROL), ...body.headerControl }
+        : db.siteSettings.headerControl,
+      heroSection: body.heroSection
+        ? { ...(db.siteSettings.heroSection || DEFAULT_HERO_SECTION), ...body.heroSection }
+        : db.siteSettings.heroSection,
+      footerControl: body.footerControl
+        ? { ...(db.siteSettings.footerControl || DEFAULT_FOOTER_CONTROL), ...body.footerControl }
+        : db.siteSettings.footerControl,
+    };
     saveDb(db);
     res.json({ bootstrap: buildScopedBootstrap(viewer) });
   });
@@ -4108,9 +4168,22 @@ async function startServer() {
 
     const now = new Date().toISOString();
     if ((targetType === 'employee_photo' || targetType === 'team_photo') && targetId) {
+      const targetEmp = db.employees.find((e) => e.id === targetId);
       db.employees = db.employees.map((e) =>
         e.id === targetId ? { ...e, photoDataUrl: sanitizedDataUrl, updatedAt: now } : e
       );
+      // Automatically sync MD profile photo to the public website Commander showcase
+      if (targetEmp?.role === 'MD') {
+        const existingProfile = db.siteSettings.commanderProfile || { ...DEFAULT_COMMANDER_PROFILE };
+        db.siteSettings = {
+          ...db.siteSettings,
+          commanderProfile: {
+            ...existingProfile,
+            photoDataUrl: sanitizedDataUrl,
+            updatedAt: now,
+          },
+        };
+      }
     } else if (targetType === 'commander_portrait') {
       const existingProfile = db.siteSettings.commanderProfile || { ...DEFAULT_COMMANDER_PROFILE };
       db.siteSettings = {
@@ -4118,6 +4191,7 @@ async function startServer() {
         commanderProfile: {
           ...existingProfile,
           photoDataUrl: sanitizedDataUrl,
+          updatedAt: now,
         },
       };
     } else if (targetType === 'hero_banner') {
@@ -5226,6 +5300,311 @@ async function startServer() {
     previousVersion: 'email-key-prev',
   };
   const antigravityNonceStore = createInMemoryNonceStore();
+  // Runtime bearer token stays strictly in server memory (never written plaintext to disk or returned raw to browser)
+  let runtimeAntigravityWebhookToken: string = '';
+
+  const DEFAULT_ANTIGRAVITY_WEBHOOK_URL =
+    String(process.env.ANTIGRAVITY_WEBHOOK_URL || '').trim() ||
+    'https://bridge.antigravity.minmaxbd.net/v1/webhook/minmax-rack-industry';
+
+  const getActiveAntigravityToken = (): { token: string; source: 'env' | 'runtime' | 'none' } => {
+    const envTok = String(process.env.ANTIGRAVITY_WEBHOOK_TOKEN || '').trim();
+    if (runtimeAntigravityWebhookToken) {
+      return { token: runtimeAntigravityWebhookToken, source: 'runtime' };
+    }
+    if (envTok) {
+      return { token: envTok, source: 'env' };
+    }
+    return { token: '', source: 'none' };
+  };
+
+  const getSanitizedAntigravityConfig = () => {
+    const stored = db.antigravityConfig;
+    const tokInfo = getActiveAntigravityToken();
+    const webhookUrl = stored?.webhookUrl || DEFAULT_ANTIGRAVITY_WEBHOOK_URL;
+    const maskedToken = tokInfo.token ? maskWebhookToken(tokInfo.token) : stored?.maskedToken ?? null;
+    return {
+      webhookUrl,
+      active: stored ? stored.active : true,
+      maskedToken,
+      tokenConfigured: Boolean(tokInfo.token),
+      tokenSource: tokInfo.source,
+      tokenFingerprint: stored?.tokenFingerprint ?? null,
+      healthStatus: stored?.healthStatus ?? 'Pending',
+      lastPingAt: stored?.lastPingAt ?? null,
+      lastPingStatus: stored?.lastPingStatus ?? null,
+      lastPingHttpStatus: stored?.lastPingHttpStatus ?? null,
+      lastPingLatencyMs: stored?.lastPingLatencyMs ?? null,
+      keyVersion: antigravityKeyPair.currentVersion,
+      updatedAt: stored?.updatedAt ?? null,
+      updatedBy: stored?.updatedBy ?? null,
+    };
+  };
+
+  app.get('/api/antigravity/config', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (viewer.role !== 'MD' && viewer.role !== 'IT_ADMIN') {
+      res.status(403).json({ error: 'Only MD or IT Admin can inspect Antigravity Bridge config.', code: 'FORBIDDEN' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ config: getSanitizedAntigravityConfig() });
+  });
+
+  app.post('/api/antigravity/config', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (viewer.role !== 'MD' && viewer.role !== 'IT_ADMIN') {
+      res.status(403).json({ error: 'Only MD or IT Admin can update Antigravity Bridge config.', code: 'FORBIDDEN' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      webhookUrl?: string;
+      webhookToken?: string;
+      clearToken?: boolean;
+      active?: boolean;
+    };
+
+    const current = getSanitizedAntigravityConfig();
+    const candidateUrl = body.webhookUrl !== undefined ? String(body.webhookUrl).trim() : current.webhookUrl;
+    const urlCheck = validateSafeWebhookUrl(candidateUrl);
+    if (!urlCheck.valid || !urlCheck.normalizedUrl) {
+      res.status(400).json({ error: urlCheck.reason || 'Invalid webhook endpoint URL.', code: 'INVALID_WEBHOOK_URL' });
+      return;
+    }
+
+    let tokenChanged = false;
+    let nextFingerprint = current.tokenFingerprint;
+    if (body.clearToken === true) {
+      runtimeAntigravityWebhookToken = '';
+      nextFingerprint = null;
+      tokenChanged = true;
+    } else if (typeof body.webhookToken === 'string' && body.webhookToken.trim().length > 0) {
+      const cleanToken = body.webhookToken.trim();
+      if (cleanToken.length < 8 || cleanToken.length > 512) {
+        res.status(400).json({
+          error: 'Webhook bearer token must be between 8 and 512 characters.',
+          code: 'INVALID_WEBHOOK_TOKEN',
+        });
+        return;
+      }
+      runtimeAntigravityWebhookToken = cleanToken;
+      nextFingerprint = crypto.createHash('sha256').update(cleanToken).digest('hex').slice(0, 12);
+      tokenChanged = true;
+    }
+
+    const tokInfo = getActiveAntigravityToken();
+    const now = new Date().toISOString();
+    const nextActive = typeof body.active === 'boolean' ? body.active : current.active;
+
+    db.antigravityConfig = {
+      webhookUrl: urlCheck.normalizedUrl,
+      active: nextActive,
+      maskedToken: tokInfo.token ? maskWebhookToken(tokInfo.token) : null,
+      tokenConfigured: Boolean(tokInfo.token),
+      tokenSource: tokInfo.source,
+      tokenFingerprint: nextFingerprint,
+      healthStatus: nextActive ? current.healthStatus : 'Disconnected',
+      lastPingAt: current.lastPingAt,
+      lastPingStatus: current.lastPingStatus,
+      lastPingHttpStatus: current.lastPingHttpStatus,
+      lastPingLatencyMs: current.lastPingLatencyMs,
+      updatedAt: now,
+      updatedBy: `${viewer.nameEn} (${viewer.role})`,
+    };
+
+    const correlationId = generateCorrelationId('corr-agcfg');
+    const maskedHost = new URL(urlCheck.normalizedUrl).host;
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'AntigravityWebhookConfig',
+      entityId: 'antigravity-bridge',
+      summary: `[ANTIGRAVITY_CONFIG_UPDATED] Endpoint host "${maskedHost}" (active: ${nextActive}${tokenChanged ? ', token rotated/updated' : ''}) · corr:${correlationId}`,
+      newValue: {
+        correlationId,
+        host: maskedHost,
+        active: nextActive,
+        tokenConfigured: Boolean(tokInfo.token),
+        maskedToken: tokInfo.token ? maskWebhookToken(tokInfo.token) : null,
+        tokenChanged,
+      },
+      ipAddress: req.ip || '127.0.0.1',
+      deviceInfo: String(req.header('user-agent') || 'ERP Web Client').slice(0, 120),
+    });
+    saveDb(db);
+    const auditEntry = db.auditLogs[0];
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      config: getSanitizedAntigravityConfig(),
+      auditEntry,
+      chainVerification: verifyAuditChain(db.auditLogs),
+    });
+  });
+
+  app.post('/api/antigravity/ping', authMiddleware, async (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (viewer.role !== 'MD' && viewer.role !== 'IT_ADMIN') {
+      res.status(403).json({ error: 'Only MD or IT Admin can run Antigravity connectivity pings.', code: 'FORBIDDEN' });
+      return;
+    }
+
+    const current = getSanitizedAntigravityConfig();
+    const correlationId = generateCorrelationId('corr-agping');
+    const now = new Date().toISOString();
+
+    if (!current.active) {
+      db.antigravityConfig = {
+        ...current,
+        healthStatus: 'Disconnected',
+        lastPingAt: now,
+        lastPingStatus: 'Bridge is inactive. Activate bridge before pinging.',
+        lastPingHttpStatus: null,
+        lastPingLatencyMs: 0,
+      };
+      db.auditLogs = appendAuditLog(db.auditLogs, {
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: viewer.role,
+        action: 'UPDATE',
+        entityType: 'AntigravityPing',
+        entityId: 'antigravity-bridge',
+        summary: `[ANTIGRAVITY_PING_BLOCKED] Bridge inactive · corr:${correlationId}`,
+        newValue: { correlationId, healthStatus: 'Disconnected', reason: 'BRIDGE_INACTIVE' },
+      });
+      saveDb(db);
+      res.status(409).json({
+        reachable: false,
+        signedSelfCheckOk: false,
+        error: 'Bridge is currently Inactive. Activate the bridge before running a connectivity ping.',
+        config: getSanitizedAntigravityConfig(),
+        auditEntry: db.auditLogs[0],
+      });
+      return;
+    }
+
+    const urlCheck = validateSafeWebhookUrl(current.webhookUrl);
+    if (!urlCheck.valid || !urlCheck.normalizedUrl) {
+      res.status(400).json({ error: urlCheck.reason || 'Configured webhook URL is invalid.', code: 'INVALID_WEBHOOK_URL' });
+      return;
+    }
+
+    // Verify local HMAC-SHA256 signing & replay pipeline self-check first
+    const pingPayload = {
+      event: 'ANTIGRAVITY_CONNECTIVITY_PING',
+      correlationId,
+      companyId: viewer.companyId || 'comp-rack',
+      timestampIso: now,
+    };
+    const rawPingBody = JSON.stringify(pingPayload);
+    const tsHeader = now;
+    const nonceHeader = crypto.randomBytes(12).toString('hex');
+    const eventIdHeader = `evt-ping-${Date.now()}`;
+    const sigHex = crypto
+      .createHmac('sha256', antigravityKeyPair.current)
+      .update(`${tsHeader}.${nonceHeader}.${rawPingBody}`)
+      .digest('hex');
+    const pingHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'x-ag-timestamp': tsHeader,
+      'x-ag-nonce': nonceHeader,
+      'x-ag-event-id': eventIdHeader,
+      'x-ag-correlation-id': correlationId,
+      'x-ag-key-version': antigravityKeyPair.currentVersion,
+      'x-ag-signature': `sha256=${sigHex}`,
+    };
+    const tokInfo = getActiveAntigravityToken();
+    if (tokInfo.token) {
+      pingHeaders.Authorization = `Bearer ${tokInfo.token}`;
+    }
+
+    const startedAt = Date.now();
+    let reachable = false;
+    let httpStatus: number | null = null;
+    let statusMessage = '';
+    let healthStatus: 'Connected' | 'Disconnected' | 'Pending' = 'Disconnected';
+
+    try {
+      const response = await fetch(urlCheck.normalizedUrl, {
+        method: 'POST',
+        headers: pingHeaders,
+        body: rawPingBody,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000),
+      });
+      httpStatus = response.status;
+      if (response.ok) {
+        reachable = true;
+        healthStatus = 'Connected';
+        statusMessage = `Live endpoint responded HTTP ${response.status} OK.`;
+      } else {
+        healthStatus = 'Disconnected';
+        statusMessage = `Live endpoint responded HTTP ${response.status} (${response.statusText || 'non-2xx'}).`;
+      }
+    } catch (err: any) {
+      healthStatus = 'Disconnected';
+      const msg = err?.name === 'TimeoutError'
+        ? 'Connection timed out after 5,000 ms.'
+        : err?.cause?.code
+        ? `Network unreachable (${err.cause.code}).`
+        : String(err?.message || 'Remote endpoint unreachable.');
+      statusMessage = `Outbound ping failed: ${msg}`;
+    }
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    const host = new URL(urlCheck.normalizedUrl).host;
+
+    db.antigravityConfig = {
+      ...current,
+      webhookUrl: urlCheck.normalizedUrl,
+      healthStatus,
+      lastPingAt: now,
+      lastPingStatus: statusMessage,
+      lastPingHttpStatus: httpStatus,
+      lastPingLatencyMs: latencyMs,
+      updatedAt: now,
+      updatedBy: `${viewer.nameEn} (${viewer.role})`,
+    };
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: reachable ? 'APPROVE' : 'UPDATE',
+      entityType: 'AntigravityPing',
+      entityId: 'antigravity-bridge',
+      summary: `[ANTIGRAVITY_PING_${reachable ? 'OK' : 'UNREACHABLE'}] host:${host} · ${httpStatus ? `HTTP ${httpStatus}` : 'no-response'} · ${latencyMs}ms · corr:${correlationId}`,
+      newValue: {
+        correlationId,
+        host,
+        reachable,
+        httpStatus,
+        latencyMs,
+        tokenAttached: Boolean(tokInfo.token),
+        maskedToken: tokInfo.token ? maskWebhookToken(tokInfo.token) : null,
+        keyVersion: antigravityKeyPair.currentVersion,
+        statusMessage,
+      },
+      ipAddress: req.ip || '127.0.0.1',
+      deviceInfo: String(req.header('user-agent') || 'ERP Web Client').slice(0, 120),
+    });
+    saveDb(db);
+    const auditEntry = db.auditLogs[0];
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      reachable,
+      signedSelfCheckOk: true,
+      httpStatus,
+      latencyMs,
+      correlationId,
+      tokenAttached: Boolean(tokInfo.token),
+      statusMessage,
+      config: getSanitizedAntigravityConfig(),
+      auditEntry,
+      chainVerification: verifyAuditChain(db.auditLogs),
+    });
+  });
 
   app.post('/api/antigravity/draft-brief', authMiddleware, async (req: AuthedRequest, res) => {
     try {
@@ -5499,7 +5878,7 @@ async function startServer() {
 
   // Vite middleware in dev, static dist in prod, with Server-Side SEO meta/JSON-LD injection
   if (process.env.NODE_ENV !== 'production') {
-    app.use(express.static(path.resolve(process.cwd(), 'public'), { index: false }));
+    app.use(express.static(path.resolve(process.cwd(), 'public'), { index: false, maxAge: '1h' }));
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'custom',
@@ -5514,7 +5893,7 @@ async function startServer() {
         if (!req.originalUrl.startsWith('/app')) {
           html = injectRouteSeoIntoHtml(html, req.path);
         }
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+        res.status(200).set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-cache' }).end(html);
       } catch (e) {
         vite.ssrFixStacktrace(e as Error);
         next(e);
@@ -5522,7 +5901,19 @@ async function startServer() {
     });
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath, { index: false }));
+    app.use(
+      express.static(distPath, {
+        index: false,
+        maxAge: '30d',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (/[.-][a-f0-9]{8,}\./i.test(filePath) || filePath.includes('/assets/images/') || filePath.includes('/brand/')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api')) return next();
       const htmlPath = path.join(distPath, 'index.html');

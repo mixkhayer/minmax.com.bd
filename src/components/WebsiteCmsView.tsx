@@ -142,6 +142,10 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
   }, [data.siteSettings]);
 
   useEffect(() => {
+    setCommanderPreviewError(false);
+  }, [commanderDraft.photoDataUrl]);
+
+  useEffect(() => {
     setSelectedProduct((prev) => {
       if (!data.products.length) return null;
       if (prev && prev.id === '') return prev;
@@ -497,12 +501,12 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
-          <h1 className="text-xl font-display font-bold text-zinc-900 dark:text-zinc-50">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
             Website CMS, Public Portal Control &amp; Site Health
           </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
             Single ERP control plane for all public routes: Company, Leadership, Systems, Process, Case Studies, News, Brochures, Consultations &amp; Customer Complaints.
           </p>
         </div>
@@ -524,39 +528,39 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
       )}
 
       {/* Website Health Dashboard (Always Visible) */}
-      <section className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
+      <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
         <div className="flex items-center gap-2 text-sm font-display font-semibold">
           <Activity className="w-4 h-4 text-emerald-500" aria-hidden="true" />
           <span>Website Health Diagnostics (Live Audit)</span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
-          <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
-            <div className="text-zinc-500">Placeholder Specs</div>
+          <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
+            <div className="text-[var(--text-secondary)]">Placeholder Specs</div>
             <div className="text-lg font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
               {health.staleProducts} / {data.products.length}
             </div>
           </div>
-          <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
-            <div className="text-zinc-500">Missing Photos</div>
+          <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
+            <div className="text-[var(--text-secondary)]">Missing Photos</div>
             <div className="text-lg font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
               {health.missingProductImages}
             </div>
           </div>
-          <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
-            <div className="text-zinc-500">Live Clients</div>
+          <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
+            <div className="text-[var(--text-secondary)]">Live Clients</div>
             <div className="text-lg font-mono font-bold tabular-nums mt-1">
               {health.publishedClients} live · {health.expiringClientLogos} exp
             </div>
           </div>
-          <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
-            <div className="text-zinc-500">Brochures Live</div>
+          <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
+            <div className="text-[var(--text-secondary)]">Brochures Live</div>
             <div className="text-lg font-mono font-bold tabular-nums text-[var(--brand-interactive)] mt-1">
               {publishedBrochuresCount}
             </div>
           </div>
-          <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
-            <div className="text-zinc-500">Open Complaints</div>
+          <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
+            <div className="text-[var(--text-secondary)]">Open Complaints</div>
             <div
               className={`text-lg font-mono font-bold tabular-nums mt-1 ${
                 openComplaintsCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'
@@ -565,8 +569,8 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
               {openComplaintsCount}
             </div>
           </div>
-          <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
-            <div className="text-zinc-500">Leads / Actions</div>
+          <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
+            <div className="text-[var(--text-secondary)]">Leads / Actions</div>
             <div className="text-lg font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
               {health.totalConversions}
             </div>
@@ -575,7 +579,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
       </section>
 
       {/* CMS Tab Navigation */}
-      <div className="flex flex-wrap gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+      <div className="flex flex-wrap gap-2 border-b border-[var(--border-subtle)] pb-3">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -588,7 +592,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
                 active
                   ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white font-semibold'
-                  : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)]'
               }`}
             >
               <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -604,103 +608,103 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <form
               onSubmit={handleSaveCompanyProfile}
-              className="lg:col-span-6 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 text-xs"
+              className="lg:col-span-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4 text-xs"
             >
               <div className="text-sm font-display font-semibold">
                 Company Identity, Taglines &amp; Public Contacts
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Platform / Brand Title</span>
+                  <span className="text-[var(--text-secondary)]">Platform / Brand Title</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={profileDraft.platformTitle}
                     onChange={(e) => setProfileDraft({ ...profileDraft, platformTitle: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Legal Entity Name</span>
+                  <span className="text-[var(--text-secondary)]">Legal Entity Name</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={profileDraft.mainLegalEntity}
                     onChange={(e) => setProfileDraft({ ...profileDraft, mainLegalEntity: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Completed Projects Stat</span>
+                  <span className="text-[var(--text-secondary)]">Completed Projects Stat</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={profileDraft.completedProjects}
                     onChange={(e) => setProfileDraft({ ...profileDraft, completedProjects: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Years Experience Stat</span>
+                  <span className="text-[var(--text-secondary)]">Years Experience Stat</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={profileDraft.yearsExperience}
                     onChange={(e) => setProfileDraft({ ...profileDraft, yearsExperience: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Public Hotline</span>
+                  <span className="text-[var(--text-secondary)]">Public Hotline</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={profileDraft.hotline}
                     onChange={(e) => setProfileDraft({ ...profileDraft, hotline: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">WhatsApp Floating Number</span>
+                  <span className="text-[var(--text-secondary)]">WhatsApp Floating Number</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={profileDraft.whatsappNumber}
                     onChange={(e) => setProfileDraft({ ...profileDraft, whatsappNumber: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                   />
                 </label>
               </div>
               <label className="block space-y-1">
-                <span className="text-zinc-500">Tagline (EN)</span>
+                <span className="text-[var(--text-secondary)]">Tagline (EN)</span>
                 <input
                   disabled={!canUpdateProfile}
                   value={profileDraft.taglineEn}
                   onChange={(e) => setProfileDraft({ ...profileDraft, taglineEn: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-zinc-500">Company Summary (EN)</span>
+                <span className="text-[var(--text-secondary)]">Company Summary (EN)</span>
                 <textarea
                   rows={2}
                   disabled={!canUpdateProfile}
                   value={profileDraft.summaryEn}
                   onChange={(e) => setProfileDraft({ ...profileDraft, summaryEn: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 />
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Headquarters Address</span>
+                  <span className="text-[var(--text-secondary)]">Headquarters Address</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={profileDraft.hqAddress}
                     onChange={(e) => setProfileDraft({ ...profileDraft, hqAddress: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Gazipur Plant Address</span>
+                  <span className="text-[var(--text-secondary)]">Gazipur Plant Address</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={profileDraft.factoryAddress}
                     onChange={(e) => setProfileDraft({ ...profileDraft, factoryAddress: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
               </div>
@@ -717,13 +721,13 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
 
             <form
               onSubmit={handleSaveGovernanceAndPlant}
-              className="lg:col-span-6 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 text-xs"
+              className="lg:col-span-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4 text-xs"
             >
               <div className="text-sm font-display font-semibold">
                 Portal Visibility, Plant Capacity &amp; Engineering Policy
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
                 <label className="inline-flex items-center gap-2">
                   <input
                     type="checkbox"
@@ -782,34 +786,34 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Monthly Steel Output</span>
+                  <span className="text-[var(--text-secondary)]">Monthly Steel Output</span>
                   <input
                     disabled={!canEdit}
                     value={settingsDraft.monthlyCapacityTons ?? '450 MT / Month'}
                     onChange={(e) => setSettingsDraft({ ...settingsDraft, monthlyCapacityTons: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Factory Floor Area</span>
+                  <span className="text-[var(--text-secondary)]">Factory Floor Area</span>
                   <input
                     disabled={!canEdit}
                     value={settingsDraft.factoryFloorAreaSqft ?? '45,000+ sq ft'}
                     onChange={(e) => setSettingsDraft({ ...settingsDraft, factoryFloorAreaSqft: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">CNC &amp; Roll-Forming Lines</span>
+                  <span className="text-[var(--text-secondary)]">CNC &amp; Roll-Forming Lines</span>
                   <input
                     disabled={!canEdit}
                     value={settingsDraft.cncLinesCount ?? '6 Automated Lines'}
                     onChange={(e) => setSettingsDraft({ ...settingsDraft, cncLinesCount: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Complaint Response SLA (Hours)</span>
+                  <span className="text-[var(--text-secondary)]">Complaint Response SLA (Hours)</span>
                   <input
                     type="number"
                     min={1}
@@ -819,30 +823,30 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                     onChange={(e) =>
                       setSettingsDraft({ ...settingsDraft, complaintSlaHours: Number(e.target.value || 24) })
                     }
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                   />
                 </label>
               </div>
 
               <label className="block space-y-1">
-                <span className="text-zinc-500">About Mission Statement (/about &amp; /company)</span>
+                <span className="text-[var(--text-secondary)]">About Mission Statement (/about &amp; /company)</span>
                 <textarea
                   rows={2}
                   disabled={!canEdit}
                   value={settingsDraft.aboutMissionEn ?? ''}
                   onChange={(e) => setSettingsDraft({ ...settingsDraft, aboutMissionEn: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 />
               </label>
 
               <label className="block space-y-1">
-                <span className="text-zinc-500">Consultation Time Slots (One per line for /consultation)</span>
+                <span className="text-[var(--text-secondary)]">Consultation Time Slots (One per line for /consultation)</span>
                 <textarea
                   rows={2}
                   disabled={!canEdit}
                   value={slotsText}
                   onChange={(e) => setSlotsText(e.target.value)}
-                  className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                 />
               </label>
 
@@ -861,9 +865,9 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
           {/* MinMax Family Leadership — Single Commander Dynamic Section */}
           <form
             onSubmit={handleSaveCommanderProfile}
-            className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 text-xs"
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4 text-xs"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
               <div className="flex items-center gap-2 text-sm font-display font-semibold">
                 <Crown className="w-4 h-4 text-[var(--brand-accent)]" aria-hidden="true" />
                 <span>MinMax Family Leadership (Single Commander Showcase)</span>
@@ -891,17 +895,17 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-              <div className="md:col-span-4 p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 space-y-3">
-                <div className="aspect-[4/5] max-h-56 mx-auto rounded-md overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-[var(--surface-card)] flex items-center justify-center">
+              <div className="md:col-span-4 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 space-y-3">
+                <div className="aspect-[4/5] max-h-56 mx-auto rounded-md overflow-hidden border border-[var(--border-subtle)] bg-[var(--surface-card)] flex items-center justify-center">
                   {commanderDraft.photoDataUrl && !commanderPreviewError ? (
                     <img
                       src={commanderDraft.photoDataUrl}
                       alt={commanderDraft.nameEn}
                       onError={() => setCommanderPreviewError(true)}
-                      className="w-full h-full object-cover object-top"
+                      className="w-full h-full object-cover object-[center_18%]"
                     />
                   ) : (
-                    <div className="p-4 text-center space-y-1.5 text-zinc-500">
+                    <div className="p-4 text-center space-y-1.5 text-[var(--text-secondary)]">
                       <Crown className="w-7 h-7 mx-auto text-[var(--brand-interactive)]" aria-hidden="true" />
                       <div className="font-semibold text-zinc-700 dark:text-zinc-200">
                         {commanderDraft.nameEn}
@@ -913,7 +917,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
 
                 {canUpdateProfile && (
                   <div className="flex flex-wrap items-center justify-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-medium cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-medium cursor-pointer hover:bg-[var(--surface-elevated)]">
                       <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Upload Commander Photo</span>
                       <input
@@ -932,7 +936,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                       <button
                         type="button"
                         onClick={() => setCommanderDraft({ ...commanderDraft, photoDataUrl: null })}
-                        className="px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 text-red-600"
+                        className="px-2.5 py-1.5 rounded border border-[var(--border-subtle)] text-red-600"
                       >
                         Clear
                       </button>
@@ -950,80 +954,80 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
 
               <div className="md:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Section Heading (EN)</span>
+                  <span className="text-[var(--text-secondary)]">Section Heading (EN)</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={commanderDraft.sectionTitleEn}
                     onChange={(e) => setCommanderDraft({ ...commanderDraft, sectionTitleEn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Section Heading (BN)</span>
+                  <span className="text-[var(--text-secondary)]">Section Heading (BN)</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={commanderDraft.sectionTitleBn}
                     onChange={(e) => setCommanderDraft({ ...commanderDraft, sectionTitleBn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Commander Name (EN)</span>
+                  <span className="text-[var(--text-secondary)]">Commander Name (EN)</span>
                   <input
                     required
                     disabled={!canUpdateProfile}
                     data-testid="commander-name-en"
                     value={commanderDraft.nameEn}
                     onChange={(e) => setCommanderDraft({ ...commanderDraft, nameEn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-semibold"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-semibold"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Commander Name (BN)</span>
+                  <span className="text-[var(--text-secondary)]">Commander Name (BN)</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={commanderDraft.nameBn}
                     onChange={(e) => setCommanderDraft({ ...commanderDraft, nameBn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Designation / Command Title (EN)</span>
+                  <span className="text-[var(--text-secondary)]">Designation / Command Title (EN)</span>
                   <input
                     required
                     disabled={!canUpdateProfile}
                     value={commanderDraft.titleEn}
                     onChange={(e) => setCommanderDraft({ ...commanderDraft, titleEn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Command Tag / Tenure</span>
+                  <span className="text-[var(--text-secondary)]">Command Tag / Tenure</span>
                   <input
                     disabled={!canUpdateProfile}
                     value={commanderDraft.badgeLabel}
                     onChange={(e) => setCommanderDraft({ ...commanderDraft, badgeLabel: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                   />
                 </label>
                 <label className="space-y-1 sm:col-span-2">
-                  <span className="text-zinc-500">Executive Command Statement (Quote EN)</span>
+                  <span className="text-[var(--text-secondary)]">Executive Command Statement (Quote EN)</span>
                   <textarea
                     rows={2}
                     disabled={!canUpdateProfile}
                     value={commanderDraft.quoteEn}
                     onChange={(e) => setCommanderDraft({ ...commanderDraft, quoteEn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1 sm:col-span-2">
-                  <span className="text-zinc-500">Leadership Bio (EN)</span>
+                  <span className="text-[var(--text-secondary)]">Leadership Bio (EN)</span>
                   <textarea
                     rows={2}
                     disabled={!canUpdateProfile}
                     value={commanderDraft.bioEn}
                     onChange={(e) => setCommanderDraft({ ...commanderDraft, bioEn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
               </div>
@@ -1058,20 +1062,20 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
           <form
             onSubmit={handleSaveHeaderHeroFooter}
             data-testid="cms-header-hero-footer-form"
-            className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-6 text-xs"
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-6 text-xs"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
               <div className="flex items-center gap-2 text-sm font-display font-semibold">
                 <LayoutTemplate className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
                 <span>Header, Home 1st Section (Hero) &amp; Footer Control</span>
               </div>
-              <span className="font-mono text-[11px] text-zinc-500">
+              <span className="font-mono text-[11px] text-[var(--text-secondary)]">
                 Changes reflect immediately across Public Header, Home Hero &amp; Footer
               </span>
             </div>
 
             {/* 1. Header Control */}
-            <div className="p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 space-y-3">
+            <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 space-y-3">
               <div className="font-display font-semibold text-xs text-[var(--brand-interactive)]">
                 1. Public Header Section Control
               </div>
@@ -1097,50 +1101,50 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Trust Strip Badge (EN)</span>
+                  <span className="text-[var(--text-secondary)]">Trust Strip Badge (EN)</span>
                   <input
                     disabled={!canEdit}
                     data-testid="cms-header-trust-en"
                     value={headerDraft.trustStripBadgeEn}
                     onChange={(e) => setHeaderDraft({ ...headerDraft, trustStripBadgeEn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Trust Strip Badge (BN)</span>
+                  <span className="text-[var(--text-secondary)]">Trust Strip Badge (BN)</span>
                   <input
                     disabled={!canEdit}
                     value={headerDraft.trustStripBadgeBn}
                     onChange={(e) => setHeaderDraft({ ...headerDraft, trustStripBadgeBn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Header Primary CTA (EN)</span>
+                  <span className="text-[var(--text-secondary)]">Header Primary CTA (EN)</span>
                   <input
                     disabled={!canEdit}
                     data-testid="cms-header-cta-en"
                     value={headerDraft.ctaLabelEn}
                     onChange={(e) => setHeaderDraft({ ...headerDraft, ctaLabelEn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Header Primary CTA (BN)</span>
+                  <span className="text-[var(--text-secondary)]">Header Primary CTA (BN)</span>
                   <input
                     disabled={!canEdit}
                     value={headerDraft.ctaLabelBn}
                     onChange={(e) => setHeaderDraft({ ...headerDraft, ctaLabelBn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Header CTA Route</span>
+                  <span className="text-[var(--text-secondary)]">Header CTA Route</span>
                   <select
                     disabled={!canEdit}
                     value={headerDraft.ctaPath}
                     onChange={(e) => setHeaderDraft({ ...headerDraft, ctaPath: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                   >
                     <option value="/contact">/contact</option>
                     <option value="/consultation">/consultation</option>
@@ -1153,13 +1157,13 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
             </div>
 
             {/* 2. Home Page 1st Section (Hero) Control */}
-            <div className="p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 space-y-4">
+            <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 space-y-4">
               <div className="font-display font-semibold text-xs text-[var(--brand-interactive)]">
                 2. Home Page 1st Section (Hero Image &amp; Copy Control)
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                 <div className="lg:col-span-4 space-y-3">
-                  <div className="aspect-[16/10] rounded-lg overflow-hidden border border-zinc-300 dark:border-zinc-700 bg-zinc-900 flex items-center justify-center">
+                  <div className="aspect-[16/10] rounded-lg overflow-hidden border border-[var(--border-subtle)] bg-[var(--surface-elevated)] flex items-center justify-center">
                     {heroDraft.heroImageUrl ? (
                       <img
                         src={heroDraft.heroImageUrl}
@@ -1174,16 +1178,16 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                     )}
                   </div>
                   <label className="block space-y-1">
-                    <span className="text-zinc-500">Hero Image URL / Asset Path</span>
+                    <span className="text-[var(--text-secondary)]">Hero Image URL / Asset Path</span>
                     <input
                       disabled={!canEdit}
                       value={heroDraft.heroImageUrl}
                       onChange={(e) => setHeroDraft({ ...heroDraft, heroImageUrl: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono text-[11px]"
+                      className="w-full px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono text-[11px]"
                     />
                   </label>
                   {canEdit && (
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-medium cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-medium cursor-pointer hover:bg-[var(--surface-elevated)]">
                       <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Upload Hero Banner</span>
                       <input
@@ -1209,113 +1213,113 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
 
                 <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="space-y-1">
-                    <span className="text-zinc-500">Hero Eyebrow (EN)</span>
+                    <span className="text-[var(--text-secondary)]">Hero Eyebrow (EN)</span>
                     <input
                       disabled={!canEdit}
                       value={heroDraft.eyebrowEn}
                       onChange={(e) => setHeroDraft({ ...heroDraft, eyebrowEn: e.target.value })}
-                      className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-zinc-500">Hero Eyebrow (BN)</span>
+                    <span className="text-[var(--text-secondary)]">Hero Eyebrow (BN)</span>
                     <input
                       disabled={!canEdit}
                       value={heroDraft.eyebrowBn}
                       onChange={(e) => setHeroDraft({ ...heroDraft, eyebrowBn: e.target.value })}
-                      className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-zinc-500">Hero Headline (EN)</span>
+                    <span className="text-[var(--text-secondary)]">Hero Headline (EN)</span>
                     <input
                       required
                       disabled={!canEdit}
                       data-testid="cms-hero-headline-en"
                       value={heroDraft.headlineEn}
                       onChange={(e) => setHeroDraft({ ...heroDraft, headlineEn: e.target.value })}
-                      className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-semibold"
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-semibold"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-zinc-500">Hero Headline (BN)</span>
+                    <span className="text-[var(--text-secondary)]">Hero Headline (BN)</span>
                     <input
                       disabled={!canEdit}
                       value={heroDraft.headlineBn}
                       onChange={(e) => setHeroDraft({ ...heroDraft, headlineBn: e.target.value })}
-                      className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                     />
                   </label>
                   <label className="space-y-1 sm:col-span-2">
-                    <span className="text-zinc-500">Hero Subheadline (EN)</span>
+                    <span className="text-[var(--text-secondary)]">Hero Subheadline (EN)</span>
                     <textarea
                       rows={2}
                       disabled={!canEdit}
                       value={heroDraft.subheadlineEn}
                       onChange={(e) => setHeroDraft({ ...heroDraft, subheadlineEn: e.target.value })}
-                      className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                     />
                   </label>
                   <label className="space-y-1 sm:col-span-2">
-                    <span className="text-zinc-500">Hero Subheadline (BN)</span>
+                    <span className="text-[var(--text-secondary)]">Hero Subheadline (BN)</span>
                     <textarea
                       rows={2}
                       disabled={!canEdit}
                       value={heroDraft.subheadlineBn}
                       onChange={(e) => setHeroDraft({ ...heroDraft, subheadlineBn: e.target.value })}
-                      className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-zinc-500">Primary CTA Label (EN) &amp; Route</span>
+                    <span className="text-[var(--text-secondary)]">Primary CTA Label (EN) &amp; Route</span>
                     <div className="flex gap-1.5">
                       <input
                         disabled={!canEdit}
                         value={heroDraft.primaryCtaLabelEn}
                         onChange={(e) => setHeroDraft({ ...heroDraft, primaryCtaLabelEn: e.target.value })}
-                        className="flex-1 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                        className="flex-1 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                       />
                       <input
                         disabled={!canEdit}
                         value={heroDraft.primaryCtaPath}
                         onChange={(e) => setHeroDraft({ ...heroDraft, primaryCtaPath: e.target.value })}
-                        className="w-36 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono"
+                        className="w-36 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                       />
                     </div>
                   </label>
                   <label className="space-y-1">
-                    <span className="text-zinc-500">Secondary CTA Label (EN) &amp; Route</span>
+                    <span className="text-[var(--text-secondary)]">Secondary CTA Label (EN) &amp; Route</span>
                     <div className="flex gap-1.5">
                       <input
                         disabled={!canEdit}
                         value={heroDraft.secondaryCtaLabelEn}
                         onChange={(e) => setHeroDraft({ ...heroDraft, secondaryCtaLabelEn: e.target.value })}
-                        className="flex-1 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                        className="flex-1 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                       />
                       <input
                         disabled={!canEdit}
                         value={heroDraft.secondaryCtaPath}
                         onChange={(e) => setHeroDraft({ ...heroDraft, secondaryCtaPath: e.target.value })}
-                        className="w-32 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono"
+                        className="w-32 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                       />
                     </div>
                   </label>
                   <label className="space-y-1">
-                    <span className="text-zinc-500">Hero Image Plant Caption</span>
+                    <span className="text-[var(--text-secondary)]">Hero Image Plant Caption</span>
                     <input
                       disabled={!canEdit}
                       value={heroDraft.heroBadgeLocation}
                       onChange={(e) => setHeroDraft({ ...heroDraft, heroBadgeLocation: e.target.value })}
-                      className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-zinc-500">Hero Image ISO Badge</span>
+                    <span className="text-[var(--text-secondary)]">Hero Image ISO Badge</span>
                     <input
                       disabled={!canEdit}
                       value={heroDraft.heroBadgeIso}
                       onChange={(e) => setHeroDraft({ ...heroDraft, heroBadgeIso: e.target.value })}
-                      className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono"
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                     />
                   </label>
                 </div>
@@ -1323,7 +1327,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
             </div>
 
             {/* 3. Footer Control */}
-            <div className="p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 space-y-3">
+            <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 space-y-3">
               <div className="font-display font-semibold text-xs text-[var(--brand-interactive)]">
                 3. Public Footer Section Control
               </div>
@@ -1349,42 +1353,42 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Footer Brand Summary (EN)</span>
+                  <span className="text-[var(--text-secondary)]">Footer Brand Summary (EN)</span>
                   <textarea
                     rows={2}
                     disabled={!canEdit}
                     value={footerDraft.brandSummaryEn}
                     onChange={(e) => setFooterDraft({ ...footerDraft, brandSummaryEn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Footer Brand Summary (BN)</span>
+                  <span className="text-[var(--text-secondary)]">Footer Brand Summary (BN)</span>
                   <textarea
                     rows={2}
                     disabled={!canEdit}
                     value={footerDraft.brandSummaryBn}
                     onChange={(e) => setFooterDraft({ ...footerDraft, brandSummaryBn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Copyright Text</span>
+                  <span className="text-[var(--text-secondary)]">Copyright Text</span>
                   <input
                     disabled={!canEdit}
                     data-testid="cms-footer-copyright"
                     value={footerDraft.copyrightText}
                     onChange={(e) => setFooterDraft({ ...footerDraft, copyrightText: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-zinc-500">Legal / Engineering Notice Label (EN)</span>
+                  <span className="text-[var(--text-secondary)]">Legal / Engineering Notice Label (EN)</span>
                   <input
                     disabled={!canEdit}
                     value={footerDraft.legalNoteEn}
                     onChange={(e) => setFooterDraft({ ...footerDraft, legalNoteEn: e.target.value })}
-                    className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                    className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                 </label>
               </div>
@@ -1414,7 +1418,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
       {activeTab === 'products' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <section className="lg:col-span-7 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
+            <section className="lg:col-span-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-display font-semibold">
                   <Package className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
@@ -1425,7 +1429,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                     type="button"
                     data-testid="cms-new-product-btn"
                     onClick={createBlankProductDraft}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>New Product</span>
@@ -1437,7 +1441,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                 aria-label="Select catalog product to inspect"
                 value={selectedProduct?.id ?? ''}
                 onChange={(e) => setSelectedProduct(data.products.find((p) => p.id === e.target.value) ?? null)}
-                className="w-full px-3 py-2 text-xs rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                className="w-full px-3 py-2 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               >
                 {selectedProduct?.id === '' && <option value="">+ Creating New Showcase Product</option>}
                 {data.products.map((p) => (
@@ -1451,16 +1455,16 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                 <div className="space-y-3 text-xs">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <label className="space-y-1">
-                      <span className="text-zinc-500">SKU</span>
+                      <span className="text-[var(--text-secondary)]">SKU</span>
                       <input
                         disabled={!canEdit}
                         value={selectedProduct.sku}
                         onChange={(e) => setSelectedProduct({ ...selectedProduct, sku: e.target.value })}
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-zinc-500">Category</span>
+                      <span className="text-[var(--text-secondary)]">Category</span>
                       <select
                         disabled={!canEdit}
                         value={selectedProduct.categorySlug}
@@ -1472,7 +1476,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                             categoryPath: cat ? [cat.nameEn] : selectedProduct.categoryPath,
                           });
                         }}
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                       >
                         {data.productCategories.map((cat) => (
                           <option key={cat.id} value={cat.slug}>
@@ -1482,65 +1486,65 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                       </select>
                     </label>
                     <label className="space-y-1">
-                      <span className="text-zinc-500">URL Slug</span>
+                      <span className="text-[var(--text-secondary)]">URL Slug</span>
                       <input
                         disabled={!canEdit}
                         value={selectedProduct.slug}
                         onChange={(e) => setSelectedProduct({ ...selectedProduct, slug: e.target.value })}
                         placeholder="auto-from-name"
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
                       />
                     </label>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="space-y-1">
-                      <span className="text-zinc-500">Product Name (EN)</span>
+                      <span className="text-[var(--text-secondary)]">Product Name (EN)</span>
                       <input
                         disabled={!canEdit}
                         value={selectedProduct.nameEn}
                         onChange={(e) => setSelectedProduct({ ...selectedProduct, nameEn: e.target.value })}
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-zinc-500">Product Name (BN)</span>
+                      <span className="text-[var(--text-secondary)]">Product Name (BN)</span>
                       <input
                         disabled={!canEdit}
                         value={selectedProduct.nameBn}
                         onChange={(e) => setSelectedProduct({ ...selectedProduct, nameBn: e.target.value })}
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                       />
                     </label>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="space-y-1">
-                      <span className="text-zinc-500">Short Summary (EN)</span>
+                      <span className="text-[var(--text-secondary)]">Short Summary (EN)</span>
                       <textarea
                         rows={2}
                         disabled={!canEdit}
                         value={selectedProduct.shortDescEn}
                         onChange={(e) => setSelectedProduct({ ...selectedProduct, shortDescEn: e.target.value })}
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-zinc-500">Short Summary (BN)</span>
+                      <span className="text-[var(--text-secondary)]">Short Summary (BN)</span>
                       <textarea
                         rows={2}
                         disabled={!canEdit}
                         value={selectedProduct.shortDescBn}
                         onChange={(e) => setSelectedProduct({ ...selectedProduct, shortDescBn: e.target.value })}
-                        className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                        className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                       />
                     </label>
                   </div>
 
                   {/* Product Showcase Image Upload */}
-                  <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 space-y-2.5">
+                  <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 space-y-2.5">
                     <div className="flex flex-wrap items-center gap-3">
-                      <div className="w-24 h-16 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 overflow-hidden flex items-center justify-center shrink-0">
+                      <div className="w-24 h-16 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] overflow-hidden flex items-center justify-center shrink-0">
                         {selectedProduct.imageUrl ? (
                           <img
                             src={selectedProduct.imageUrl}
@@ -1559,11 +1563,11 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                           onChange={(e) =>
                             setSelectedProduct({ ...selectedProduct, imageUrl: e.target.value || null })
                           }
-                          className="w-full px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono text-[11px]"
+                          className="w-full px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono text-[11px]"
                         />
                         <div className="flex flex-wrap items-center gap-2">
                           {canEdit && (
-                            <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-medium cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                            <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-medium cursor-pointer hover:bg-[var(--surface-elevated)]">
                               <Upload className="w-3 h-3" aria-hidden="true" />
                               <span>Upload Product Photo</span>
                               <input
@@ -1600,12 +1604,12 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                   </div>
 
                   <label className="block space-y-1">
-                    <span className="text-zinc-500">Image Alt Text (SEO)</span>
+                    <span className="text-[var(--text-secondary)]">Image Alt Text (SEO)</span>
                     <input
                       disabled={!canEdit}
                       value={selectedProduct.imageAlt}
                       onChange={(e) => setSelectedProduct({ ...selectedProduct, imageAlt: e.target.value })}
-                      className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                      className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                     />
                   </label>
 
@@ -1639,16 +1643,16 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                     </label>
                   </div>
 
-                  <div className="border border-zinc-200 dark:border-zinc-800 rounded overflow-hidden">
+                  <div className="border border-[var(--border-subtle)] rounded overflow-hidden">
                     <table className="w-full text-left text-[11px]">
-                      <thead className="bg-zinc-50 dark:bg-zinc-900 text-zinc-500">
+                      <thead className="bg-[var(--surface-elevated)] text-[var(--text-secondary)]">
                         <tr>
                           <th className="py-2 px-3">Engineering Parameter</th>
                           <th className="py-2 px-3">Value</th>
                           <th className="py-2 px-3">Status</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
                         {selectedProduct.specs.map((sp, idx) => (
                           <tr key={sp.parameter}>
                             <td className="py-2 px-3 font-medium">{sp.parameter}</td>
@@ -1662,7 +1666,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                                   );
                                   setSelectedProduct({ ...selectedProduct, specs: nextSpecs });
                                 }}
-                                className="w-full px-2 py-1 rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                                className="w-full px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                               />
                             </td>
                             <td className="py-2 px-3">
@@ -1711,12 +1715,12 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
             </section>
 
             <section className="lg:col-span-5 space-y-6">
-              <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3">
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3">
                 <div className="flex items-center gap-2 text-sm font-display font-semibold">
                   <Sparkles className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
                   <span>AI Bilingual Content Drafter (Draft Mode Only)</span>
                 </div>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-[var(--text-secondary)]">
                   Calls server-side <code className="font-mono">/api/ai/content-draft</code> to draft EN/BN copy, SEO meta, and alt text. Never auto-publishes.
                 </p>
                 <form onSubmit={handleAiDraft} className="flex gap-2">
@@ -1724,7 +1728,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                     value={aiTopic}
                     onChange={(e) => setAiTopic(e.target.value)}
                     placeholder="e.g., Double-Deep Pallet Rack for Cold Storage"
-                    className="flex-1 px-3 py-2 text-xs rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+                    className="flex-1 px-3 py-2 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                   <button
                     type="submit"
@@ -1758,7 +1762,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                 )}
               </div>
 
-              <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-2 text-xs">
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-2 text-xs">
                 <div className="font-semibold flex items-center gap-1.5">
                   {health.unverifiedCertificates > 0 ? (
                     <AlertTriangle className="w-4 h-4 text-amber-500" />
@@ -1770,7 +1774,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                 {data.certificates.map((cert) => (
                   <div
                     key={cert.id}
-                    className="flex items-center justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/60 last:border-0"
+                    className="flex items-center justify-between py-1 border-b border-zinc-100 dark:border-[var(--border-subtle)]/60 last:border-0"
                   >
                     <span>{cert.titleEn}</span>
                     <span className={`font-mono ${cert.status === 'verified' ? 'text-emerald-600' : 'text-amber-600'}`}>
@@ -1811,17 +1815,17 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
         <div className="space-y-6">
           <ComplaintsManager data={data} canEdit={canEdit} onSaved={handleSaved} onError={setError} />
 
-          <section className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3 text-xs">
+          <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 text-xs">
             <div className="flex items-center gap-2 text-sm font-display font-semibold">
               <FileText className="w-4 h-4 text-emerald-500" aria-hidden="true" />
               <span>Website Job Applicants ({data.jobApplicants.length})</span>
             </div>
-            <div className="divide-y divide-zinc-200 dark:divide-zinc-800 max-h-64 overflow-y-auto">
+            <div className="divide-y divide-[var(--border-subtle)] max-h-64 overflow-y-auto no-scrollbar">
               {data.jobApplicants.map((app) => (
                 <div key={app.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="font-semibold text-zinc-900 dark:text-zinc-100">{app.applicantName}</div>
-                    <div className="text-zinc-500">
+                    <div className="font-semibold text-[var(--text-primary)]">{app.applicantName}</div>
+                    <div className="text-[var(--text-secondary)]">
                       {app.email} · {app.phone} · {app.experienceYears} yrs
                       {app.attachments?.length ? ` · ${app.attachments.length} doc${app.attachments.length > 1 ? 's' : ''}` : ''}
                     </div>
@@ -1841,7 +1845,7 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                         setError((err as Error).message);
                       }
                     }}
-                    className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono text-[11px]"
+                    className="px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono text-[11px]"
                   >
                     <option value="applied">applied</option>
                     <option value="shortlisted">shortlisted</option>

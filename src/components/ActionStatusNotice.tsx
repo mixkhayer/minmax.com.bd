@@ -113,7 +113,7 @@ export const ActionStatusNotice: React.FC<ActionStatusNoticeProps> = ({
           <button
             type="button"
             onClick={onRetry}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-red-500/40 bg-white dark:bg-zinc-900 text-red-700 dark:text-red-300 font-semibold hover:bg-red-500/10"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-red-500/40 bg-[var(--surface-card)] text-red-700 dark:text-red-300 font-semibold hover:bg-red-500/10"
           >
             <RefreshCw className="w-3 h-3" aria-hidden="true" />
             <span>Retry</span>

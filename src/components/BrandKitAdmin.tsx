@@ -20,6 +20,7 @@ import {
   computeWcagContrastPairs,
 } from '../config/brand';
 import { BrandLogo } from './BrandLogo';
+import { SocialBrandLinks } from './SocialBrandLinks';
 import {
   ActionStatusState,
   createDoneStatus,
@@ -43,6 +44,7 @@ interface BrandKitAdminProps {
 
 export const BrandKitAdmin: React.FC<BrandKitAdminProps> = ({
   data,
+  language,
   onUpdated,
   onOpenLogoTestSheet,
 }) => {
@@ -189,16 +191,22 @@ export const BrandKitAdmin: React.FC<BrandKitAdminProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4 no-print">
-        <div>
-          <h1 className="text-xl font-display font-bold">
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
+        <div className="space-y-1">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
             MinMax Family · Company Profile, BrandKit &amp; Document Templates
           </h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-1">
+          <p className="text-xs text-[var(--text-secondary)]">
             Single source of truth stored in company config and synced live across the Public Website, ERP Sidebar, and 13 Printable PDF Templates.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <SocialBrandLinks
+            linkedinUrl={profile.socialUrls?.linkedin}
+            youtubeUrl={profile.socialUrls?.youtube}
+            language={language}
+            variant="compact"
+          />
           {onOpenLogoTestSheet && (
             <button
               type="button"

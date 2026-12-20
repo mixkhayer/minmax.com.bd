@@ -697,3 +697,79 @@ export function getAllowedStepUpMethods(
   }
   return methods;
 }
+
+export interface WebhookUrlValidationResult {
+  valid: boolean;
+  normalizedUrl?: string;
+  reason?: string;
+}
+
+/**
+ * Validates outbound Antigravity webhook URLs strictly:
+ * - Requires https:// protocol
+ * - Rejects embedded credentials (user:pass@host)
+ * - Blocks loopback, link-local, private RFC1918, and .local/.internal hosts
+ */
+export function validateSafeWebhookUrl(rawUrl: string): WebhookUrlValidationResult {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) {
+    return { valid: false, reason: 'Webhook endpoint URL is required.' };
+  }
+  if (trimmed.length > 512) {
+    return { valid: false, reason: 'Webhook endpoint URL must not exceed 512 characters.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, reason: 'Webhook endpoint URL is not a valid URL.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { valid: false, reason: 'Webhook endpoint URL must use secure https:// protocol.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: 'Webhook endpoint URL must not include embedded credentials.' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return { valid: false, reason: 'Webhook endpoint cannot target loopback or local/internal hosts.' };
+  }
+  // Block literal IPv4 private, loopback, and link-local ranges
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [, aStr, bStr] = ipv4Match;
+    const a = Number(aStr);
+    const b = Number(bStr);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    ) {
+      return { valid: false, reason: 'Webhook endpoint cannot target private or link-local IP addresses.' };
+    }
+  }
+  return { valid: true, normalizedUrl: parsed.toString() };
+}
+
+/**
+ * Produces a safe masked display preview for webhook bearer tokens (never exposes raw secret).
+ */
+export function maskWebhookToken(token: string): string | null {
+  const clean = String(token || '').trim();
+  if (!clean) return null;
+  if (clean.length <= 4) return '••••••••';
+  return `••••••••${clean.slice(-4)}`;
+}
+

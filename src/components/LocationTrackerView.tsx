@@ -193,7 +193,7 @@ export const LocationTrackerView: React.FC<LocationTrackerViewProps> = ({ data, 
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-display font-bold text-[var(--text-primary)]">
+            <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
               {isBn ? 'কর্মী লোকেশন ট্র্যাকার (শুধুমাত্র এমডি)' : 'Employee Location Tracker (MD Exclusive)'}
             </h1>
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono">
@@ -238,21 +238,21 @@ export const LocationTrackerView: React.FC<LocationTrackerViewProps> = ({ data, 
 
       {/* Summary KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">Tracked Employees</div>
           <div className="text-2xl font-display font-bold mt-1 tabular-nums">{latest.length}</div>
         </div>
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">Total Location Check-Ins</div>
           <div className="text-2xl font-display font-bold mt-1 tabular-nums">{history.length}</div>
         </div>
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">Latest Check-In</div>
           <div className="text-sm font-mono font-semibold mt-2 truncate">
             {history[0] ? formatDateTimeDhaka(history[0].capturedAt) : 'No pings recorded yet'}
           </div>
         </div>
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">MD Privacy Safeguard</div>
           <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mt-2">
             Active · MD Never Tracked
@@ -296,7 +296,7 @@ export const LocationTrackerView: React.FC<LocationTrackerViewProps> = ({ data, 
       </div>
 
       {/* Interactive Google Map View (when Maps key is configured) */}
-      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3">
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3">
         <div className="flex items-center justify-between text-xs">
           <div className="font-semibold flex items-center gap-1.5">
             <MapPin className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
@@ -338,7 +338,7 @@ export const LocationTrackerView: React.FC<LocationTrackerViewProps> = ({ data, 
       </div>
 
       {/* Latest Employee Positions Table */}
-      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
         <div className="px-4 py-3 border-b border-[var(--border-subtle)] text-sm font-display font-bold">
           Latest Position Per Employee ({filteredLatest.length})
         </div>
@@ -404,11 +404,11 @@ export const LocationTrackerView: React.FC<LocationTrackerViewProps> = ({ data, 
 
       {/* Full Check-In Audit History */}
       {filteredHistory.length > 0 && (
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
           <div className="px-4 py-3 border-b border-[var(--border-subtle)] text-sm font-display font-bold">
             Recent Location Check-In Log ({filteredHistory.length})
           </div>
-          <div className="divide-y divide-[var(--border-subtle)] max-h-64 overflow-y-auto text-xs">
+          <div className="divide-y divide-[var(--border-subtle)] max-h-64 overflow-y-auto no-scrollbar text-xs">
             {filteredHistory.slice(0, 50).map((item) => (
               <div key={item.id} className="px-4 py-2 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -519,7 +519,7 @@ export const NonMdLocationStatusBar: React.FC<NonMdLocationStatusBarProps> = ({
   }, [viewer.id, viewer.role, captureAndSubmit]);
 
   return (
-    <div className="mb-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-2.5 flex flex-col gap-2 text-xs no-print">
+    <div className="mb-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-2.5 flex flex-col gap-2 text-xs no-print">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <LocateFixed className="w-4 h-4 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />

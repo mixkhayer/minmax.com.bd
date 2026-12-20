@@ -542,23 +542,23 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
   return (
     <div className="space-y-6">
       {/* Header & Self-Serve OAuth Bar */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
-          <h1 className="text-xl font-display font-bold text-zinc-900 dark:text-zinc-50">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
             Document Vault &amp; Google Workspace Hub
           </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
             Self-serve OAuth 2.0 integration across Drive, Picker, Docs, Slides, Sheets, Forms, Gmail, Calendar, Meet, Tasks, Contacts, Chat &amp; Classroom.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {googleUser ? (
-            <div className="flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] text-xs">
+            <div className="flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
                 <div className="font-semibold truncate max-w-[170px]">{googleUser.displayName || 'Google User'}</div>
-                <div className="text-[11px] font-mono text-zinc-500 truncate max-w-[200px]">
+                <div className="text-[11px] font-mono text-[var(--text-secondary)] truncate max-w-[200px]">
                   {googleUser.email}
                   {accessToken && expiryMinutes !== null ? ` · ${expiryMinutes}m` : ' · Refresh needed'}
                 </div>
@@ -576,7 +576,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 type="button"
                 onClick={() => handleGoogleSignIn({ forceAccountSelect: true })}
                 disabled={isSigningIn}
-                className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 text-[11px] hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="px-2 py-1 rounded border border-[var(--border-subtle)] text-[11px] hover:bg-[var(--surface-elevated)]"
               >
                 Switch Account
               </button>
@@ -584,7 +584,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 type="button"
                 onClick={handleGoogleSignOut}
                 aria-label="Sign out of Google Workspace"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
               >
                 <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Sign Out</span>
@@ -639,7 +639,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
           <button
             type="button"
             onClick={() => setShowScopesPanel((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-zinc-300 dark:border-zinc-700 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--border-subtle)] text-xs font-medium hover:bg-[var(--surface-elevated)]"
           >
             <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
             <span>OAuth Scopes ({readyScopeCount}/12 active)</span>
@@ -650,13 +650,13 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
 
       {/* Collapsible Self-Serve OAuth Scope Inspector */}
       {showScopesPanel && (
-        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-4 space-y-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
+        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
             <div>
-              <div className="font-semibold text-zinc-900 dark:text-zinc-100">
+              <div className="font-semibold text-[var(--text-primary)]">
                 Per-Service Self-Serve OAuth Readiness &amp; Incremental Grants
               </div>
-              <div className="text-[11px] text-zinc-500 font-mono">
+              <div className="text-[11px] text-[var(--text-secondary)] font-mono">
                 Project: {FIREBASE_PROJECT_ID} · Client ID: {FIREBASE_OAUTH_CLIENT_ID || 'Managed by Firebase Auth'}
               </div>
             </div>
@@ -673,12 +673,12 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
             {scopeReport.map((item) => (
               <div
                 key={item.key}
-                className="p-2.5 rounded border border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-2"
+                className="p-2.5 rounded border border-[var(--border-subtle)] flex items-start justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <div className="font-semibold text-zinc-900 dark:text-zinc-100">{item.label}</div>
+                  <div className="font-semibold text-[var(--text-primary)]">{item.label}</div>
                   {item.enterpriseNote && (
-                    <div className="text-[10px] text-zinc-500 mt-0.5 leading-snug">{item.enterpriseNote}</div>
+                    <div className="text-[10px] text-[var(--text-secondary)] mt-0.5 leading-snug">{item.enterpriseNote}</div>
                   )}
                 </div>
                 <div className="flex flex-col items-end gap-1 shrink-0">
@@ -688,7 +688,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                         ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                         : item.status === 'partial' || item.status === 'expired'
                         ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                        : 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-400'
+                        : 'bg-[var(--surface-elevated)]0/15 text-[var(--text-secondary)]'
                     }`}
                   >
                     {item.status.replace('_', ' ')}
@@ -768,7 +768,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
                 active
                   ? 'bg-[var(--brand-primary)] text-white'
-                  : 'border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  : 'border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]'
               }`}
             >
               <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -783,14 +783,14 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Google Picker & Drive Browser */}
-            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-display font-bold">Google Picker &amp; Drive Explorer</h2>
                 <select
                   aria-label="Bind picked item to ERP module"
                   value={targetModule}
                   onChange={(e) => setTargetModule(e.target.value as ErpLinkModule)}
-                  className="px-2.5 py-1 text-xs rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="px-2.5 py-1 text-xs rounded border border-[var(--border-subtle)] bg-transparent"
                 >
                   <option value="documents">Document Vault</option>
                   <option value="sales">Sales &amp; CRM</option>
@@ -839,20 +839,20 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       setStatusMessage(`Linked folder "${picked.name}" via Google Picker.`);
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 font-semibold disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-[var(--border-subtle)] font-semibold disabled:opacity-40"
                 >
                   <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Pick Folder</span>
                 </button>
               </div>
 
-              <div className="flex gap-2 text-xs pt-2 border-t border-zinc-200 dark:border-zinc-800">
+              <div className="flex gap-2 text-xs pt-2 border-t border-[var(--border-subtle)]">
                 <input
                   type="text"
                   placeholder="Search Drive filename..."
                   value={driveSearch}
                   onChange={(e) => setDriveSearch(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="flex-1 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
                 <button
                   type="button"
@@ -871,21 +871,21 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               </div>
 
               {driveFiles.length > 0 && (
-                <div className="divide-y divide-zinc-200 dark:divide-zinc-800 max-h-56 overflow-y-auto text-xs">
+                <div className="divide-y divide-[var(--border-subtle)] max-h-56 overflow-y-auto no-scrollbar text-xs">
                   {driveFiles.map((f) => {
                     const safeHref = f.webViewLink ? sanitizeExternalWorkspaceUrl(f.webViewLink) : null;
                     return (
                       <div key={f.id} className="py-2 flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <div className="font-medium truncate">{f.name}</div>
-                          <div className="text-[10px] font-mono text-zinc-500 truncate">{f.mimeType}</div>
+                          <div className="text-[10px] font-mono text-[var(--text-secondary)] truncate">{f.mimeType}</div>
                         </div>
                         {safeHref && (
                           <a
                             href={safeHref}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 shrink-0"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] shrink-0"
                           >
                             <span>Open</span>
                             <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -899,7 +899,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
             </div>
 
             {/* Drive Folder Creation & File Upload */}
-            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 text-xs">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4 text-xs">
               <h2 className="text-sm font-display font-bold">Create Folder or Upload to Google Drive</h2>
               <div className="flex gap-2">
                 <input
@@ -907,7 +907,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   aria-label="New Drive folder name"
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
-                  className="flex-1 px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="flex-1 px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
                 <button
                   type="button"
@@ -931,21 +931,21 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 </button>
               </div>
 
-              <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
-                <div className="font-semibold text-zinc-700 dark:text-zinc-300">Upload Dispatch Spec / Manifest</div>
+              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+                <div className="font-semibold text-[var(--text-secondary)]">Upload Dispatch Spec / Manifest</div>
                 <input
                   type="text"
                   aria-label="Upload filename"
                   value={uploadSpecName}
                   onChange={(e) => setUploadSpecName(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent font-mono"
+                  className="w-full px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent font-mono"
                 />
                 <textarea
                   rows={2}
                   aria-label="Upload file content"
                   value={uploadSpecBody}
                   onChange={(e) => setUploadSpecBody(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="w-full px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
                 <button
                   type="button"
@@ -991,7 +991,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       },
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-[var(--border-subtle)] font-semibold hover:bg-[var(--surface-elevated)] disabled:opacity-40"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Upload to Drive</span>
@@ -1005,25 +1005,25 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
           </div>
 
           {/* Firestore Linked Assets */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3">
             <h2 className="text-sm font-display font-bold">Firestore Linked Workspace Index ({links.length})</h2>
             {!googleUser ? (
-              <div className="p-4 rounded border border-dashed border-zinc-300 dark:border-zinc-700 text-xs text-zinc-500">
+              <div className="p-4 rounded border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
                 Sign in with Google above to view and manage your private Firestore document index.
               </div>
             ) : links.length === 0 ? (
-              <div className="p-4 rounded border border-dashed border-zinc-300 dark:border-zinc-700 text-xs text-zinc-500">
+              <div className="p-4 rounded border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
                 No Workspace items linked yet. Use Google Picker or create a Doc, Slide Deck, Sheet, or Form.
               </div>
             ) : (
-              <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+              <div className="divide-y divide-[var(--border-subtle)]">
                 {links.map((item) => {
                   const safeHref = sanitizeSafeHttpUrl(item.webViewUrl);
                   return (
                     <div key={item.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                       <div className="min-w-0">
-                        <div className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">{item.title}</div>
-                        <div className="text-[11px] font-mono text-zinc-500 flex flex-wrap items-center gap-2 mt-0.5">
+                        <div className="font-semibold text-[var(--text-primary)] truncate">{item.title}</div>
+                        <div className="text-[11px] font-mono text-[var(--text-secondary)] flex flex-wrap items-center gap-2 mt-0.5">
                           <span className="uppercase">{item.workspaceType}</span>
                           <span>· {item.erpModule}</span>
                           <span>· {item.status}</span>
@@ -1035,7 +1035,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                             href={safeHref}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-medium"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] font-medium"
                           >
                             <span>Open</span>
                             <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -1088,17 +1088,17 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
       {activeTab === 'docs-slides' && (
         <div className="space-y-6">
           {/* ERP Database -> Google Docs API Commercial Quote & Project Brief PDF Generator */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 text-xs">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4 text-xs">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
               <div>
                 <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--brand-interactive)]">
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Google Docs API + Drive PDF Export</span>
                 </div>
-                <h2 className="text-base font-display font-bold text-zinc-900 dark:text-zinc-50 mt-0.5">
+                <h2 className="text-base font-display font-bold text-[var(--text-primary)] mt-0.5">
                   ERP Commercial Quote &amp; Project Brief PDF Generator
                 </h2>
-                <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">
+                <p className="text-[var(--text-secondary)] mt-0.5">
                   Select live ERP database records (Quotes, CRM Leads, Clients, and Product SKUs) to generate a styled Google Doc and export a ready-to-send PDF.
                 </p>
               </div>
@@ -1109,7 +1109,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   className={`px-3 py-1.5 rounded-md font-semibold border transition-colors ${
                     docGenType === 'quote'
                       ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)]'
-                      : 'border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      : 'border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]'
                   }`}
                 >
                   Commercial Quote (PDF)
@@ -1120,7 +1120,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   className={`px-3 py-1.5 rounded-md font-semibold border transition-colors ${
                     docGenType === 'project_brief'
                       ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)]'
-                      : 'border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      : 'border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]'
                   }`}
                 >
                   Project Brief (PDF)
@@ -1133,7 +1133,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               <div className="xl:col-span-6 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="block">
-                    <span className="text-zinc-500 font-medium">ERP Data Source</span>
+                    <span className="text-[var(--text-secondary)] font-medium">ERP Data Source</span>
                     <select
                       aria-label="ERP Data Source"
                       value={docSourceKind}
@@ -1142,7 +1142,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                         setDocSourceKind(next);
                         syncDraftFieldsForSource(next);
                       }}
-                      className="mt-1 w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                      className="mt-1 w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
                     >
                       <option value="quote">ERP Quote Tracker ({data.quoteTrackers.length})</option>
                       <option value="lead">CRM Sales Lead ({data.leads.length})</option>
@@ -1152,7 +1152,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
 
                   {docSourceKind === 'quote' && (
                     <label className="block">
-                      <span className="text-zinc-500 font-medium">Select ERP Quote Record</span>
+                      <span className="text-[var(--text-secondary)] font-medium">Select ERP Quote Record</span>
                       <select
                         aria-label="Select ERP Quote Record"
                         value={activeQuote?.id || ''}
@@ -1160,7 +1160,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                           setSelectedQuoteId(e.target.value);
                           syncDraftFieldsForSource('quote', e.target.value, selectedLeadId, selectedClientId);
                         }}
-                        className="mt-1 w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                        className="mt-1 w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
                       >
                         {data.quoteTrackers.map((q) => (
                           <option key={q.id} value={q.id}>
@@ -1173,7 +1173,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
 
                   {docSourceKind === 'lead' && (
                     <label className="block">
-                      <span className="text-zinc-500 font-medium">Select CRM Lead Record</span>
+                      <span className="text-[var(--text-secondary)] font-medium">Select CRM Lead Record</span>
                       <select
                         aria-label="Select CRM Lead Record"
                         value={activeLead?.id || ''}
@@ -1181,7 +1181,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                           setSelectedLeadId(e.target.value);
                           syncDraftFieldsForSource('lead', selectedQuoteId, e.target.value, selectedClientId);
                         }}
-                        className="mt-1 w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                        className="mt-1 w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
                       >
                         {data.leads.map((l) => (
                           <option key={l.id} value={l.id}>
@@ -1194,7 +1194,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
 
                   {docSourceKind === 'client' && (
                     <label className="block">
-                      <span className="text-zinc-500 font-medium">Select Client Account</span>
+                      <span className="text-[var(--text-secondary)] font-medium">Select Client Account</span>
                       <select
                         aria-label="Select Client Account"
                         value={activeClient?.id || ''}
@@ -1202,7 +1202,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                           setSelectedClientId(e.target.value);
                           syncDraftFieldsForSource('client', selectedQuoteId, selectedLeadId, e.target.value);
                         }}
-                        className="mt-1 w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                        className="mt-1 w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
                       >
                         {data.clients.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -1217,11 +1217,11 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 {/* Product SKUs Multi-Select */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-zinc-500 font-medium">
+                    <span className="text-[var(--text-secondary)] font-medium">
                       Include Engineering Products from ERP Catalog ({selectedProductIds.length} selected)
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-2 rounded border border-zinc-200 dark:border-zinc-800">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto no-scrollbar p-2 rounded border border-[var(--border-subtle)]">
                     {data.products.map((prod) => {
                       const checked = selectedProductIds.includes(prod.id);
                       return (
@@ -1230,7 +1230,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                           className={`flex items-start gap-2 p-2 rounded border cursor-pointer transition-colors ${
                             checked
                               ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)]/5'
-                              : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                              : 'border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]'
                           }`}
                         >
                           <input
@@ -1241,7 +1241,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                           />
                           <div className="min-w-0">
                             <div className="font-semibold truncate">{prod.nameEn}</div>
-                            <div className="text-[10px] font-mono text-zinc-500">{prod.sku}</div>
+                            <div className="text-[10px] font-mono text-[var(--text-secondary)]">{prod.sku}</div>
                           </div>
                         </label>
                       );
@@ -1251,37 +1251,37 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <label className="block sm:col-span-2">
-                    <span className="text-zinc-500 font-medium">Target Schedule / Dispatch</span>
+                    <span className="text-[var(--text-secondary)] font-medium">Target Schedule / Dispatch</span>
                     <input
                       type="text"
                       value={docTimelineDraft}
                       onChange={(e) => setDocTimelineDraft(e.target.value)}
-                      className="mt-1 w-full px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                      className="mt-1 w-full px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                     />
                   </label>
                   {docGenType === 'quote' && (
                     <label className="block">
-                      <span className="text-zinc-500 font-medium">Validity (Days)</span>
+                      <span className="text-[var(--text-secondary)] font-medium">Validity (Days)</span>
                       <input
                         type="number"
                         min={1}
                         max={180}
                         value={docValidityDays}
                         onChange={(e) => setDocValidityDays(Number(e.target.value) || 30)}
-                        className="mt-1 w-full px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent font-mono"
+                        className="mt-1 w-full px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent font-mono"
                       />
                     </label>
                   )}
                 </div>
 
                 <label className="block">
-                  <span className="text-zinc-500 font-medium">Commercial / Engineering Notes</span>
+                  <span className="text-[var(--text-secondary)] font-medium">Commercial / Engineering Notes</span>
                   <textarea
                     rows={2}
                     value={docNotesDraft}
                     onChange={(e) => setDocNotesDraft(e.target.value)}
                     placeholder="Optional installation constraints, payment milestones, or rack bay specs..."
-                    className="mt-1 w-full px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                    className="mt-1 w-full px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                   />
                 </label>
 
@@ -1332,7 +1332,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       type="button"
                       onClick={() => handleGoogleSignIn()}
                       disabled={isSigningIn}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-zinc-300 dark:border-zinc-700 font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--border-subtle)] font-semibold hover:bg-[var(--surface-elevated)]"
                     >
                       <span>Sign in with Google to Export</span>
                     </button>
@@ -1382,23 +1382,23 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               </div>
 
               {/* Right: Live Document Structure & Text Preview */}
-              <div className="xl:col-span-6 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-4 flex flex-col space-y-2">
-                <div className="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
+              <div className="xl:col-span-6 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-4 flex flex-col space-y-2">
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
                   <div className="min-w-0">
-                    <div className="text-[10px] font-mono uppercase text-zinc-500">
+                    <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)]">
                       Live Google Docs BatchUpdate Preview · {erpDocumentPlan.docsBatchRequests.length} API Requests
                     </div>
-                    <div className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                    <div className="font-semibold text-[var(--text-primary)] truncate">
                       {erpDocumentPlan.title}
                     </div>
                   </div>
-                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 shrink-0">
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-zinc-200 dark:bg-[var(--surface-elevated)] text-[var(--text-secondary)] shrink-0">
                     {erpDocumentPlan.pdfFilename}
                   </span>
                 </div>
                 <pre
                   data-testid="erp-doc-preview"
-                  className="whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-300 max-h-80 overflow-y-auto"
+                  className="whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-[var(--text-secondary)] max-h-80 overflow-y-auto no-scrollbar"
                 >
                   {erpDocumentPlan.previewText}
                 </pre>
@@ -1407,24 +1407,24 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3 text-xs">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 text-xs">
               <h2 className="text-sm font-display font-bold">Custom Google Doc Drafts</h2>
             <label className="block">
-              <span className="text-zinc-500">Document Title</span>
+              <span className="text-[var(--text-secondary)]">Document Title</span>
               <input
                 type="text"
                 value={docTitle}
                 onChange={(e) => setDocTitle(e.target.value)}
-                className="mt-1 w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="mt-1 w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
               />
             </label>
             <label className="block">
-              <span className="text-zinc-500">Initial Engineering Spec / SOP</span>
+              <span className="text-[var(--text-secondary)]">Initial Engineering Spec / SOP</span>
               <textarea
                 rows={3}
                 value={docBody}
                 onChange={(e) => setDocBody(e.target.value)}
-                className="mt-1 w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="mt-1 w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
               />
             </label>
             <button
@@ -1455,7 +1455,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               <span>Create Google Doc</span>
             </button>
 
-            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
               <div className="font-semibold">Read or Append Clause to Existing Doc</div>
               <div className="flex gap-2">
                 <input
@@ -1463,7 +1463,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   placeholder="Google Document ID..."
                   value={inspectDocId}
                   onChange={(e) => setInspectDocId(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent font-mono"
+                  className="flex-1 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent font-mono"
                 />
                 <button
                   type="button"
@@ -1474,7 +1474,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       setDocPreview(res);
                     })
                   }
-                  className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-semibold disabled:opacity-40"
+                  className="px-3 py-1.5 rounded border border-[var(--border-subtle)] font-semibold disabled:opacity-40"
                 >
                   Read Doc
                 </button>
@@ -1485,7 +1485,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   placeholder="Clause to append..."
                   value={appendDocText}
                   onChange={(e) => setAppendDocText(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="flex-1 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
                 <button
                   type="button"
@@ -1508,9 +1508,9 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 </button>
               </div>
               {docPreview && (
-                <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 space-y-1">
+                <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 space-y-1">
                   <div className="font-semibold">{docPreview.title}</div>
-                  <pre className="whitespace-pre-wrap font-sans text-zinc-600 dark:text-zinc-300">
+                  <pre className="whitespace-pre-wrap font-sans text-[var(--text-secondary)]">
                     {docPreview.text || '(Empty body)'}
                   </pre>
                 </div>
@@ -1518,24 +1518,24 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
             </div>
           </div>
 
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3 text-xs">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 text-xs">
             <h2 className="text-sm font-display font-bold">Google Slides Proposal Decks</h2>
             <label className="block">
-              <span className="text-zinc-500">Presentation Title</span>
+              <span className="text-[var(--text-secondary)]">Presentation Title</span>
               <input
                 type="text"
                 value={slideTitle}
                 onChange={(e) => setSlideTitle(e.target.value)}
-                className="mt-1 w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="mt-1 w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
               />
             </label>
             <label className="block">
-              <span className="text-zinc-500">Cover Slide Subtitle</span>
+              <span className="text-[var(--text-secondary)]">Cover Slide Subtitle</span>
               <input
                 type="text"
                 value={slideSubtitle}
                 onChange={(e) => setSlideSubtitle(e.target.value)}
-                className="mt-1 w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="mt-1 w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
               />
             </label>
             <button
@@ -1566,7 +1566,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               <span>Create Proposal Deck</span>
             </button>
 
-            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
               <div className="font-semibold">Inspect Existing Presentation</div>
               <div className="flex gap-2">
                 <input
@@ -1574,7 +1574,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   placeholder="Google Presentation ID..."
                   value={inspectSlideId}
                   onChange={(e) => setInspectSlideId(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent font-mono"
+                  className="flex-1 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent font-mono"
                 />
                 <button
                   type="button"
@@ -1585,15 +1585,15 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       setSlidePreview(res);
                     })
                   }
-                  className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-semibold disabled:opacity-40"
+                  className="px-3 py-1.5 rounded border border-[var(--border-subtle)] font-semibold disabled:opacity-40"
                 >
                   Inspect Deck
                 </button>
               </div>
               {slidePreview && (
-                <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
+                <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
                   <div className="font-semibold">{slidePreview.title}</div>
-                  <div className="font-mono text-zinc-500 mt-1">Total Slides: {slidePreview.slideCount}</div>
+                  <div className="font-mono text-[var(--text-secondary)] mt-1">Total Slides: {slidePreview.slideCount}</div>
                 </div>
               )}
             </div>
@@ -1606,7 +1606,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
       {activeTab === 'sheets-forms' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Google Sheets */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3 text-xs">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 text-xs">
             <h2 className="text-sm font-display font-bold">Google Sheets (BOM, Ledger &amp; Row Sync)</h2>
             <div className="flex gap-2">
               <input
@@ -1614,7 +1614,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 aria-label="New spreadsheet title"
                 value={sheetTitle}
                 onChange={(e) => setSheetTitle(e.target.value)}
-                className="flex-1 px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="flex-1 px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
               />
               <button
                 type="button"
@@ -1647,14 +1647,14 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               </button>
             </div>
 
-            <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+            <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
               <div className="flex gap-2">
                 <input
                   type="text"
                   placeholder="Spreadsheet ID..."
                   value={inspectSheetId}
                   onChange={(e) => setInspectSheetId(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent font-mono"
+                  className="flex-1 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent font-mono"
                 />
                 <button
                   type="button"
@@ -1672,7 +1672,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       setStatusMessage(`Loaded metadata & tabs for "${meta.title}".`);
                     })
                   }
-                  className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-semibold disabled:opacity-40"
+                  className="px-3 py-1.5 rounded border border-[var(--border-subtle)] font-semibold disabled:opacity-40"
                 >
                   Load Tabs
                 </button>
@@ -1685,7 +1685,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       aria-label="Select worksheet tab"
                       value={selectedSheetTab}
                       onChange={(e) => setSelectedSheetTab(e.target.value)}
-                      className="flex-1 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                      className="flex-1 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                     >
                       {sheetMeta.sheets.map((s) => (
                         <option key={s.sheetId} value={s.title}>
@@ -1706,7 +1706,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                           setSheetTable(dataRes);
                         })
                       }
-                      className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-semibold"
+                      className="px-3 py-1.5 rounded border border-[var(--border-subtle)] font-semibold"
                     >
                       Read Tab
                     </button>
@@ -1718,7 +1718,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       aria-label="Comma-separated row values to append"
                       value={newSheetRowCsv}
                       onChange={(e) => setNewSheetRowCsv(e.target.value)}
-                      className="flex-1 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent font-mono"
+                      className="flex-1 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent font-mono"
                     />
                     <button
                       type="button"
@@ -1750,18 +1750,18 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               )}
 
               {sheetTable && (
-                <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded">
+                <div className="overflow-x-auto border border-[var(--border-subtle)] rounded">
                   <table className="min-w-full text-left text-[11px]">
-                    <thead className="bg-zinc-50 dark:bg-zinc-900">
+                    <thead className="bg-[var(--surface-elevated)]">
                       <tr>
                         {sheetTable.headers.map((h, i) => (
-                          <th key={`${h}-${i}`} className="px-2 py-1.5 font-semibold border-b border-zinc-200 dark:border-zinc-800">
+                          <th key={`${h}-${i}`} className="px-2 py-1.5 font-semibold border-b border-[var(--border-subtle)]">
                             {h}
                           </th>
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
                       {sheetTable.rows.slice(0, 8).map((row, rIdx) => (
                         <tr key={rIdx}>
                           {sheetTable.headers.map((h, cIdx) => (
@@ -1773,7 +1773,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       ))}
                       {sheetTable.rows.length === 0 && (
                         <tr>
-                          <td colSpan={Math.max(1, sheetTable.headers.length)} className="px-2 py-3 text-center text-zinc-500">
+                          <td colSpan={Math.max(1, sheetTable.headers.length)} className="px-2 py-3 text-center text-[var(--text-secondary)]">
                             Header row loaded. Append data rows above.
                           </td>
                         </tr>
@@ -1786,15 +1786,15 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
           </div>
 
           {/* Google Forms */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3 text-xs">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 text-xs">
             <h2 className="text-sm font-display font-bold">Google Forms (Site Survey &amp; Intake)</h2>
             <label className="block">
-              <span className="text-zinc-500">Survey Form Title</span>
+              <span className="text-[var(--text-secondary)]">Survey Form Title</span>
               <input
                 type="text"
                 value={formTitle}
                 onChange={(e) => setFormTitle(e.target.value)}
-                className="mt-1 w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="mt-1 w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
               />
             </label>
             <button
@@ -1825,7 +1825,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               <span>Create Survey Form</span>
             </button>
 
-            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
               <div className="font-semibold">Check Form Structure &amp; Responses</div>
               <div className="flex gap-2">
                 <input
@@ -1833,7 +1833,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   placeholder="Google Form ID..."
                   value={inspectFormId}
                   onChange={(e) => setInspectFormId(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent font-mono"
+                  className="flex-1 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent font-mono"
                 />
                 <button
                   type="button"
@@ -1844,15 +1844,15 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       setFormPreview(res);
                     })
                   }
-                  className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-semibold disabled:opacity-40"
+                  className="px-3 py-1.5 rounded border border-[var(--border-subtle)] font-semibold disabled:opacity-40"
                 >
                   Load Responses
                 </button>
               </div>
               {formPreview && (
-                <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 space-y-1">
+                <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 space-y-1">
                   <div className="font-semibold">{formPreview.title}</div>
-                  <div className="font-mono text-zinc-500">
+                  <div className="font-mono text-[var(--text-secondary)]">
                     Questions: {formPreview.questionCount} · Responses: {formPreview.responseCount}
                   </div>
                 </div>
@@ -1877,7 +1877,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
           />
 
           {/* Google Contacts */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3 text-xs">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 text-xs">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-display font-bold">Google Contacts Sync</h2>
               <button
@@ -1890,7 +1890,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                     setStatusMessage(`Synced ${list.length} Google Contact(s).`);
                   })
                 }
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-semibold disabled:opacity-40"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-[var(--border-subtle)] font-semibold disabled:opacity-40"
               >
                 <Users className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Sync Contacts</span>
@@ -1898,12 +1898,12 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
             </div>
 
             {contacts.length > 0 && (
-              <div className="divide-y divide-zinc-200 dark:divide-zinc-800 max-h-52 overflow-y-auto">
+              <div className="divide-y divide-[var(--border-subtle)] max-h-52 overflow-y-auto no-scrollbar">
                 {contacts.map((c) => (
                   <div key={c.resourceName} className="py-2 flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-semibold truncate">{c.displayName}</div>
-                      <div className="text-[11px] font-mono text-zinc-500 truncate">
+                      <div className="text-[11px] font-mono text-[var(--text-secondary)] truncate">
                         {[c.organization, c.email, c.phone].filter(Boolean).join(' · ') || 'No metadata'}
                       </div>
                     </div>
@@ -1912,7 +1912,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               </div>
             )}
 
-            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
               <div className="font-semibold">Create Client or Vendor Contact</div>
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -1920,14 +1920,14 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   placeholder="First Name *"
                   value={contactGivenName}
                   onChange={(e) => setContactGivenName(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
                 <input
                   type="text"
                   placeholder="Last Name"
                   value={contactFamilyName}
                   onChange={(e) => setContactFamilyName(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -1936,14 +1936,14 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   placeholder="Email"
                   value={contactEmail}
                   onChange={(e) => setContactEmail(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
                 <input
                   type="text"
                   placeholder="Phone (+880...)"
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
-                  className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
               </div>
               <input
@@ -1951,7 +1951,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 placeholder="Company / Organization"
                 value={contactOrg}
                 onChange={(e) => setContactOrg(e.target.value)}
-                className="w-full px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="w-full px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
               />
               <button
                 type="button"
@@ -2008,7 +2008,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Google Chat */}
-            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3 text-xs">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-display font-bold">Google Chat Spaces &amp; Summary</h2>
                 <button
@@ -2022,7 +2022,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       setStatusMessage(`Loaded ${spaces.length} Google Chat space(s).`);
                     })
                   }
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 font-semibold disabled:opacity-40"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[var(--border-subtle)] font-semibold disabled:opacity-40"
                 >
                   <RefreshCw className="w-3 h-3" aria-hidden="true" />
                   <span>Load Spaces</span>
@@ -2033,7 +2033,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   aria-label="Target Chat Space"
                   value={selectedSpace}
                   onChange={(e) => setSelectedSpace(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="flex-1 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                 >
                   <option value="">Select space...</option>
                   {chatSpaces.map((s) => (
@@ -2052,19 +2052,19 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       setStatusMessage(`Summarized ${res.summary.messageCount} messages.`);
                     })
                   }
-                  className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-semibold disabled:opacity-40"
+                  className="px-3 py-1.5 rounded border border-[var(--border-subtle)] font-semibold disabled:opacity-40"
                 >
                   Summarize Space
                 </button>
               </div>
 
               {chatSummaryData && (
-                <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 space-y-1">
+                <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 space-y-1">
                   <div className="font-semibold">
                     {chatSummaryData.summary.messageCount} Messages · {chatSummaryData.summary.participants.length} Participant(s)
                   </div>
                   {chatSummaryData.summary.highlights.map((line, idx) => (
-                    <div key={idx} className="text-zinc-600 dark:text-zinc-300">
+                    <div key={idx} className="text-[var(--text-secondary)]">
                       • {line}
                     </div>
                   ))}
@@ -2076,7 +2076,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 value={chatMessageText}
                 onChange={(e) => setChatMessageText(e.target.value)}
                 placeholder="Write a dispatch or engineering update..."
-                className="w-full px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="w-full px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
               />
               <button
                 type="button"
@@ -2101,7 +2101,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
             </div>
 
             {/* Google Classroom */}
-            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3 text-xs">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-display font-bold">Google Classroom (Safety &amp; QA Training)</h2>
                 <button
@@ -2115,7 +2115,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       setStatusMessage(`Loaded ${list.length} Classroom course(s).`);
                     })
                   }
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 font-semibold disabled:opacity-40"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[var(--border-subtle)] font-semibold disabled:opacity-40"
                 >
                   <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Load Courses</span>
@@ -2128,7 +2128,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   aria-label="New Classroom course name"
                   value={newCourseName}
                   onChange={(e) => setNewCourseName(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                  className="flex-1 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                 />
                 <button
                   type="button"
@@ -2156,13 +2156,13 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               </div>
 
               {courses.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
                   <div className="flex gap-2">
                     <select
                       aria-label="Select Classroom course"
                       value={selectedCourseId}
                       onChange={(e) => setSelectedCourseId(e.target.value)}
-                      className="flex-1 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                      className="flex-1 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                     >
                       {courses.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -2179,7 +2179,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                           setCourseDetails(det);
                         })
                       }
-                      className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-semibold"
+                      className="px-3 py-1.5 rounded border border-[var(--border-subtle)] font-semibold"
                     >
                       Inspect Roster
                     </button>
@@ -2191,7 +2191,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                       aria-label="Coursework title"
                       value={newCourseWorkTitle}
                       onChange={(e) => setNewCourseWorkTitle(e.target.value)}
-                      className="flex-1 px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                      className="flex-1 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-transparent"
                     />
                     <button
                       type="button"
@@ -2219,7 +2219,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   </div>
 
                   {courseDetails && (
-                    <div className="p-2.5 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 font-mono text-[11px]">
+                    <div className="p-2.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 font-mono text-[11px]">
                       Enrolled Trainees: {courseDetails.studentCount} · Published Modules: {courseDetails.courseWork.length}
                     </div>
                   )}
@@ -2229,7 +2229,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
           </div>
 
           {/* Google Keep Enterprise Notice + Firestore Synced Engineering & Idea Notes */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3 text-xs">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 text-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h2 className="text-sm font-display font-bold">
                 Engineering Idea Notes (Google Keep Compatible · Firestore Synced)
@@ -2238,7 +2238,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 Keep REST API: Enterprise Domain Delegation Only
               </span>
             </div>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[11px] text-[var(--text-secondary)]">
               Google Keep&apos;s REST API requires Enterprise Workspace domain-wide delegation. All consumer &amp; ERP project notes below persist automatically in Firebase Firestore (`rack_project_notes`) per signed-in user.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -2248,13 +2248,13 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 aria-label="Project note title"
                 value={noteTitle}
                 onChange={(e) => setNoteTitle(e.target.value)}
-                className="px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
               />
               <select
                 aria-label="Business concern"
                 value={noteConcern}
                 onChange={(e) => setNoteConcern(e.target.value as ConcernCode)}
-                className="px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+                className="px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
               >
                 {CONCERN_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -2268,7 +2268,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 aria-label="Linked Google File ID"
                 value={noteLinkedDocId}
                 onChange={(e) => setNoteLinkedDocId(e.target.value)}
-                className="px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent font-mono"
+                className="px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent font-mono"
               />
             </div>
             <textarea
@@ -2277,7 +2277,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
               aria-label="Project note summary"
               value={noteSummary}
               onChange={(e) => setNoteSummary(e.target.value)}
-              className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent"
+              className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-transparent"
             />
             <button
               type="button"
@@ -2303,13 +2303,13 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
             </button>
 
             {notes.length > 0 && (
-              <div className="divide-y divide-zinc-200 dark:divide-zinc-800 max-h-60 overflow-y-auto pt-2">
+              <div className="divide-y divide-[var(--border-subtle)] max-h-60 overflow-y-auto no-scrollbar pt-2">
                 {notes.map((n) => (
                   <div key={n.id} className="py-2 flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-semibold text-zinc-900 dark:text-zinc-100">{n.title}</div>
-                      <p className="text-zinc-600 dark:text-zinc-300 mt-0.5">{n.summary}</p>
-                      <div className="text-[11px] font-mono text-zinc-500 mt-0.5">
+                      <div className="font-semibold text-[var(--text-primary)]">{n.title}</div>
+                      <p className="text-[var(--text-secondary)] mt-0.5">{n.summary}</p>
+                      <div className="text-[11px] font-mono text-[var(--text-secondary)] mt-0.5">
                         {n.concernCode} · {n.status}
                         {n.linkedDocId ? ` · Doc: ${n.linkedDocId}` : ''}
                       </div>
@@ -2325,7 +2325,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                             onConfirm: () => archiveRackProjectNote(n.id),
                           })
                         }
-                        className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 text-[11px] shrink-0"
+                        className="px-2 py-1 rounded border border-[var(--border-subtle)] text-[11px] shrink-0"
                       >
                         Archive
                       </button>
@@ -2346,7 +2346,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
           aria-modal="true"
           aria-label={pendingConfirm.title}
         >
-          <div className="w-full max-w-md rounded-lg bg-white dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 p-5 space-y-4">
+          <div className="w-full max-w-md rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)] p-5 space-y-4">
             <div className="flex items-start gap-2.5">
               <AlertTriangle
                 className={`w-5 h-5 shrink-0 mt-0.5 ${
@@ -2355,17 +2355,17 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                 aria-hidden="true"
               />
               <div className="space-y-1">
-                <h3 className="text-sm font-display font-bold text-zinc-900 dark:text-zinc-50">
+                <h3 className="text-sm font-display font-bold text-[var(--text-primary)]">
                   {pendingConfirm.title}
                 </h3>
-                <p className="text-xs text-zinc-600 dark:text-zinc-300">{pendingConfirm.description}</p>
+                <p className="text-xs text-[var(--text-secondary)]">{pendingConfirm.description}</p>
               </div>
             </div>
             <div className="flex justify-end gap-2 text-xs">
               <button
                 type="button"
                 onClick={() => setPendingConfirm(null)}
-                className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700"
+                className="px-3 py-1.5 rounded border border-[var(--border-subtle)]"
               >
                 Cancel
               </button>

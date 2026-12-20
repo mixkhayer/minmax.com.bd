@@ -217,7 +217,7 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
             <Warehouse className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Gazipur Store &amp; Dispatch Yard · Live QR Inventory</span>
           </div>
-          <h1 className="text-xl font-display font-bold mt-0.5">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)] mt-0.5">
             Supply Chain &amp; Rack Component QR Control
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
@@ -251,17 +251,17 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Tracked Rack SKUs</div>
           <div className="text-2xl font-mono font-bold tabular-nums mt-1">{components.length}</div>
         </div>
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Total Physical Stock</div>
           <div className="text-2xl font-mono font-bold tabular-nums text-[var(--brand-interactive)] mt-1">
             {totalUnits.toLocaleString()}
           </div>
         </div>
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)] flex items-center gap-1.5">
             <span>Low-Stock Alerts</span>
             {lowStockCount > 0 && <AlertTriangle className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />}
@@ -270,7 +270,7 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
             {lowStockCount}
           </div>
         </div>
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">QR Scan Updates</div>
           <div className="text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
             {scanEvents.length}
@@ -304,7 +304,7 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
       {showAddForm && !isReadOnly && (
         <form
           onSubmit={handleCreateComponent}
-          className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-4 text-xs"
+          className="p-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-4 text-xs"
         >
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-display font-bold">Register New Rack Component &amp; Auto-Generate QR</h2>
@@ -559,7 +559,7 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
           return (
             <article
               key={item.id}
-              className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] flex flex-col justify-between gap-4 text-xs"
+              className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] flex flex-col justify-between gap-4 text-xs"
             >
               <div className="flex items-start gap-3">
                 <button
@@ -630,7 +630,7 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
       </div>
 
       {/* Recent QR Scan Log */}
-      <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden text-xs">
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden text-xs">
         <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
           <h2 className="text-sm font-display font-bold">Recent Supply Chain QR Scans</h2>
           <span className="font-mono text-[11px] text-[var(--text-secondary)]">

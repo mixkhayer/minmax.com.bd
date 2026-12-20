@@ -1065,6 +1065,21 @@ export interface ErpDatabaseState {
   attendanceRecords?: AttendanceRecord[];
   meetings?: MeetingRecord[];
   chatMessages?: ChatMessageRecord[];
+  antigravityConfig?: {
+    webhookUrl: string;
+    active: boolean;
+    maskedToken: string | null;
+    tokenConfigured: boolean;
+    tokenSource: 'env' | 'runtime' | 'none';
+    tokenFingerprint?: string | null;
+    healthStatus: 'Connected' | 'Disconnected' | 'Pending';
+    lastPingAt?: string | null;
+    lastPingStatus?: string | null;
+    lastPingHttpStatus?: number | null;
+    lastPingLatencyMs?: number | null;
+    updatedAt?: string | null;
+    updatedBy?: string | null;
+  };
   commandMonitorLogs?: Array<{
     id: string;
     timestamp: string;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Calculator,
@@ -64,6 +64,12 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
     ...DEFAULT_COMMANDER_PROFILE,
     ...(siteSettings.commanderProfile || {}),
   };
+  useEffect(() => {
+    setCommanderImgError(false);
+  }, [commander.photoDataUrl]);
+  useEffect(() => {
+    setHeroImgError(false);
+  }, [hero.heroImageUrl]);
   const showCommanderOnHome = commander.showOnHome !== false;
   const recentNews = (siteData.newsUpdates || []).slice(0, 2);
 
@@ -128,10 +134,14 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
                 data-testid="home-hero-image"
                 src={
                   heroImgError
-                    ? '/src/assets/images/rack_manufacturing_hero_1796579579387.jpg'
+                    ? '/assets/images/rack-manufacturing-hero.webp'
                     : hero.heroImageUrl
                 }
                 alt={hero.headlineEn || 'MinMax Rack Industry Gazipur CNC steel rack fabrication plant'}
+                width={1200}
+                height={670}
+                fetchPriority="high"
+                decoding="sync"
                 referrerPolicy="no-referrer"
                 onError={() => setHeroImgError(true)}
                 className="w-full h-full object-cover"
@@ -205,13 +215,17 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
           <div className="max-w-7xl mx-auto px-4 sm:px-6">
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
               <div className="lg:col-span-4">
-                <div className="aspect-[4/5] max-h-80 mx-auto rounded-lg overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] flex items-center justify-center">
+                <div className="aspect-[4/5] max-h-80 w-full max-w-[300px] mx-auto rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] shadow-sm flex items-center justify-center">
                   {commander.photoDataUrl && !commanderImgError ? (
                     <img
                       src={commander.photoDataUrl}
                       alt={language === 'bn' ? commander.nameBn : commander.nameEn}
+                      width={400}
+                      height={500}
+                      loading="lazy"
+                      decoding="async"
                       onError={() => setCommanderImgError(true)}
-                      className="w-full h-full object-cover object-top"
+                      className="w-full h-full object-cover object-[center_18%]"
                     />
                   ) : (
                     <div className="p-6 text-center text-white space-y-3">
@@ -307,7 +321,7 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
                 <div>
                   <div className="aspect-[16/10] bg-[var(--surface-elevated)] flex items-center justify-center overflow-hidden">
                     {prod.imageUrl ? (
-                      <img src={prod.imageUrl} alt={prod.imageAlt} className="w-full h-full object-cover" />
+                      <img src={prod.imageUrl} alt={prod.imageAlt} width={600} height={375} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                     ) : (
                       <div className="p-6 text-center text-xs text-[var(--text-secondary)] space-y-1">
                         <Layers className="w-6 h-6 mx-auto text-[var(--brand-interactive)]" aria-hidden="true" />

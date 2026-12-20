@@ -344,7 +344,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
-          <h1 className="text-xl font-display font-bold flex items-center gap-2">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)] flex items-center gap-2">
             <CheckSquare className="w-5 h-5 text-[var(--brand-interactive)]" aria-hidden="true" />
             <span>Quality Control (QC/QA) · Gazipur ISO 9001:2015</span>
           </h1>
@@ -383,7 +383,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
 
       {/* KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">First-Pass Yield</div>
           <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
             {summary.firstPassYieldPct}%
@@ -393,7 +393,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
           </div>
         </div>
 
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">Avg Coating Thickness</div>
           <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-[var(--brand-interactive)]">
             {summary.coatingAvgMicrons !== null ? `${summary.coatingAvgMicrons} µm` : 'N/A'}
@@ -403,7 +403,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
           </div>
         </div>
 
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">Open NCRs</div>
           <div
             className={`mt-1 text-2xl font-mono font-bold tabular-nums ${
@@ -415,7 +415,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
           <div className="mt-1 text-[11px] text-[var(--text-secondary)]">Requires CAPA containment</div>
         </div>
 
-        <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">CAPA Closed</div>
           <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
             {summary.capaClosedCount}
@@ -425,7 +425,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
       </div>
 
       {/* Stage Yield Chart */}
-      <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3">
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3">
         <div className="text-sm font-display font-bold">Inspection Yield by Manufacturing Gate</div>
         <div className="h-56 w-full">
           <ResponsiveContainer width="100%" height={224}>
@@ -491,7 +491,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
       </div>
 
       {/* Inspection Table */}
-      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
@@ -668,7 +668,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
       {/* Create / Edit Inspection Modal */}
       {showModal && (
         <div role="dialog" aria-modal="true" aria-label="Log Quality Control Inspection" className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="w-full max-w-xl rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <h2 className="text-base font-display font-bold">
                 {editingRecord ? `Update ${editingRecord.inspectionNo}` : `Log QC Inspection (${data.activeCompanyId})`}

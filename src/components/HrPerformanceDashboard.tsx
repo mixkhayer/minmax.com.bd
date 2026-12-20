@@ -283,7 +283,7 @@ export const HrPerformanceDashboard: React.FC<HrPerformanceDashboardProps> = ({
             <h2 className="text-sm font-display font-bold">Employee KPIs &amp; Task Completion Rates</h2>
             <span className="text-[var(--text-secondary)]">Click any row to inspect history</span>
           </div>
-          <div className="overflow-x-auto max-h-96 overflow-y-auto">
+          <div className="overflow-x-auto max-h-96 overflow-y-auto no-scrollbar">
             <table className="w-full text-left border-collapse">
               <thead className="bg-[var(--surface-elevated)] text-[11px] text-[var(--text-secondary)] sticky top-0">
                 <tr>

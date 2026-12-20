@@ -51,16 +51,16 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   const copy = t(language);
   return (
     <div className="space-y-5">
-      <div className="border-b border-zinc-200 dark:border-zinc-800 pb-4">
-        <h1 className="text-xl font-display font-bold text-zinc-900 dark:text-zinc-50">
+      <div className="border-b border-[var(--border-subtle)] pb-4">
+        <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
           {copy.modules.notifications}
         </h1>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+        <p className="text-xs text-[var(--text-secondary)] mt-1">
           In-app approval alerts, delegation notices, and executive directives for {data.viewer.nameEn}.
         </p>
       </div>
 
-      <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] divide-y divide-zinc-200 dark:divide-zinc-800">
+      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] divide-y divide-[var(--border-subtle)]">
         {data.notifications.map((n) => (
           <div key={n.id} className="p-4 flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
@@ -70,10 +70,10 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 <Bell className={`w-4 h-4 mt-0.5 shrink-0 ${n.read ? 'text-zinc-400' : 'text-[var(--brand-interactive)]'}`} aria-hidden="true" />
               )}
               <div>
-                <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                <div className="text-sm font-semibold text-[var(--text-primary)]">
                   {language === 'bn' ? n.titleBn : n.titleEn}
                 </div>
-                <div className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
                   {language === 'bn' ? n.bodyBn : n.bodyEn}
                 </div>
                 <div className="text-[11px] font-mono text-zinc-400 mt-1 flex items-center gap-2">
@@ -93,7 +93,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate(n.linkModule)}
-                className="px-2.5 py-1 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="px-2.5 py-1 text-xs font-medium rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
               >
                 Open
               </button>
@@ -112,7 +112,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
           </div>
         ))}
         {data.notifications.length === 0 && (
-          <div className="p-10 text-center text-xs text-zinc-500">
+          <div className="p-10 text-center text-xs text-[var(--text-secondary)]">
             No notifications in your queue.
           </div>
         )}
@@ -317,12 +317,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <div className="border-b border-zinc-200 dark:border-zinc-800 pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div className="border-b border-[var(--border-subtle)] pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-display font-bold text-zinc-900 dark:text-zinc-50">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
             {copy.modules.settings}
           </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
             Bilingual UI, multi-currency display rates, Google Workspace OAuth scope controls, and backup controls.
           </p>
         </div>
@@ -336,7 +336,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
               activeTab === 'all'
                 ? 'bg-[var(--brand-primary)] text-white'
-                : 'border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                : 'border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]'
             }`}
           >
             <span>All Settings</span>
@@ -349,7 +349,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
               activeTab === 'general'
                 ? 'bg-[var(--brand-primary)] text-white'
-                : 'border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                : 'border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]'
             }`}
           >
             <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
@@ -363,7 +363,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
               activeTab === 'workspace-scopes'
                 ? 'bg-[var(--brand-primary)] text-white'
-                : 'border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                : 'border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]'
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
@@ -377,7 +377,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
               activeTab === 'kpi-thresholds'
                 ? 'bg-[var(--brand-primary)] text-white'
-                : 'border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                : 'border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]'
             }`}
           >
             <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
@@ -415,30 +415,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* TAB: KPI THRESHOLDS */}
       {(activeTab === 'all' || activeTab === 'kpi-thresholds') && (
-        <div className="p-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] space-y-4">
+        <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-4">
           <div>
             <h2 className="text-sm font-display font-bold">Monthly Warehouse Rack Manufacturing &amp; Scrap KPI Thresholds</h2>
-            <p className="text-xs text-zinc-500 mt-0.5">
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
               Configure production target outputs (Tons/month), maximum allowable scrap rate percentages, and delivery SLA compliance thresholds for MinMax Rack Industry Ltd.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             <label className="block space-y-1.5">
-              <span className="font-semibold text-zinc-700 dark:text-zinc-300">Target Monthly Output (Tons) *</span>
+              <span className="font-semibold text-[var(--text-secondary)]">Target Monthly Output (Tons) *</span>
               <input
                 type="number"
                 min={10}
                 max={5000}
                 value={targetOutputTons}
                 onChange={(e) => setTargetOutputTons(Number(e.target.value) || 150)}
-                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
               />
               <span className="text-[11px] text-zinc-400">Default: 150 Tons (Gazipur Plant Line 1 &amp; 2)</span>
             </label>
 
             <label className="block space-y-1.5">
-              <span className="font-semibold text-zinc-700 dark:text-zinc-300">Max Allowable Scrap Rate (%) *</span>
+              <span className="font-semibold text-[var(--text-secondary)]">Max Allowable Scrap Rate (%) *</span>
               <input
                 type="number"
                 step="0.1"
@@ -446,13 +446,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 max={10}
                 value={maxScrapRatePct}
                 onChange={(e) => setMaxScrapRatePct(Number(e.target.value) || 2.5)}
-                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
               />
               <span className="text-[11px] text-zinc-400">Target threshold: &lt; 2.5% steel wastage</span>
             </label>
 
             <label className="block space-y-1.5">
-              <span className="font-semibold text-zinc-700 dark:text-zinc-300">Target On-Time Delivery SLA (%) *</span>
+              <span className="font-semibold text-[var(--text-secondary)]">Target On-Time Delivery SLA (%) *</span>
               <input
                 type="number"
                 step="0.5"
@@ -460,17 +460,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 max={100}
                 value={targetOnTimeDeliveryPct}
                 onChange={(e) => setTargetOnTimeDeliveryPct(Number(e.target.value) || 95.0)}
-                className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 font-mono"
+                className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
               />
               <span className="text-[11px] text-zinc-400">SLA threshold: &gt; 95% punctuality</span>
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
             <button
               type="button"
               onClick={() => setShowMfgExportModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded text-xs font-semibold border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded text-xs font-semibold border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
             >
               <Download className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
               <span>Export Monthly Performance Report (PDF &amp; CSV)</span>
@@ -503,22 +503,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Manufacturing Performance Export Modal */}
       {showMfgExportModal && (
         <div role="dialog" aria-modal="true" aria-label="Manufacturing Performance Export" className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
+          <div className="w-full max-w-md rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <h2 className="text-base font-display font-bold">Monthly Manufacturing Performance Export</h2>
               <button type="button" onClick={() => setShowMfgExportModal(false)} aria-label="Close modal">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-[var(--text-secondary)]">
               Download official compliance and output reports for MinMax Rack Industry Ltd. plant operations.
             </p>
-            <div className="space-y-2 text-xs font-mono bg-zinc-50 dark:bg-zinc-900 p-3 rounded border border-zinc-200 dark:border-zinc-800">
+            <div className="space-y-2 text-xs font-mono bg-[var(--surface-elevated)] p-3 rounded border border-[var(--border-subtle)]">
               <div>Target Output: {targetOutputTons} Tons/month</div>
               <div>Max Allowable Scrap: {maxScrapRatePct}%</div>
               <div>Target Delivery SLA: {targetOnTimeDeliveryPct}%</div>
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
               <button
                 type="button"
                 onClick={() => {
@@ -548,8 +548,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {(activeTab === 'all' || activeTab === 'general') && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] space-y-2">
-              <div className="text-xs font-semibold text-zinc-500">{copy.common.language}</div>
+            <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2">
+              <div className="text-xs font-semibold text-[var(--text-secondary)]">{copy.common.language}</div>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -557,7 +557,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className={`flex-1 py-2 text-xs font-medium rounded border ${
                     language === 'en'
                       ? 'border-[var(--brand-primary)] bg-[#375F9C]/10 text-[var(--brand-interactive)]'
-                      : 'border-zinc-300 dark:border-zinc-700'
+                      : 'border-[var(--border-subtle)]'
                   }`}
                 >
                   English
@@ -568,7 +568,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className={`flex-1 py-2 text-xs font-medium rounded border ${
                     language === 'bn'
                       ? 'border-[var(--brand-primary)] bg-[#375F9C]/10 text-[var(--brand-interactive)]'
-                      : 'border-zinc-300 dark:border-zinc-700'
+                      : 'border-[var(--border-subtle)]'
                   }`}
                 >
                   বাংলা
@@ -576,13 +576,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="p-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] space-y-2">
-              <div className="text-xs font-semibold text-zinc-500">{copy.common.currency}</div>
+            <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2">
+              <div className="text-xs font-semibold text-[var(--text-secondary)]">{copy.common.currency}</div>
               <select
                 aria-label="Display Currency"
                 value={currency}
                 onChange={(e) => onChangeCurrency(e.target.value as CurrencyCode)}
-                className="w-full px-3 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               >
                 <option value="BDT">BDT (৳)</option>
                 <option value="USD">USD ($)</option>
@@ -592,8 +592,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </select>
             </div>
 
-            <div className="p-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] space-y-2">
-              <div className="text-xs font-semibold text-zinc-500">{copy.common.darkMode}</div>
+            <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2">
+              <div className="text-xs font-semibold text-[var(--text-secondary)]">{copy.common.darkMode}</div>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -601,7 +601,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className={`flex-1 py-2 text-xs font-medium rounded border ${
                     theme === 'dark'
                       ? 'border-[var(--brand-primary)] bg-[#375F9C]/10 text-[var(--brand-interactive)]'
-                      : 'border-zinc-300 dark:border-zinc-700'
+                      : 'border-[var(--border-subtle)]'
                   }`}
                 >
                   Dark Slate
@@ -612,7 +612,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className={`flex-1 py-2 text-xs font-medium rounded border ${
                     theme === 'light'
                       ? 'border-[var(--brand-primary)] bg-[#375F9C]/10 text-[var(--brand-interactive)]'
-                      : 'border-zinc-300 dark:border-zinc-700'
+                      : 'border-[var(--border-subtle)]'
                   }`}
                 >
                   Light Mode
@@ -622,8 +622,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {/* Self-Serve OAuth, Cloud Persistence & Maps Configuration Status */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
                 <h2 className="text-sm font-display font-semibold">
@@ -652,22 +652,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 space-y-1">
-                <div className="text-zinc-500">Google Cloud Project &amp; OAuth Client</div>
-                <div className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+              <div className="p-3 rounded border border-[var(--border-subtle)] space-y-1">
+                <div className="text-[var(--text-secondary)]">Google Cloud Project &amp; OAuth Client</div>
+                <div className="font-mono font-semibold text-[var(--text-primary)]">
                   {FIREBASE_PROJECT_ID}
                 </div>
-                <div className="font-mono text-[11px] text-zinc-500 truncate">
+                <div className="font-mono text-[11px] text-[var(--text-secondary)] truncate">
                   Client ID: {FIREBASE_OAUTH_CLIENT_ID || 'Configured via Firebase Auth'}
                 </div>
               </div>
 
-              <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 space-y-1">
-                <div className="text-zinc-500">Cloud Database &amp; Google Maps Platform</div>
-                <div className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+              <div className="p-3 rounded border border-[var(--border-subtle)] space-y-1">
+                <div className="text-[var(--text-secondary)]">Cloud Database &amp; Google Maps Platform</div>
+                <div className="font-mono font-semibold text-[var(--text-primary)]">
                   Firebase Firestore ({FIREBASE_DATABASE_ID})
                 </div>
-                <div className="text-[11px] font-mono text-zinc-500">
+                <div className="text-[11px] font-mono text-[var(--text-secondary)]">
                   Maps Key (`VITE_GOOGLE_MAPS_API_KEY`):{' '}
                   <span className={mapsConfigured ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600'}>
                     {mapsConfigured ? 'Configured in Environment' : 'Missing in Environment'}
@@ -676,9 +676,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="p-3 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div className="space-y-0.5">
-                <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                <div className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
                   <KeyRound className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
                   <span>
                     {googleUser
@@ -686,7 +686,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       : 'Self-Serve Google OAuth 2.0 Session: Not Connected'}
                   </span>
                 </div>
-                <div className="text-[11px] text-zinc-500">
+                <div className="text-[11px] text-[var(--text-secondary)]">
                   {sessionMeta.tokenPresent
                     ? `${activeServicesCount}/12 Workspace API services ready · In-memory session token active`
                     : 'Private credentials (`GEMINI_API_KEY`, OAuth secrets) live strictly in server environment variables (`.env`), never in browser storage.'}
@@ -705,7 +705,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   disabled={signingIn}
                   onClick={() => handleOAuthConnect({ forceAccountSelect: true })}
-                  className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-medium"
+                  className="px-3 py-1.5 rounded border border-[var(--border-subtle)] font-medium"
                 >
                   Switch Account
                 </button>
@@ -714,13 +714,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {/* Stored Exchange Rates */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
             <h2 className="text-sm font-display font-semibold mb-3">Stored Transaction Exchange Rates (Base: BDT)</h2>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
               {data.exchangeRates.map((r) => (
-                <div key={r.currency} className="p-3 rounded border border-zinc-200 dark:border-zinc-800">
-                  <div className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">{r.currency}</div>
-                  <div className="font-mono tabular-nums text-zinc-600 dark:text-zinc-400 mt-1">
+                <div key={r.currency} className="p-3 rounded border border-[var(--border-subtle)]">
+                  <div className="font-mono font-semibold text-[var(--text-primary)]">{r.currency}</div>
+                  <div className="font-mono tabular-nums text-[var(--text-secondary)] mt-1">
                     1 = ৳ {r.rateToBdt}
                   </div>
                 </div>
@@ -729,14 +729,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {/* Backup & Demo Reset */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
             <h2 className="text-sm font-display font-semibold">Resilience &amp; Backup</h2>
             <div className="flex flex-wrap items-center gap-3">
               {data.roleCapabilities.canExportData && (
                 <button
                   type="button"
                   onClick={onExportBackup}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Export Full JSON Backup</span>
@@ -748,7 +748,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => fileRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
                   >
                     <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Import JSON Backup</span>
@@ -777,16 +777,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {(activeTab === 'all' || activeTab === 'workspace-scopes') && (
         <div className="space-y-6">
           {/* OAuth Session Summary Card */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <KeyRound className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
-                  <h2 className="text-sm font-display font-bold text-zinc-900 dark:text-zinc-100">
+                  <h2 className="text-sm font-display font-bold text-[var(--text-primary)]">
                     Authorized Google API Scopes &amp; OAuth Transparency
                   </h2>
                 </div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="text-xs text-[var(--text-secondary)]">
                   {googleUser
                     ? `Signed in as ${googleUser.email} · ${activeServicesCount}/12 Workspace APIs ready${
                         sessionMeta.tokenPresent && expiryMinutes !== null
@@ -805,7 +805,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className={
                     googleUser
                       ? 'inline-flex items-center gap-1.5 px-3 py-2 rounded bg-[var(--brand-primary)] text-white font-semibold'
-                      : 'inline-flex items-center gap-2 px-3 py-2 rounded border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                      : 'inline-flex items-center gap-2 px-3 py-2 rounded border border-zinc-300 dark:border-zinc-600 bg-[var(--surface-elevated)] text-[var(--text-primary)] font-semibold hover:bg-[var(--surface-elevated)]'
                   }
                 >
                   {googleUser ? (
@@ -846,26 +846,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {/* Granted Scope List */}
-            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
-              <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+              <div className="text-xs font-semibold text-[var(--text-secondary)]">
                 Currently Authorized Google API Scopes ({sessionMeta.grantedScopes.length})
               </div>
               {sessionMeta.grantedScopes.length === 0 ? (
-                <div className="p-4 rounded border border-dashed border-zinc-300 dark:border-zinc-700 text-xs text-zinc-500">
+                <div className="p-4 rounded border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
                   0 active Google API scopes authorized in memory for this session. Click &ldquo;Sign in with Google&rdquo; above or click &ldquo;Re-authorize&rdquo; on any individual service card below (Gmail, Drive, Calendar, etc.) to grant least-privilege access.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto no-scrollbar pr-1">
                   {sessionMeta.grantedScopes.map((scopeUri) => {
                     const desc = describeWorkspaceScope(scopeUri);
                     return (
                       <div
                         key={scopeUri}
-                        className="p-2.5 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 text-xs flex items-start justify-between gap-2"
+                        className="p-2.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 text-xs flex items-start justify-between gap-2"
                       >
                         <div className="min-w-0">
-                          <div className="font-semibold text-zinc-900 dark:text-zinc-100">{desc.label}</div>
-                          <div className="font-mono text-[10px] text-zinc-500 truncate" title={desc.scope}>
+                          <div className="font-semibold text-[var(--text-primary)]">{desc.label}</div>
+                          <div className="font-mono text-[10px] text-[var(--text-secondary)] truncate" title={desc.scope}>
                             {desc.scope}
                           </div>
                         </div>
@@ -881,13 +881,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {/* Per-API Access Controls (Calendar, Gmail, Drive, Docs, Slides, etc.) */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
               <div>
-                <h2 className="text-sm font-display font-bold text-zinc-900 dark:text-zinc-100">
+                <h2 className="text-sm font-display font-bold text-[var(--text-primary)]">
                   Per-API Permissions: Re-authorize &amp; Revoke
                 </h2>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                   Re-authorize individual Google APIs (e.g., Calendar, Gmail, Drive, Docs) or revoke access tokens with confirmation.
                 </p>
               </div>
@@ -920,11 +920,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 return (
                   <div
                     key={svc.key}
-                    className="p-3.5 rounded-md border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between gap-3"
+                    className="p-3.5 rounded-md border border-[var(--border-subtle)] flex flex-col justify-between gap-3"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-sm text-zinc-900 dark:text-zinc-100">
+                        <span className="font-semibold text-sm text-[var(--text-primary)]">
                           {svc.label}
                         </span>
                         <span
@@ -937,7 +937,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 effectiveStatus === 'expired' ||
                                 effectiveStatus === 'reissue_needed'
                               ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                              : 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-400'
+                              : 'bg-[var(--surface-elevated)]0/15 text-[var(--text-secondary)]'
                           }`}
                         >
                           {effectiveStatus === 'reissue_needed'
@@ -956,7 +956,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             return (
                               <div
                                 key={sc}
-                                className="font-mono text-[10px] text-zinc-500 truncate flex items-center gap-1.5"
+                                className="font-mono text-[10px] text-[var(--text-secondary)] truncate flex items-center gap-1.5"
                                 title={sc}
                               >
                                 <span
@@ -972,12 +972,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       )}
 
                       {svc.enterpriseNote && (
-                        <div className="text-[11px] text-zinc-500 leading-snug">{svc.enterpriseNote}</div>
+                        <div className="text-[11px] text-[var(--text-secondary)] leading-snug">{svc.enterpriseNote}</div>
                       )}
                     </div>
 
                     {!isEnterpriseOnly && (
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-100 dark:border-[var(--border-subtle)]/80">
                         <button
                           type="button"
                           disabled={signingIn}
@@ -1029,12 +1029,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Confirmation Dialog for Revoking Access */}
       {pendingRevoke && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="max-w-md w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 shadow-xl">
+          <div className="max-w-md w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4 shadow-xl">
             <div className="flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
                 <h3 className="text-sm font-display font-bold">Revoke Access for {pendingRevoke.label}?</h3>
-                <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   {pendingRevoke.serviceKey
                     ? `This calls Google's token revocation endpoint (oauth2.googleapis.com/revoke) and removes ${pendingRevoke.label} scopes from your active Workspace session. You can re-issue a token for your remaining APIs or re-authorize ${pendingRevoke.label} anytime.`
                     : 'This revokes your active Google Workspace OAuth access token and signs you out of Google Workspace.'}
@@ -1045,7 +1045,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setPendingRevoke(null)}
-                className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 font-medium"
+                className="px-3 py-1.5 rounded border border-[var(--border-subtle)] font-medium"
               >
                 Cancel
               </button>

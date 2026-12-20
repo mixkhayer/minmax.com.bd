@@ -110,7 +110,7 @@ export const LogoTestSheet: React.FC<LogoTestSheetProps> = ({ data, onBackToBran
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Back to BrandKit &amp; Document Templates</span>
           </button>
-          <h1 className="text-xl font-display font-bold">
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
             MinMax Logo QA Test Sheet &amp; WCAG 2.2 AA Audit
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
