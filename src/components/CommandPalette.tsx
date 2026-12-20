@@ -21,6 +21,7 @@ const ALL_MODULES: ModuleId[] = [
   'requests',
   'audit-log',
   'brand-kit',
+  'brand-test',
   'notifications',
   'settings',
   'finance',
@@ -32,6 +33,11 @@ const ALL_MODULES: ModuleId[] = [
   'admin',
   'documents',
   'website-cms',
+  'location-tracker',
+  'meetings',
+  'chat',
+  'reports',
+  'integrations',
   ...(ENABLE_COMMAND_MONITOR ? (['command-monitor'] as ModuleId[]) : []),
 ];
 

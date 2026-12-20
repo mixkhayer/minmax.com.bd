@@ -1,16 +1,32 @@
-import React, { useState } from 'react';
-import { MeetingRecord } from '../core/types';
+import React, { useState, useEffect } from 'react';
+import { Language, MeetingRecord } from '../core/types';
 import { SanitizedEmployee } from '../core/rbac';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import { logCommandFlow } from '../core/commandMonitor';
-import { Calendar, Users, PlusCircle, ShieldCheck, CheckCircle2, AlertTriangle, Clock, MapPin, X } from 'lucide-react';
+import {
+  Calendar,
+  Users,
+  PlusCircle,
+  ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  MapPin,
+  X,
+} from 'lucide-react';
 
 interface MeetingsModuleViewProps {
   data: ErpBootstrapPayload;
+  language?: Language;
   onUpdate: (updated: ErpBootstrapPayload) => void;
 }
 
-export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({ data, onUpdate }) => {
+export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
+  data,
+  language = 'en',
+  onUpdate,
+}) => {
+  const isBn = language === 'bn';
   const viewer = data.viewer;
   const isMd = viewer.role === 'MD';
   const [meetings, setMeetings] = useState<MeetingRecord[]>([]);
@@ -23,11 +39,12 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({ data, on
   const [title, setTitle] = useState('');
   const [agenda, setAgenda] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(45);
-  const [locationOrLink, setLocationOrLink] = useState('MinMax Executive Boardroom / Secure Google Meet Space');
+  const [locationOrLink, setLocationOrLink] = useState(
+    'MinMax Executive Boardroom / Secure Google Meet Space'
+  );
   const [selectedInvitees, setSelectedInvitees] = useState<string[]>([]);
 
-  // Load meetings on mount
-  React.useEffect(() => {
+  useEffect(() => {
     loadMeetings();
   }, []);
 
@@ -36,7 +53,7 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({ data, on
       const res = await storageService.fetchMeetings();
       setMeetings(res.meetings || []);
     } catch {
-      // fallback
+      setMeetings([]);
     }
   };
 
@@ -65,16 +82,25 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({ data, on
     }
 
     if (!title.trim()) {
-      setErrorMsg('Meeting title is required.');
+      setErrorMsg(isBn ? 'মিটিংয়ের শিরোনাম আবশ্যক।' : 'Meeting title is required.');
       return;
     }
 
     setLoading(true);
     try {
+      const res = await storageService.createMeeting({
+        title: title.trim(),
+        agenda: agenda.trim(),
+        durationMinutes,
+        locationOrLink: locationOrLink.trim(),
+        invitedEmployeeIds: selectedInvitees,
+        scheduledAt: new Date().toISOString(),
+      });
+
       logCommandFlow({
         companyId: data.activeCompanyId,
         module: 'Urgent Operational & HR',
-        command: `Schedule Meeting: ${title}`,
+        command: `Schedule Meeting: ${title.trim()}`,
         initiatedBy: `${viewer.nameEn} (${viewer.role})`,
         routedTo: 'Selected Invitees',
         approvedBy: `${viewer.nameEn} (MD)`,
@@ -85,17 +111,12 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({ data, on
         reason: `Successfully scheduled invite-only executive meeting with ${selectedInvitees.length} participants.`,
       });
 
-      const res = await storageService.createMeeting({
-        title,
-        agenda,
-        durationMinutes,
-        locationOrLink,
-        invitedEmployeeIds: selectedInvitees,
-        scheduledAt: new Date().toISOString(),
-      });
-
       onUpdate(res.bootstrap);
-      setSuccessMsg('Invite-only meeting successfully scheduled and audit trail recorded.');
+      setSuccessMsg(
+        isBn
+          ? 'আমন্ত্রিত মিটিং সফলভাবে নির্ধারিত হয়েছে এবং অডিট লগ সংরক্ষিত হয়েছে।'
+          : 'Invite-only meeting successfully scheduled and audit trail recorded.'
+      );
       setShowCreateModal(false);
       setTitle('');
       setAgenda('');
@@ -107,7 +128,7 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({ data, on
       logCommandFlow({
         companyId: data.activeCompanyId,
         module: 'Urgent Operational & HR',
-        command: `Schedule Meeting: ${title}`,
+        command: `Schedule Meeting: ${title.trim()}`,
         initiatedBy: `${viewer.nameEn} (${viewer.role})`,
         routedTo: 'Managing Director (MD)',
         approvedBy: 'Failed Execution',
@@ -128,7 +149,11 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({ data, on
     try {
       const res = await storageService.attendMeeting(meeting.id);
       onUpdate(res.bootstrap);
-      setSuccessMsg(`Successfully confirmed attendance for "${meeting.title}".`);
+      setSuccessMsg(
+        isBn
+          ? `"${meeting.title}" মিটিংয়ে উপস্থিতি নিশ্চিত হয়েছে।`
+          : `Successfully confirmed attendance for "${meeting.title}".`
+      );
       await loadMeetings();
       logCommandFlow({
         companyId: data.activeCompanyId,
@@ -165,113 +190,141 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({ data, on
   const employees: SanitizedEmployee[] = Array.isArray(data.employees) ? data.employees : [];
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto px-4 py-6">
+    <div className="space-y-6">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-zinc-900 via-zinc-800 to-indigo-950 border border-zinc-800 rounded-2xl p-6 text-white shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-6 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-indigo-400 text-sm font-semibold uppercase tracking-wider mb-1">
+          <div className="flex items-center gap-2 text-[var(--brand-bright)] text-xs font-semibold uppercase tracking-wider mb-1">
             <ShieldCheck className="w-4 h-4" />
-            MinMax Executive Governance
+            {isBn ? 'মিনম্যাক্স এক্সিকিউটিভ গভর্ন্যান্স' : 'MinMax Executive Governance'}
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">Invite-Only MD Meeting Section</h1>
-          <p className="text-zinc-400 text-sm mt-1 max-w-2xl">
-            Strictly confidential executive gatherings initiated exclusively by the Managing Director (MD). Access is restricted to invited personnel only with cryptographic audit logging.
+          <h1 className="text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
+            {isBn ? 'আমন্ত্রিত এমডি মিটিং সেকশন' : 'Invite-Only MD Meeting Section'}
+          </h1>
+          <p className="text-[var(--text-secondary)] text-sm mt-1 max-w-2xl">
+            {isBn
+              ? 'শুধুমাত্র ব্যবস্থাপনা পরিচালক (MD) কর্তৃক নির্ধারিত গোপনীয় মিটিং। আমন্ত্রিত সদস্যরাই এখানে যোগ দিতে পারবেন।'
+              : 'Confidential executive gatherings initiated exclusively by the Managing Director (MD). Access is restricted to invited personnel with immutable audit logging.'}
           </p>
         </div>
         {isMd ? (
           <button
+            type="button"
             onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-4 py-2.5 rounded-xl shadow-lg transition"
+            className="flex items-center gap-2 bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-semibold px-4 py-2.5 rounded-lg shadow-sm transition shrink-0"
           >
-            <PlusCircle className="w-5 h-5" />
-            Schedule Meeting
+            <PlusCircle className="w-4 h-4" />
+            {isBn ? 'মিটিং নির্ধারণ করুন' : 'Schedule Meeting'}
           </button>
         ) : (
-          <div className="bg-zinc-800/80 border border-zinc-700/60 px-4 py-2.5 rounded-xl text-xs text-zinc-300 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-400" />
-            <span>Meeting creation restricted to Managing Director (MD) role.</span>
+          <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] px-4 py-2.5 rounded-lg text-xs text-[var(--text-secondary)] flex items-center gap-2 shrink-0">
+            <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+            <span>
+              {isBn
+                ? 'মিটিং তৈরি শুধুমাত্র MD-এর জন্য সংরক্ষিত।'
+                : 'Meeting creation restricted to Managing Director (MD) role.'}
+            </span>
           </div>
         )}
       </div>
 
       {errorMsg && (
-        <div className="bg-red-950/40 border border-red-800/60 text-red-300 px-4 py-3 rounded-xl flex items-center gap-3">
-          <AlertTriangle className="w-5 h-5 text-red-400 shrink-0" />
-          <span className="text-sm font-medium">{errorMsg}</span>
+        <div className="bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300 px-4 py-3 rounded-lg flex items-center gap-3 text-xs font-medium">
+          <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
+          <span>{errorMsg}</span>
         </div>
       )}
 
       {successMsg && (
-        <div className="bg-emerald-950/40 border border-emerald-800/60 text-emerald-300 px-4 py-3 rounded-xl flex items-center gap-3">
-          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-          <span className="text-sm font-medium">{successMsg}</span>
+        <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 px-4 py-3 rounded-lg flex items-center gap-3 text-xs font-medium">
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+          <span>{successMsg}</span>
         </div>
       )}
 
       {/* Meetings List */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {meetings.length === 0 ? (
-          <div className="col-span-full bg-zinc-900/50 border border-zinc-800/80 rounded-2xl p-12 text-center text-zinc-400">
-            <Calendar className="w-12 h-12 mx-auto mb-3 text-zinc-600" />
-            <h3 className="text-lg font-semibold text-white">No Meetings Scheduled</h3>
-            <p className="text-sm mt-1">There are no confidential meetings currently active or assigned to your profile.</p>
+          <div className="col-span-full bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-12 text-center text-[var(--text-secondary)]">
+            <Calendar className="w-10 h-10 mx-auto mb-3 opacity-50" />
+            <h3 className="text-base font-semibold text-[var(--text-primary)]">
+              {isBn ? 'কোনো মিটিং নির্ধারিত নেই' : 'No Meetings Scheduled'}
+            </h3>
+            <p className="text-xs mt-1">
+              {isBn
+                ? 'আপনার প্রোফাইলের জন্য কোনো গোপনীয় মিটিং নির্ধারিত নেই।'
+                : 'There are no confidential meetings currently active or assigned to your profile.'}
+            </p>
           </div>
         ) : (
           meetings.map((m) => {
-            const isAttendee = m.invitedEmployeeIds?.includes(viewer.id) || m.createdById === viewer.id || isMd;
+            const isAttendee =
+              m.invitedEmployeeIds?.includes(viewer.id) ||
+              m.createdById === viewer.id ||
+              isMd;
             const myAttendance = m.attendees?.find((a) => a.employeeId === viewer.id);
             return (
               <div
                 key={m.id}
-                className="bg-zinc-900 border border-zinc-800/80 rounded-2xl p-6 shadow-md hover:border-zinc-700 transition flex flex-col justify-between"
+                className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-5 shadow-sm hover:border-[var(--brand-primary)] transition flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800/60">
+                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded bg-[var(--surface-elevated)] text-[var(--brand-bright)] border border-[var(--border-subtle)]">
                       {m.status.toUpperCase()}
                     </span>
-                    <span className="text-xs text-zinc-400 flex items-center gap-1">
+                    <span className="text-xs text-[var(--text-secondary)] flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
-                      {m.durationMinutes} mins
+                      {m.durationMinutes} {isBn ? 'মিনিট' : 'mins'}
                     </span>
                   </div>
-                  <h3 className="text-lg font-bold text-white mb-2">{m.title}</h3>
-                  <p className="text-sm text-zinc-400 line-clamp-3 mb-4">{m.agenda || 'Confidential executive briefing.'}</p>
+                  <h3 className="text-base font-bold text-[var(--text-primary)] mb-1.5">
+                    {m.title}
+                  </h3>
+                  <p className="text-xs text-[var(--text-secondary)] line-clamp-3 mb-4">
+                    {m.agenda || (isBn ? 'গোপনীয় নির্বাহী ব্রিফিং।' : 'Confidential executive briefing.')}
+                  </p>
 
-                  <div className="space-y-2 text-xs text-zinc-400 border-t border-zinc-800/80 pt-4 mb-4">
+                  <div className="space-y-2 text-xs text-[var(--text-secondary)] border-t border-[var(--border-subtle)] pt-3 mb-4">
                     <div className="flex items-center gap-2">
-                      <Calendar className="w-4 h-4 text-indigo-400 shrink-0" />
+                      <Calendar className="w-3.5 h-3.5 text-[var(--brand-bright)] shrink-0" />
                       <span>{new Date(m.scheduledAt).toLocaleString()}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-indigo-400 shrink-0" />
+                      <MapPin className="w-3.5 h-3.5 text-[var(--brand-bright)] shrink-0" />
                       <span className="truncate">{m.locationOrLink}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Users className="w-4 h-4 text-indigo-400 shrink-0" />
-                      <span>{m.invitedEmployeeIds?.length || 0} Invited Attendees</span>
+                      <Users className="w-3.5 h-3.5 text-[var(--brand-bright)] shrink-0" />
+                      <span>
+                        {m.invitedEmployeeIds?.length || 0}{' '}
+                        {isBn ? 'জন আমন্ত্রিত সদস্য' : 'Invited Attendees'}
+                      </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-zinc-800/80 flex items-center justify-between">
-                  <span className="text-xs text-zinc-500">Host: {m.createdByName}</span>
+                <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--text-secondary)] truncate">
+                    {isBn ? 'আয়োজক:' : 'Host:'} {m.createdByName}
+                  </span>
                   {isAttendee ? (
                     myAttendance?.confirmed ? (
-                      <span className="text-xs font-medium bg-emerald-950 text-emerald-300 px-3 py-1.5 rounded-lg border border-emerald-800/60 flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Confirmed
+                      <span className="text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-3 py-1 rounded-md border border-emerald-500/30 flex items-center gap-1 shrink-0">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> {isBn ? 'নিশ্চিত' : 'Confirmed'}
                       </span>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => handleAttend(m)}
-                        className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition shadow"
+                        className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-semibold px-3 py-1.5 rounded-md transition shadow-sm shrink-0"
                       >
-                        Confirm & Join
+                        {isBn ? 'নিশ্চিত ও যোগ দিন' : 'Confirm & Join'}
                       </button>
                     )
                   ) : (
-                    <span className="text-xs text-red-400 bg-red-950/50 px-2.5 py-1 rounded-lg border border-red-900/60">
-                      Invite Only
+                    <span className="text-xs text-red-600 dark:text-red-400 bg-red-500/10 px-2.5 py-1 rounded-md border border-red-500/30 shrink-0">
+                      {isBn ? 'আমন্ত্রিত মাত্র' : 'Invite Only'}
                     </span>
                   )}
                 </div>
@@ -283,80 +336,101 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({ data, on
 
       {/* Create Meeting Modal (MD Only) */}
       {showCreateModal && isMd && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-xl p-6 shadow-2xl relative">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl w-full max-w-xl p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
             <button
+              type="button"
               onClick={() => setShowCreateModal(false)}
-              className="absolute top-4 right-4 text-zinc-400 hover:text-white"
+              aria-label="Close modal"
+              className="absolute top-4 right-4 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               <X className="w-5 h-5" />
             </button>
-            <h2 className="text-xl font-bold text-white mb-4">Schedule Invite-Only Meeting</h2>
+            <h2 className="text-lg font-bold text-[var(--text-primary)] mb-4">
+              {isBn ? 'নতুন আমন্ত্রিত মিটিং নির্ধারণ' : 'Schedule Invite-Only Meeting'}
+            </h2>
             <form onSubmit={handleCreateMeeting} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-zinc-400 mb-1">Meeting Title</label>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                  {isBn ? 'মিটিংয়ের শিরোনাম' : 'Meeting Title'}
+                </label>
                 <input
                   type="text"
                   required
                   value={title}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTitle(e.target.value)}
+                  onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g., Q1 Factory Expansion & Budget Review"
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg px-3.5 py-2 text-[var(--text-primary)] text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-zinc-400 mb-1">Agenda & Description</label>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                  {isBn ? 'আলোচ্যসূচি ও বিবরণ' : 'Agenda & Description'}
+                </label>
                 <textarea
                   rows={3}
                   value={agenda}
-                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setAgenda(e.target.value)}
+                  onChange={(e) => setAgenda(e.target.value)}
                   placeholder="Outline key discussion points and expected outcomes..."
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg px-3.5 py-2 text-[var(--text-primary)] text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-400 mb-1">Duration (Minutes)</label>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    {isBn ? 'সময়কাল (মিনিট)' : 'Duration (Minutes)'}
+                  </label>
                   <input
                     type="number"
+                    min={5}
                     value={durationMinutes}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDurationMinutes(Number(e.target.value))}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-indigo-500"
+                    onChange={(e) => setDurationMinutes(Number(e.target.value))}
+                    className="w-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg px-3.5 py-2 text-[var(--text-primary)] text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-400 mb-1">Location / Secure Link</label>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    {isBn ? 'স্থান / লিংক' : 'Location / Secure Link'}
+                  </label>
                   <input
                     type="text"
                     value={locationOrLink}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setLocationOrLink(e.target.value)}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-indigo-500"
+                    onChange={(e) => setLocationOrLink(e.target.value)}
+                    className="w-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg px-3.5 py-2 text-[var(--text-primary)] text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-zinc-400 mb-2">Select Invitees (Invite-Only Access)</label>
-                <div className="max-h-48 overflow-y-auto space-y-1.5 bg-zinc-800/60 border border-zinc-700 p-3 rounded-xl">
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-2">
+                  {isBn
+                    ? 'আমন্ত্রিত সদস্য নির্বাচন করুন'
+                    : 'Select Invitees (Invite-Only Access)'}
+                </label>
+                <div className="max-h-48 overflow-y-auto space-y-1 bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-2.5 rounded-lg">
                   {employees.map((emp: SanitizedEmployee) => {
                     const isSelected = selectedInvitees.includes(emp.id);
                     return (
                       <label
                         key={emp.id}
-                        className="flex items-center justify-between p-2 rounded-lg hover:bg-zinc-700/50 cursor-pointer text-xs text-white"
+                        className="flex items-center justify-between gap-2 p-2 rounded-md hover:bg-[var(--surface-card)] cursor-pointer text-xs text-[var(--text-primary)]"
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
                           <input
                             type="checkbox"
                             checked={isSelected}
-                            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                              if (e.target.checked) setSelectedInvitees([...selectedInvitees, emp.id]);
-                              else setSelectedInvitees(selectedInvitees.filter((id) => id !== emp.id));
+                            onChange={(e) => {
+                              if (e.target.checked)
+                                setSelectedInvitees([...selectedInvitees, emp.id]);
+                              else
+                                setSelectedInvitees(
+                                  selectedInvitees.filter((id) => id !== emp.id)
+                                );
                             }}
-                            className="rounded bg-zinc-900 border-zinc-700 text-indigo-600 focus:ring-indigo-500"
+                            className="rounded border-[var(--border-subtle)]"
                           />
-                          <span>{emp.nameEn}</span>
+                          <span className="truncate">{emp.nameEn}</span>
                         </div>
-                        <span className="text-zinc-400">
+                        <span className="text-[var(--text-secondary)] shrink-0">
                           {emp.positionTitleEn} ({emp.role})
                         </span>
                       </label>
@@ -365,20 +439,26 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({ data, on
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-zinc-800">
+              <div className="flex justify-end gap-2.5 pt-4 border-t border-[var(--border-subtle)]">
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-300 bg-zinc-800 hover:bg-zinc-700 transition"
+                  className="px-4 py-2 rounded-lg text-xs font-semibold text-[var(--text-primary)] bg-[var(--surface-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--surface-card)] transition"
                 >
-                  Cancel
+                  {isBn ? 'বাতিল' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   disabled={loading}
-                  className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition shadow"
+                  className="px-5 py-2 rounded-lg text-xs font-semibold text-white bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 transition shadow-sm"
                 >
-                  {loading ? 'Scheduling...' : 'Confirm & Schedule Meeting'}
+                  {loading
+                    ? isBn
+                      ? 'নির্ধারণ হচ্ছে...'
+                      : 'Scheduling...'
+                    : isBn
+                    ? 'নিশ্চিত ও নির্ধারণ করুন'
+                    : 'Confirm & Schedule Meeting'}
                 </button>
               </div>
             </form>

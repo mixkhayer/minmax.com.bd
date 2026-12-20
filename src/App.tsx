@@ -639,6 +639,10 @@ export default function App() {
                     item.id === 'admin' ||
                     item.id === 'documents' ||
                     item.id === 'hr' ||
+                    item.id === 'meetings' ||
+                    item.id === 'chat' ||
+                    item.id === 'reports' ||
+                    item.id === 'integrations' ||
                     item.id === 'command-monitor';
                   return (
                     <button
@@ -822,6 +826,7 @@ export default function App() {
                 language={language}
                 currency={currency}
                 onNavigate={(mod) => navigateApp(mod)}
+                onUpdated={handleBootstrapUpdated}
                 onOpenNewRequest={() => {
                   setShowNewRequestModal(true);
                   navigateApp('requests');
@@ -1150,19 +1155,19 @@ export default function App() {
             )}
 
             {activeModule === 'meetings' && (
-              <MeetingsModuleView data={bootstrap} onUpdate={handleBootstrapUpdated} />
+              <MeetingsModuleView data={bootstrap} language={language} onUpdate={handleBootstrapUpdated} />
             )}
 
             {activeModule === 'chat' && (
-              <LiveChatModuleView data={bootstrap} onUpdate={handleBootstrapUpdated} />
+              <LiveChatModuleView data={bootstrap} language={language} onUpdate={handleBootstrapUpdated} />
             )}
 
             {activeModule === 'reports' && (
-              <ReportsModuleView data={bootstrap} onUpdate={handleBootstrapUpdated} />
+              <ReportsModuleView data={bootstrap} language={language} onUpdate={handleBootstrapUpdated} />
             )}
 
             {activeModule === 'integrations' && (
-              <AntigravityBridgeView data={bootstrap} onUpdate={handleBootstrapUpdated} />
+              <AntigravityBridgeView data={bootstrap} language={language} onUpdate={handleBootstrapUpdated} />
             )}
           </main>
         </div>

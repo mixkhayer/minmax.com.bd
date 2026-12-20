@@ -4817,6 +4817,7 @@ async function startServer() {
       return;
     }
     const emp = db.employees.find((e) => e.id === viewer.id);
+    const dept = emp ? db.departments.find((d) => d.id === emp.departmentId) : undefined;
     const now = new Date().toISOString();
     const msg: ChatMessageRecord = {
       id: `msg-${Date.now()}`,
@@ -4824,7 +4825,7 @@ async function startServer() {
       senderId: viewer.id,
       senderName: viewer.nameEn,
       senderRole: viewer.role,
-      senderDepartment: emp?.positionTitleEn || viewer.role,
+      senderDepartment: dept ? dept.nameEn : emp?.location || viewer.role,
       senderDesignation: emp?.positionTitleEn || viewer.role,
       senderPhone: emp?.phone || '+880 1700-000000',
       senderAvatar: emp?.photoDataUrl || null,

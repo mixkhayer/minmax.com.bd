@@ -311,6 +311,9 @@ export function canAccessModule(viewer: Employee, moduleId: ModuleId): boolean {
   if (moduleId === 'brand-kit' || moduleId === 'brand-test') {
     return viewer.role === 'MD' || viewer.role === 'IT_ADMIN' || viewer.role === 'DIRECTOR';
   }
+  if (moduleId === 'integrations') {
+    return viewer.role === 'MD' || viewer.role === 'IT_ADMIN';
+  }
   return true;
 }
 
