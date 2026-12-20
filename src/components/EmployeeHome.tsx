@@ -82,7 +82,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
   const handleQuickActionApprove = async (requestId: string) => {
     setActionNotice({ progress: 30, state: 'idle', message: 'Processing MD Approval Gate...' });
     try {
-      const res = await storageService.actOnRequest(requestId, 'approve', 'MD Executive Command Fast-Track Approval');
+      await storageService.actOnRequest(requestId, 'approve', 'MD Executive Command Fast-Track Approval');
       setActionNotice({ progress: 100, state: 'done', message: 'Done: Request approved successfully at MD Gate.' });
       logCommandFlow({
         companyId: data.activeCompanyId,
@@ -142,7 +142,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
             <span>{language === 'bn' ? viewerDept?.nameBn : viewerDept?.nameEn}</span>
             <span aria-hidden="true"> · </span>
             <span>{copy.roles[viewer.role]}</span>
-            {isMd && <span className="ml-2 font-bold text-amber-400">👑 MD Executive Commander</span>}
+            {isMd && <span className="ml-2 font-bold text-amber-500 dark:text-amber-400">👑 MD Executive Commander</span>}
           </p>
           <h1 className="mt-1 text-2xl font-display font-bold text-[var(--text-primary)]">
             {language === 'bn' ? `স্বাগতম, ${viewer.nameBn}` : `Welcome back, ${viewer.nameEn}`}
@@ -154,7 +154,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
             <button
               type="button"
               onClick={onOpenNewRequest}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white transition-colors whitespace-nowrap shadow-sm"
             >
               <FilePlus2 className="w-4 h-4" aria-hidden="true" />
               <span>{language === 'bn' ? 'নতুন আবেদন' : 'New Request'}</span>
@@ -163,7 +163,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('org-chart')}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition-colors whitespace-nowrap shadow-sm"
           >
             <Network className="w-4 h-4" aria-hidden="true" />
             <span>{copy.modules['org-chart']}</span>
@@ -173,11 +173,11 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
 
       {actionNotice.state !== 'idle' && (
         <div
-          className={`p-3.5 rounded-md text-xs flex items-center gap-2.5 ${
-            actionNotice.state === 'done' ? 'bg-emerald-950/40 border border-emerald-800 text-emerald-300' : 'bg-red-950/40 border border-red-800 text-red-300'
+          className={`p-3.5 rounded-md text-xs flex items-center gap-2.5 shadow-sm ${
+            actionNotice.state === 'done' ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300'
           }`}
         >
-          {actionNotice.state === 'done' ? <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" /> : <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" />}
+          {actionNotice.state === 'done' ? <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" /> : <AlertTriangle className="w-4 h-4 shrink-0 text-red-500" />}
           <span>
             {actionNotice.progress}% {'->'} {actionNotice.message}
           </span>
@@ -186,17 +186,17 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
 
       {/* MD EXECUTIVE COMMAND VIEW (MD Role Only) */}
       {isMd && (
-        <div className="space-y-6 bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6 shadow-xl">
-          <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
+        <div className="space-y-6 bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-6 shadow-md">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-4">
             <div>
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
+              <h2 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
                 <span>👑 MD Executive Command Center</span>
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">MinMax Rack Industry Ltd. consolidated group intelligence and high-privilege oversight.</p>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">MinMax Rack Industry Ltd. consolidated group intelligence and high-privilege oversight.</p>
             </div>
             <button
               onClick={() => onNavigate('reports')}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl shadow transition"
+              className="px-4 py-2 bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-semibold rounded-lg shadow-sm transition"
             >
               Open Multi-Filter Reports
             </button>
@@ -204,75 +204,75 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
 
           {/* Top-Level KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-xl shadow">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
+            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-5 rounded-lg shadow-sm">
+              <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>Total HQ Balance</span>
-                <Building2 className="w-4 h-4 text-indigo-400" />
+                <Building2 className="w-4 h-4 text-[var(--brand-bright)]" />
               </div>
-              <div className="mt-2 text-2xl font-mono font-bold text-white">BDT {totalHqBalance.toLocaleString()}</div>
-              <span className="text-[10px] text-emerald-400 mt-1 block">Active HQ Wallet</span>
+              <div className="mt-2 text-2xl font-mono font-bold text-[var(--text-primary)]">BDT {totalHqBalance.toLocaleString()}</div>
+              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 block">Active HQ Wallet</span>
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-xl shadow">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
+            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-5 rounded-lg shadow-sm">
+              <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>Total Factory Balance</span>
-                <Factory className="w-4 h-4 text-indigo-400" />
+                <Factory className="w-4 h-4 text-[var(--brand-bright)]" />
               </div>
-              <div className="mt-2 text-2xl font-mono font-bold text-white">BDT {totalFactoryBalance.toLocaleString()}</div>
-              <span className="text-[10px] text-emerald-400 mt-1 block">Gazipur Plant Petty Cash</span>
+              <div className="mt-2 text-2xl font-mono font-bold text-[var(--text-primary)]">BDT {totalFactoryBalance.toLocaleString()}</div>
+              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 block">Gazipur Plant Petty Cash</span>
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-xl shadow">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
+            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-5 rounded-lg shadow-sm">
+              <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>Consolidated Net Position</span>
-                <Wallet className="w-4 h-4 text-emerald-400" />
+                <Wallet className="w-4 h-4 text-emerald-500" />
               </div>
-              <div className="mt-2 text-2xl font-mono font-bold text-emerald-400">BDT {consolidatedNet.toLocaleString()}</div>
-              <span className="text-[10px] text-zinc-500 mt-1 block">HQ + Factory Combined</span>
+              <div className="mt-2 text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">BDT {consolidatedNet.toLocaleString()}</div>
+              <span className="text-[10px] text-[var(--text-secondary)] mt-1 block">HQ + Factory Combined</span>
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-xl shadow">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
+            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-5 rounded-lg shadow-sm">
+              <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>Active RDR & Jobs</span>
-                <TrendingUp className="w-4 h-4 text-amber-400" />
+                <TrendingUp className="w-4 h-4 text-amber-500" />
               </div>
-              <div className="mt-2 text-2xl font-mono font-bold text-amber-400">{activeProductionCount} Jobs ({openQcCount} QC Alerts)</div>
-              <span className="text-[10px] text-zinc-500 mt-1 block">{activeLeadsCount} Marketing Leads</span>
+              <div className="mt-2 text-2xl font-mono font-bold text-amber-600 dark:text-amber-400">{activeProductionCount} Jobs ({openQcCount} QC Alerts)</div>
+              <span className="text-[10px] text-[var(--text-secondary)] mt-1 block">{activeLeadsCount} Marketing Leads</span>
             </div>
           </div>
 
           {/* Quick Action Inbox for Pending MD Approvals */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 shadow">
-            <h3 className="text-sm font-bold text-white mb-3 flex items-center justify-between">
+          <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg p-5 shadow-sm">
+            <h3 className="text-sm font-bold text-[var(--text-primary)] mb-3 flex items-center justify-between">
               <span>Pending MD Approval Gates ({pendingMdApprovals.length})</span>
-              <span className="text-xs text-indigo-400 font-normal">One-Click Executive Review</span>
+              <span className="text-xs text-[var(--brand-bright)] font-normal">One-Click Executive Review</span>
             </h3>
 
             {pendingMdApprovals.length === 0 ? (
-              <p className="text-xs text-zinc-500 py-4 text-center">No pending requests requiring MD authorization at this time.</p>
+              <p className="text-xs text-[var(--text-secondary)] py-4 text-center">No pending requests requiring MD authorization at this time.</p>
             ) : (
               <div className="space-y-3 max-h-60 overflow-y-auto">
                 {pendingMdApprovals.map((req) => (
-                  <div key={req.id} className="bg-zinc-800/80 border border-zinc-700/60 p-3.5 rounded-xl flex items-center justify-between gap-4 text-xs">
+                  <div key={req.id} className="bg-[var(--surface-card)] border border-[var(--border-subtle)] p-3.5 rounded-lg flex items-center justify-between gap-4 text-xs shadow-sm">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-white">{req.requestNumber}</span>
-                        <span className="px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 font-medium">{req.type}</span>
-                        <span className="text-zinc-400">BDT {req.amountBdt.toLocaleString()}</span>
+                        <span className="font-bold text-[var(--text-primary)]">{req.requestNumber}</span>
+                        <span className="px-2 py-0.5 rounded bg-[var(--surface-elevated)] text-[var(--brand-bright)] font-medium border border-[var(--border-subtle)]">{req.type}</span>
+                        <span className="text-[var(--text-secondary)]">BDT {req.amountBdt.toLocaleString()}</span>
                       </div>
-                      <p className="text-zinc-300 mt-1">{req.title} — Req by {req.departmentId}</p>
+                      <p className="text-[var(--text-primary)] mt-1">{req.title} — Req by {req.departmentId}</p>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         onClick={() => handleQuickActionApprove(req.id)}
-                        className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg transition"
+                        className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-md shadow-sm transition"
                       >
                         <Check className="w-3.5 h-3.5" /> Approve
                       </button>
                       <button
                         onClick={() => setRejectModalRequestId(req.id)}
-                        className="flex items-center gap-1 px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white font-semibold rounded-lg transition"
+                        className="flex items-center gap-1 px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white font-semibold rounded-md shadow-sm transition"
                       >
                         <X className="w-3.5 h-3.5" /> Reject
                       </button>
@@ -287,27 +287,27 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
 
       {/* Reject Modal with Mandatory Reason */}
       {rejectModalRequestId && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl relative">
-            <h3 className="text-lg font-bold text-white mb-2">Mandatory Rejection / Override Reason</h3>
-            <p className="text-xs text-zinc-400 mb-4">Provide a detailed justification for rejecting or overriding this request. This will be recorded permanently in the Command & Routing Monitor.</p>
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl w-full max-w-md p-6 shadow-2xl relative">
+            <h3 className="text-lg font-bold text-[var(--text-primary)] mb-2">Mandatory Rejection / Override Reason</h3>
+            <p className="text-xs text-[var(--text-secondary)] mb-4">Provide a detailed justification for rejecting or overriding this request. This will be recorded permanently in the Command & Routing Monitor.</p>
             <textarea
               rows={3}
               value={overrideReason}
               onChange={(e) => setOverrideReason(e.target.value)}
               placeholder="e.g., Exceeds department budget allocation for Q1..."
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-indigo-500 mb-4"
+              className="w-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg p-3 text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--brand-primary)] mb-4"
             />
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setRejectModalRequestId(null)}
-                className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold rounded-xl"
+                className="px-4 py-2 bg-[var(--surface-elevated)] hover:bg-[var(--surface-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] text-xs font-semibold rounded-lg"
               >
                 Cancel
               </button>
               <button
                 onClick={() => handleQuickActionReject(rejectModalRequestId)}
-                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-semibold rounded-xl"
+                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-semibold rounded-lg shadow-sm"
               >
                 Confirm Rejection
               </button>
@@ -322,7 +322,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('requests')}
-            className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+            className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-lg hover:-translate-y-1 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)] shadow-sm"
           >
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>Pending My Approval</span>
@@ -337,7 +337,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('requests')}
-            className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+            className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-lg hover:-translate-y-1 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)] shadow-sm"
           >
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>My Active Requests</span>
@@ -349,7 +349,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
             <div className="mt-1 text-xs text-[var(--text-secondary)]">Pending / Total submitted</div>
           </button>
 
-          <div className="p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]">
+          <div className="p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-lg hover:-translate-y-1 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)] shadow-sm">
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>Leave Balance &amp; KPI</span>
               <span className="font-mono text-emerald-600 dark:text-emerald-400">KPI {viewer.kpiScore}%</span>
@@ -363,7 +363,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('reports')}
-            className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-2xl hover:-translate-y-1.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+            className="text-left p-5 rounded-lg transition-all duration-300 ease-out hover:shadow-lg hover:-translate-y-1 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)] shadow-sm"
           >
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>Reports & Analytics</span>
@@ -378,7 +378,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
       {/* Bottom Grid: Announcements & Schedule */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+          <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-sm">
             <h2 className="text-sm font-semibold text-[var(--text-primary)] mb-4 flex items-center gap-2">
               <Megaphone className="w-4 h-4 text-[var(--brand-bright)]" aria-hidden="true" />
               <span>{language === 'bn' ? 'ব্যবস্থাপনা পরিচালকের ঘোষণা' : 'Executive Announcements'}</span>
