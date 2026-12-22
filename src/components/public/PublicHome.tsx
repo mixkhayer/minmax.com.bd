@@ -171,11 +171,11 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
             <div className="mt-1 text-xs text-[var(--text-secondary)]">Manufacturing in Bangladesh</div>
           </div>
           <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-            <div className="text-xs text-[var(--text-secondary)]">Quality Governance</div>
-            <div className="mt-1 text-2xl font-mono font-bold text-[var(--brand-interactive)]">
-              ISO 9001:2015
+            <div className="text-xs text-[var(--text-secondary)]">Quality, Environment &amp; Safety</div>
+            <div className="mt-1 text-lg xl:text-xl font-mono font-bold text-[var(--brand-interactive)]">
+              ISO 9001 · 14001 · 45001
             </div>
-            <div className="mt-1 text-xs text-[var(--text-secondary)]">Pre-treatment &amp; Powder Coating QC</div>
+            <div className="mt-1 text-xs text-[var(--text-secondary)]">Quality · Environmental · OHS Certified</div>
           </div>
           <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             <div className="text-xs text-[var(--text-secondary)]">Factory Live Status</div>

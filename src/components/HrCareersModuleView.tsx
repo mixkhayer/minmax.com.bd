@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { HrPerformanceDashboard } from './HrPerformanceDashboard';
 import { BiometricAttendancePanel } from './BiometricAttendancePanel';
+import { DepartmentKpiDeductionChart } from './DepartmentKpiDeductionChart';
 import { DEFAULT_CAREER_FORM_CONFIG } from '../config/company';
 import { logCommandFlow } from '../core/commandMonitor';
 import {
@@ -440,6 +441,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
       {/* TAB: PAYROLL POLICIES & BENEFIT BUILDER */}
       {tab === 'payroll-policy' && (
         <div className="space-y-6">
+          <DepartmentKpiDeductionChart data={data} theme={theme} language={language} />
           <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-4">
             <div>
               <h2 className="text-base font-display font-bold">Dynamic Custom Allowance, Deduction &amp; Bonus Builder</h2>

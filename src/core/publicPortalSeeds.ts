@@ -28,9 +28,9 @@ export const DEFAULT_COMMANDER_PROFILE: ExecutiveCommanderProfile = {
   quoteBn:
     'গাজীপুরের কারখানা থেকে গ্রাহকের গুদাম পর্যন্ত মিনম্যাক্স ফ্যামিলির প্রতিটি র‍্যাক, বিম ও প্রতিশ্রুতি একক জবাবদিহিতা ও নিখুঁত প্রকৌশল মানদণ্ডে পরিচালিত হয়।',
   bioEn:
-    'Leading MinMax Rack Industry Ltd., MinMax Corporation, MinMax Furniture, and MinMax Consumer Care under unified engineering governance, ISO 9001:2015 manufacturing discipline, and real-time ERP traceability.',
+    'Leading MinMax Rack Industry Ltd., MinMax Corporation, MinMax Furniture, and MinMax Consumer Care under unified engineering governance, ISO 9001:2015, 14001:2015 & 45001:2018 certified manufacturing discipline, and real-time ERP traceability.',
   bioBn:
-    'মিনম্যাক্স র‍্যাক ইন্ডাস্ট্রি লিমিটেড, মিনম্যাক্স কর্পোরেশন, মিনম্যাক্স ফার্নিচার এবং মিনম্যাক্স কনজিউমার কেয়ারের একক নেতৃত্ব ও আইএসও ৯০০১:২০১৫ মান-ব্যবস্থাপনা পরিচালনা করছেন।',
+    'মিনম্যাক্স র‍্যাক ইন্ডাস্ট্রি লিমিটেড, মিনম্যাক্স কর্পোরেশন, মিনম্যাক্স ফার্নিচার এবং মিনম্যাক্স কনজিউমার কেয়ারের একক নেতৃত্ব ও আইএসও ৯০০১:২০১৫, ১৪০০১:২০১৫ ও ৪৫০০১:২০১৮ মান, পরিবেশ ও নিরাপত্তা ব্যবস্থাপনা পরিচালনা করছেন।',
   photoDataUrl: null,
   showOnHome: true,
   showOnLeadership: true,
@@ -39,8 +39,8 @@ export const DEFAULT_COMMANDER_PROFILE: ExecutiveCommanderProfile = {
 
 export const DEFAULT_HEADER_CONTROL: HeaderControlConfig = {
   showTopTrustStrip: true,
-  trustStripBadgeEn: 'ISO 9001:2015 Certified · Gazipur Steel Fabrication Plant',
-  trustStripBadgeBn: 'আইএসও ৯০০১:২০১৫ সনদপ্রাপ্ত · গাজীপুর উৎপাদন কারখানা',
+  trustStripBadgeEn: 'ISO 9001:2015 · 14001:2015 · 45001:2018 Certified · Gazipur Steel Fabrication Plant',
+  trustStripBadgeBn: 'আইএসও ৯০০১:২০১৫ · ১৪০০১:২০১৫ · ৪৫০০১:২০১৮ সনদপ্রাপ্ত · গাজীপুর উৎপাদন কারখানা',
   ctaLabelEn: 'Contact Us',
   ctaLabelBn: 'যোগাযোগ করুন',
   ctaPath: '/contact',
@@ -48,8 +48,8 @@ export const DEFAULT_HEADER_CONTROL: HeaderControlConfig = {
 };
 
 export const DEFAULT_HERO_SECTION: HomeHeroSectionConfig = {
-  eyebrowEn: 'ISO 9001:2015 Certified Storage & Industrial Rack Manufacturer',
-  eyebrowBn: 'আইএসও ৯০০১:২০১৫ সনদপ্রাপ্ত ইন্ডাস্ট্রিয়াল র‍্যাক ও স্টোরেজ সিস্টেম প্রস্তুতকারক',
+  eyebrowEn: 'ISO 9001:2015, 14001:2015 & 45001:2018 Certified Rack Manufacturer',
+  eyebrowBn: 'আইএসও ৯০০১:২০১৫, ১৪০০১:২০১৫ ও ৪৫০০১:২০১৮ সনদপ্রাপ্ত র‍্যাক প্রস্তুতকারক',
   headlineEn: 'Precision Steel Storage Infrastructure Built in Gazipur for High-Density Warehouses',
   headlineBn: 'হাই-ডেনসিটি গুদামের জন্য গাজীপুরে তৈরি নিখুঁত স্টিল স্টোরেজ অবকাঠামো',
   subheadlineEn:
@@ -64,7 +64,7 @@ export const DEFAULT_HERO_SECTION: HomeHeroSectionConfig = {
   secondaryCtaPath: '/products',
   heroImageUrl: '/assets/images/rack-manufacturing-hero.webp',
   heroBadgeLocation: 'Hotapara Industrial Zone, Gazipur, Bangladesh',
-  heroBadgeIso: 'ISO 9001:2015 · EN 15512',
+  heroBadgeIso: 'ISO 9001 · 14001 · 45001 · EN 15512',
 };
 
 export const DEFAULT_FOOTER_CONTROL: FooterControlConfig = {
@@ -75,8 +75,8 @@ export const DEFAULT_FOOTER_CONTROL: FooterControlConfig = {
   showPlantAddress: true,
   showConcernsColumn: true,
   copyrightText: '2007-2026 · MinMax Family',
-  legalNoteEn: 'ISO 9001:2015 · EN 15512 Compliant',
-  legalNoteBn: 'আইএসও ৯০০১:২০১৫ · ইএন ১৫৫১২ মানদণ্ড অনুসরণকৃত',
+  legalNoteEn: 'ISO 9001:2015 · ISO 14001:2015 · ISO 45001:2018 · EN 15512 Compliant',
+  legalNoteBn: 'আইএসও ৯০০১:২০১৫ · ১৪০০১:২০১৫ · ৪৫০০১:২০১৮ · ইএন ১৫৫১২ মানদণ্ড অনুসরণকৃত',
 };
 
 export const DEFAULT_SITE_SETTINGS_EXTENSION: Partial<SiteSettings> = {
@@ -85,9 +85,9 @@ export const DEFAULT_SITE_SETTINGS_EXTENSION: Partial<SiteSettings> = {
   cncLinesCount: '4 Roll-Forming & CNC Press Brake Lines',
   powderCoatingSpec: '7-Tank Chemical Pre-Treatment · 65–85 µm Epoxy-Polyester',
   aboutMissionEn:
-    'Engineer precision, ISO 9001:2015 compliant steel storage and industrial systems in Bangladesh that multiply usable warehouse volume while safeguarding people and inventory.',
+    'Engineer precision, ISO 9001:2015 (Quality), ISO 14001:2015 (Environment), and ISO 45001:2018 (Health & Safety) compliant steel storage and industrial systems in Bangladesh that multiply usable warehouse volume while safeguarding people and inventory.',
   aboutMissionBn:
-    'বাংলাদেশে আইএসও ৯০০১:২০১৫ মানসম্মত নিখুঁত স্টিল স্টোরেজ ও ইন্ডাস্ট্রিয়াল সিস্টেম উৎপাদন করে গুদামের ধারণক্ষমতা ও কর্মস্থলের নিরাপত্তা সর্বোচ্চ পর্যায়ে উন্নীত করা।',
+    'বাংলাদেশে আইএসও ৯০০১:২০১৫ (মান), ১৪০০১:২০১৫ (পরিবেশ) ও ৪৫০০১:২০১৮ (স্বাস্থ্য ও নিরাপত্তা) মানসম্মত নিখুঁত স্টিল স্টোরেজ ও ইন্ডাস্ট্রিয়াল সিস্টেম উৎপাদন করে গুদামের ধারণক্ষমতা ও কর্মস্থলের নিরাপত্তা সর্বোচ্চ পর্যায়ে উন্নীত করা।',
   aboutVisionEn:
     'To be South Asia’s most trusted structural storage partner—connecting Gazipur precision fabrication with real-time ERP traceability across every bay installed.',
   aboutVisionBn:

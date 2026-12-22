@@ -7,11 +7,15 @@ import {
   CheckCircle2,
   Clock,
   Factory,
+  FileSpreadsheet,
+  FileText,
   Fingerprint,
+  FlaskConical,
   HelpCircle,
   MessageSquare,
   Plug,
   PlusCircle,
+  Radio,
   ScanFace,
   Send,
   Settings2,
@@ -26,6 +30,14 @@ import {
 import { KpiSalaryBreakdownModal } from './KpiSalaryBreakdownModal';
 import { BiometricSyncLogPanel } from './BiometricSyncLogPanel';
 import { BiometricConnectModal } from './BiometricConnectModal';
+import { BiometricPairingWizardModal } from './BiometricPairingWizardModal';
+import { BiometricSimulatorModal } from './BiometricSimulatorModal';
+import { TerminalPingBadge } from './TerminalPingBadge';
+import {
+  exportBiometricAttendanceCsv,
+  exportBiometricAttendancePdf,
+  resolveTerminalHealth,
+} from '../lib/biometricExport';
 import {
   DEFAULT_ATTENDANCE_POLICY,
   buildEmployeeAttendanceSummaries,
@@ -107,6 +119,9 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
   const [showConnectModal, setShowConnectModal] = useState(false);
   const [connectTargetDevice, setConnectTargetDevice] = useState<BiometricDevice | null>(null);
   const [connectInitialTab, setConnectInitialTab] = useState<'device' | 'webhook' | 'test'>('device');
+  const [showPairingWizard, setShowPairingWizard] = useState(false);
+  const [showSimulatorModal, setShowSimulatorModal] = useState(false);
+  const [simulatorTargetDevice, setSimulatorTargetDevice] = useState<BiometricDevice | null>(null);
 
   // Filters & progressive disclosure (zero nested scrollbars)
   const [filter, setFilter] = useState<LogFilter>('all');
@@ -435,6 +450,29 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
             {isAuthorized && (
               <button
                 type="button"
+                onClick={() => setShowPairingWizard(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition shadow-sm"
+              >
+                <Radio className="w-4 h-4" />
+                {isBn ? 'পেয়ারিং উইজার্ড' : 'Pairing Wizard'}
+              </button>
+            )}
+            {isAuthorized && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSimulatorTargetDevice(devices[0] || null);
+                  setShowSimulatorModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-amber-950 bg-amber-400 hover:bg-amber-300 transition shadow-sm"
+              >
+                <FlaskConical className="w-4 h-4" />
+                {isBn ? 'স্ক্যান সিমুলেটর' : 'Scan Simulator'}
+              </button>
+            )}
+            {isAuthorized && (
+              <button
+                type="button"
                 onClick={() => {
                   setConnectTargetDevice(null);
                   setConnectInitialTab('device');
@@ -544,15 +582,12 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                       </p>
                     </div>
                   </div>
-                  <span
-                    className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded border ${
-                      dev.status === 'online'
-                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                        : 'bg-slate-500/10 text-slate-600 border-slate-500/30'
-                    }`}
-                  >
-                    {dev.status}
-                  </span>
+                  <TerminalPingBadge
+                    state={resolveTerminalHealth(dev).state}
+                    lastHeartbeatAt={dev.lastSyncAt || null}
+                    isBn={isBn}
+                    compact
+                  />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -566,13 +601,26 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] border-t border-[var(--border-subtle)] pt-2.5">
-                  <span className="tabular-nums">
-                    Shift: <strong className="text-[var(--text-primary)]">{dev.shiftStart}</strong> (+{dev.graceMinutes}m)
-                  </span>
-                  <span className="tabular-nums font-semibold text-[var(--brand-interactive)]">
-                    {devPunchCount} {isBn ? 'টি পাঞ্চ' : 'logs'}
-                  </span>
+                <div className="flex flex-col gap-1 text-[11px] text-[var(--text-secondary)] border-t border-[var(--border-subtle)] pt-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="tabular-nums">
+                      Shift: <strong className="text-[var(--text-primary)]">{dev.shiftStart}</strong> (+{dev.graceMinutes}m)
+                    </span>
+                    <span className="tabular-nums font-semibold text-[var(--brand-interactive)]">
+                      {devPunchCount} {isBn ? 'টি পাঞ্চ' : 'logs'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] font-mono tabular-nums opacity-85">
+                    {isBn ? 'লাস্ট হার্টবিট:' : 'Last heartbeat:'}{' '}
+                    {dev.lastSyncAt
+                      ? new Date(dev.lastSyncAt).toLocaleString('en-GB', {
+                          month: 'short',
+                          day: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : '—'}
+                  </div>
                 </div>
 
                 {isAuthorized && (
@@ -610,7 +658,19 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
       </section>
 
       {subView === 'sync-log' ? (
-        <BiometricSyncLogPanel language={language} isAuthorized={isAuthorized} />
+        <BiometricSyncLogPanel
+          language={language}
+          isAuthorized={isAuthorized}
+          onOpenPairingWizard={isAuthorized ? () => setShowPairingWizard(true) : undefined}
+          onOpenSimulator={
+            isAuthorized
+              ? () => {
+                  setSimulatorTargetDevice(devices[0] || null);
+                  setShowSimulatorModal(true);
+                }
+              : undefined
+          }
+        />
       ) : (
       <>
       {/* Bento KPI Strip */}
@@ -689,6 +749,48 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
               <option value="HQ">Uttara HQ</option>
               <option value="FACTORY">Gazipur Factory</option>
             </select>
+            {isAuthorized && (
+              <>
+                <button
+                  type="button"
+                  disabled={visibleRecords.length === 0}
+                  onClick={() => {
+                    const { fileName, rowCount } = exportBiometricAttendanceCsv(
+                      visibleRecords,
+                      data.employees
+                    );
+                    setNotice(
+                      isBn
+                        ? `হাজিরা CSV ডাউনলোড হয়েছে: ${fileName} (${rowCount}টি রেকর্ড)`
+                        : `Exported ${fileName} (${rowCount} attendance records).`
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  disabled={visibleRecords.length === 0}
+                  onClick={() => {
+                    const { fileName, rowCount, pageCount } = exportBiometricAttendancePdf(
+                      visibleRecords,
+                      data.employees
+                    );
+                    setNotice(
+                      isBn
+                        ? `হাজিরা PDF ডাউনলোড হয়েছে: ${fileName} (${rowCount}টি রেকর্ড, ${pageCount} পৃষ্ঠা)`
+                        : `Exported ${fileName} (${rowCount} records, ${pageCount} page(s)).`
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 disabled:opacity-50"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  PDF
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -1124,6 +1226,43 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
             onUpdated(updated);
             setNotice(message);
           }}
+        />
+      )}
+
+      {/* Guided Hardware Pairing Wizard Modal */}
+      {showPairingWizard && (
+        <BiometricPairingWizardModal
+          open={showPairingWizard}
+          onClose={() => setShowPairingWizard(false)}
+          language={language}
+          devices={devices}
+          defaultLocation={locationFilter === 'FACTORY' ? 'FACTORY' : 'HQ'}
+          onUpdated={(updated, message) => {
+            onUpdated(updated);
+            setNotice(message);
+          }}
+          onOpenSyncLog={() => setSubView('sync-log')}
+          onOpenSimulator={(dev) => {
+            setSimulatorTargetDevice(dev);
+            setShowSimulatorModal(true);
+          }}
+        />
+      )}
+
+      {/* Biometric Scan Payload Simulator Modal */}
+      {showSimulatorModal && (
+        <BiometricSimulatorModal
+          open={showSimulatorModal}
+          onClose={() => setShowSimulatorModal(false)}
+          language={language}
+          devices={devices}
+          employees={data.employees}
+          initialDevice={simulatorTargetDevice}
+          onUpdated={(updated, message) => {
+            onUpdated(updated);
+            setNotice(message);
+          }}
+          onOpenSyncLog={() => setSubView('sync-log')}
         />
       )}
 

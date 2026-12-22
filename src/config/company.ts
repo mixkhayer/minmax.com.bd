@@ -90,7 +90,7 @@ export const DEFAULT_COMPANY_PROFILE: CompanyProfileConfig = {
   projectsDiscrepancyNote:
     'Legacy minmax.com.bd lists 1,600+ projects on Home and 1,400+ on About. Single editable field defaulted to 1,600+ for MD/Marketing verification.',
   yearsExperience: '16+',
-  isoCertification: 'ISO 9001:2015 Certified',
+  isoCertification: 'ISO 9001:2015 · 14001:2015 · 45001:2018 Certified',
   countriesServed: '14+',
   hqAddress: 'House # 06, Road # 11, Sector # 12, Uttara, Dhaka – 1230, Bangladesh',
   factoryAddress: 'Hotapara, Gazipur, Dhaka, Bangladesh',
@@ -141,7 +141,7 @@ export const DEFAULT_BRAND_KIT: BrandKitConfig = {
   logoIconUrl: LOGO_BRAND_ASSETS.faviconSvg,
   logoNeedsUploadNotice: false,
   colors: { ...DEFAULT_LOGO_PALETTE },
-  documentHeaderText: 'MINMAX FAMILY · MinMax Rack Industry Ltd. (ISO 9001:2015 Certified)',
+  documentHeaderText: 'MINMAX FAMILY · MinMax Rack Industry Ltd. (ISO 9001:2015 · 14001:2015 · 45001:2018 Certified)',
   documentFooterText: 'HQ: House # 06, Road # 11, Sector # 12, Uttara, Dhaka-1230 | Factory: Hotapara, Gazipur | +880 1955 576980 | info@minmaxbd.net',
   templates: DEFAULT_DOCUMENT_TEMPLATES,
 };

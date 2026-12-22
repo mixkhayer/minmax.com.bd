@@ -6,7 +6,10 @@ import {
   ChevronDown,
   ChevronUp,
   Factory,
+  FileSpreadsheet,
+  FileText,
   Fingerprint,
+  FlaskConical,
   Radio,
   RefreshCw,
   RotateCcw,
@@ -19,15 +22,24 @@ import {
 } from 'lucide-react';
 import { AttendanceStatus, BiometricLocation, BiometricSyncLogEntry, Language } from '../core/types';
 import { storageService } from '../services/storageService';
+import {
+  buildSyncDeduplicationReport,
+  exportBiometricSyncCsv,
+  exportBiometricSyncPdf,
+} from '../lib/biometricExport';
 
 interface BiometricSyncLogPanelProps {
   language: Language;
   isAuthorized: boolean;
+  onOpenPairingWizard?: () => void;
+  onOpenSimulator?: () => void;
 }
 
 export const BiometricSyncLogPanel: React.FC<BiometricSyncLogPanelProps> = ({
   language,
   isAuthorized,
+  onOpenPairingWizard,
+  onOpenSimulator,
 }) => {
   const isBn = language === 'bn';
   const [logs, setLogs] = useState<BiometricSyncLogEntry[]>([]);
@@ -46,9 +58,12 @@ export const BiometricSyncLogPanel: React.FC<BiometricSyncLogPanelProps> = ({
   const [dateTo, setDateTo] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [recentArrivalIds, setRecentArrivalIds] = useState<Record<string, boolean>>({});
 
   const wsRef = useRef<WebSocket | null>(null);
   const retryTimerRef = useRef<number | null>(null);
+  const glowTimersRef = useRef<Map<string, number>>(new Map());
   const mountedRef = useRef(true);
 
   const loadLogs = useCallback(async () => {
@@ -97,6 +112,21 @@ export const BiometricSyncLogPanel: React.FC<BiometricSyncLogPanelProps> = ({
             const deduped = prev.filter((item) => item.id !== incoming.id);
             return [incoming, ...deduped].slice(0, 150);
           });
+          setRecentArrivalIds((prev) => ({ ...prev, [incoming.id]: true }));
+          const prevTimer = glowTimersRef.current.get(incoming.id);
+          if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+          const clearTimer = window.setTimeout(() => {
+            glowTimersRef.current.delete(incoming.id);
+            if (mountedRef.current) {
+              setRecentArrivalIds((prev) => {
+                if (!prev[incoming.id]) return prev;
+                const copy = { ...prev };
+                delete copy[incoming.id];
+                return copy;
+              });
+            }
+          }, 4500);
+          glowTimersRef.current.set(incoming.id, clearTimer);
         }
       } catch {
         // ignore malformed frames
@@ -125,6 +155,10 @@ export const BiometricSyncLogPanel: React.FC<BiometricSyncLogPanelProps> = ({
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);
       }
+      for (const timer of glowTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      glowTimersRef.current.clear();
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
@@ -203,6 +237,49 @@ export const BiometricSyncLogPanel: React.FC<BiometricSyncLogPanelProps> = ({
     setDateTo('');
   };
 
+  const dedupReport = useMemo(
+    () => buildSyncDeduplicationReport(filteredLogs),
+    [filteredLogs]
+  );
+
+  const dedupRowMap = useMemo(() => {
+    const m = new Map<string, { isDuplicate: boolean; occurrence: number }>();
+    for (const r of dedupReport.rows) {
+      m.set(r.entry.id, { isDuplicate: r.isDuplicate, occurrence: r.occurrence });
+    }
+    return m;
+  }, [dedupReport]);
+
+  const filterSummaryText = [
+    terminalFilter !== 'ALL' ? terminalFilter : null,
+    locationFilter !== 'ALL' ? locationFilter : null,
+    methodFilter !== 'ALL' ? methodFilter : null,
+    statusFilter !== 'ALL' ? statusFilter : null,
+    scanStatusFilter !== 'ALL' ? scanStatusFilter : null,
+    dateFrom || dateTo ? `${dateFrom || '*'}..${dateTo || '*'}` : null,
+    searchQuery.trim() ? `"${searchQuery.trim()}"` : null,
+  ]
+    .filter(Boolean)
+    .join(', ') || 'All';
+
+  const handleExportCsv = () => {
+    const { fileName, report } = exportBiometricSyncCsv(filteredLogs, filterSummaryText);
+    setExportNotice(
+      isBn
+        ? `CSV ডাউনলোড হয়েছে: ${fileName} (${report.totalPayloads}টি পেলোড, ${report.duplicatePayloads}টি ডুপ্লিকেট ফ্ল্যাগড)`
+        : `Exported ${fileName} — ${report.totalPayloads} payloads (${report.uniquePunches} unique, ${report.duplicatePayloads} duplicates flagged).`
+    );
+  };
+
+  const handleExportPdf = () => {
+    const { fileName, report, pageCount } = exportBiometricSyncPdf(filteredLogs, filterSummaryText);
+    setExportNotice(
+      isBn
+        ? `PDF রিপোর্ট ডাউনলোড হয়েছে: ${fileName} (${pageCount} পৃষ্ঠা, ${report.duplicatePayloads}টি ডুপ্লিকেট)`
+        : `Exported ${fileName} — ${pageCount} page(s), ${report.totalPayloads} payloads (${report.duplicatePayloads} duplicates flagged).`
+    );
+  };
+
   const stats = useMemo(() => {
     const hqCount = logs.filter((l) => l.location === 'HQ').length;
     const facCount = logs.filter((l) => l.location === 'FACTORY').length;
@@ -269,18 +346,75 @@ export const BiometricSyncLogPanel: React.FC<BiometricSyncLogPanelProps> = ({
               : 'Displays live incoming fingerprint and face scan payloads pushed from Uttara HQ & Gazipur Factory terminals (device tokens are never exposed).'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadLogs()}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-card)] shrink-0"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          {isBn ? 'রিফ্রেশ' : 'Refresh Logs'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onOpenPairingWizard && (
+            <button
+              type="button"
+              onClick={onOpenPairingWizard}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition shadow-sm"
+            >
+              <Radio className="w-3.5 h-3.5" />
+              {isBn ? 'টার্মিনাল পেয়ার করুন' : 'Pair Terminal'}
+            </button>
+          )}
+          {onOpenSimulator && (
+            <button
+              type="button"
+              onClick={onOpenSimulator}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-amber-950 bg-amber-400 hover:bg-amber-300 transition shadow-sm"
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              {isBn ? 'স্ক্যান সিমুলেট করুন' : 'Simulate Scan'}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={filteredLogs.length === 0}
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 shrink-0"
+            title="Download terminal payloads & deduplication report as CSV"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            CSV
+          </button>
+          <button
+            type="button"
+            disabled={filteredLogs.length === 0}
+            onClick={handleExportPdf}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 disabled:opacity-50 shrink-0"
+            title="Download terminal payloads & deduplication report as PDF"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadLogs()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-card)] shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            {isBn ? 'রিফ্রেশ' : 'Refresh Logs'}
+          </button>
+        </div>
       </div>
 
+      {exportNotice && (
+        <div
+          role="status"
+          className="p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 text-xs flex items-center justify-between gap-2"
+        >
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+            {exportNotice}
+          </span>
+          <button type="button" onClick={() => setExportNotice(null)} aria-label="Dismiss export message">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Summary Counters */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
         <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Uttara HQ</div>
           <div className="text-xl font-mono font-bold tabular-nums text-sky-600 dark:text-sky-400 mt-0.5">
@@ -305,10 +439,16 @@ export const BiometricSyncLogPanel: React.FC<BiometricSyncLogPanelProps> = ({
             {stats.faceCount}
           </div>
         </div>
-        <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] col-span-2 md:col-span-1">
+        <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">{isBn ? 'প্রত্যাখ্যাত পেলোড' : 'Rejected Payloads'}</div>
           <div className="text-xl font-mono font-bold tabular-nums text-rose-600 dark:text-rose-400 mt-0.5">
             {stats.rejectedCount}
+          </div>
+        </div>
+        <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+          <div className="text-[var(--text-secondary)]">{isBn ? 'ডুপ্লিকেট ফ্ল্যাগড' : 'Duplicates Flagged'}</div>
+          <div className="text-xl font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-0.5">
+            {dedupReport.duplicatePayloads}
           </div>
         </div>
       </div>
@@ -522,11 +662,27 @@ export const BiometricSyncLogPanel: React.FC<BiometricSyncLogPanelProps> = ({
           <div className="divide-y divide-[var(--border-subtle)]">
             {displayedLogs.map((entry) => {
               const isExpanded = expandedId === entry.id;
+              const isFresh = Boolean(recentArrivalIds[entry.id]);
+              const arrivalClass = isFresh
+                ? entry.status === 'rejected'
+                  ? 'mm-sync-arrive-rejected'
+                  : entry.evaluatedStatus === 'Late'
+                  ? 'mm-sync-arrive-late'
+                  : 'mm-sync-arrive-accepted'
+                : '';
               return (
-                <div key={entry.id} className="p-4 hover:bg-[var(--surface-elevated)]/40 transition">
+                <div
+                  key={entry.id}
+                  className={`p-4 hover:bg-[var(--surface-elevated)]/40 transition-colors duration-300 ${arrivalClass}`}
+                >
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
+                        {isFresh && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-500 text-white shadow-sm animate-pulse">
+                            LIVE
+                          </span>
+                        )}
                         {entry.status === 'accepted' ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35">
                             <CheckCircle2 className="w-3 h-3" />
@@ -557,6 +713,16 @@ export const BiometricSyncLogPanel: React.FC<BiometricSyncLogPanelProps> = ({
                         <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-slate-500/10 text-[var(--text-secondary)]">
                           {entry.source}
                         </span>
+                        {entry.payloadPreview?.simulated === true && (
+                          <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/35">
+                            SIM
+                          </span>
+                        )}
+                        {dedupRowMap.get(entry.id)?.isDuplicate && (
+                          <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/35">
+                            DUP #{dedupRowMap.get(entry.id)?.occurrence}
+                          </span>
+                        )}
                       </div>
 
                       <div className="text-[var(--text-primary)]">

@@ -5,8 +5,11 @@ import {
   AttendanceDecision,
   AttendancePolicyConfig,
   AttendanceRecord,
+  AttendanceStatus,
   AuditLogEntry,
   BiometricDevice,
+  BiometricLocation,
+  BiometricMethod,
   BiometricSyncLogEntry,
   BlogArticle,
   BrandKitConfig,
@@ -1618,6 +1621,76 @@ export const storageService = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  async verifyBiometricGatewayToken(payload: {
+    token: string;
+  }): Promise<{
+    ok: boolean;
+    verified: boolean;
+    tokenConfigured: boolean;
+    tokenSource: 'env' | 'runtime' | 'none';
+    maskedToken: string | null;
+    verifiedAt: string;
+    reason: string;
+  }> {
+    return apiFetch('/api/hr/biometric-gateway-verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async simulateBiometricScan(payload: {
+    deviceId?: string;
+    location?: BiometricLocation;
+    employeeId?: string;
+    method?: BiometricMethod;
+    date?: string;
+    punchIn?: string;
+    punchOut?: string;
+    batchMode?: boolean;
+    invalidEmployeeTest?: boolean;
+  }): Promise<{
+    ok: boolean;
+    dispatched: number;
+    connectedClients: number;
+    results: Array<{
+      status: 'accepted' | 'rejected';
+      deviceCode: string;
+      location: BiometricLocation;
+      method: BiometricMethod;
+      employeeCode: string;
+      employeeName: string;
+      evaluatedStatus: AttendanceStatus | 'Rejected';
+      lateMinutes: number;
+      latencyMs: number;
+      reason?: string;
+      syncLogId: string;
+    }>;
+    bootstrap: ErpBootstrapPayload;
+  }> {
+    return apiFetch('/api/hr/biometric-simulate-scan', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async fetchBiometricHealth(): Promise<{
+    checkedAt: string;
+    wsClients: number;
+    terminals: Array<{
+      deviceId: string;
+      deviceCode: string;
+      deviceName: string;
+      location: 'HQ' | 'FACTORY';
+      state: 'online' | 'intermittent' | 'offline';
+      lastHeartbeatAt: string | null;
+      secondsSinceHeartbeat: number | null;
+      lastLatencyMs: number | null;
+      totalSyncCount: number;
+    }>;
+  }> {
+    return apiFetch('/api/hr/biometric-health');
   },
 
   async testBiometricDevice(deviceId: string): Promise<{
