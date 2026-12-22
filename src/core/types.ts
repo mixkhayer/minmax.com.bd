@@ -71,7 +71,8 @@ export type ModuleId =
   | 'chat'
   | 'reports'
   | 'integrations'
-  | 'users-rbac';
+  | 'users-rbac'
+  | 'cctv-monitor';
 
 export interface BaseEntity {
   id: string;
@@ -1066,6 +1067,14 @@ export interface ErpDatabaseState {
   biometricDevices?: BiometricDevice[];
   attendancePolicy?: AttendancePolicyConfig;
   biometricSyncLogs?: BiometricSyncLogEntry[];
+  cctvCameras?: CctvCamera[];
+  cctvBridgeEvents?: CctvBridgeEvent[];
+  cctvBridgeConfig?: {
+    relayBaseUrl: string;
+    bridgeType: CctvBridgeType;
+    updatedAt?: string;
+    updatedBy?: string;
+  };
   meetings?: MeetingRecord[];
   chatMessages?: ChatMessageRecord[];
   antigravityConfig?: {
@@ -1267,6 +1276,70 @@ export interface AttendancePolicyConfig {
   updatedAt?: string;
   updatedBy?: string;
 }
+
+export type CctvLocation = 'HQ' | 'FACTORY';
+export type CctvProtocol = 'hls' | 'webrtc' | 'mjpeg' | 'snapshot' | 'preview';
+export type CctvBridgeType = 'mediamtx' | 'go2rtc' | 'hikvision_nvr' | 'dahua_nvr' | 'ffmpeg_relay';
+export type CctvCameraStatus = 'online' | 'intermittent' | 'offline';
+
+export interface CctvCamera extends BaseEntity {
+  companyId: string;
+  code: string;
+  name: string;
+  location: CctvLocation;
+  zoneLabel: string;
+  nvrBrand: string;
+  bridgeType: CctvBridgeType;
+  channelNo: number;
+  protocol: CctvProtocol;
+  /** Safe browser-playable stream URL (http/https only; never contains raw RTSP passwords). */
+  playbackUrl?: string;
+  /** Sanitized display reference for the physical RTSP source (credentials masked server-side). */
+  maskedRtspRef?: string;
+  /** Local high-res preview frame URL used while relay stream is pending or unreachable. */
+  previewImageUrl?: string;
+  resolution: string;
+  fps: number;
+  audioEnabled: boolean;
+  ptzSupported: boolean;
+  recording: boolean;
+  motionDetection: boolean;
+  status: CctvCameraStatus;
+  lastHeartbeatAt: string | null;
+  lastLatencyMs?: number | null;
+  /** Authorization ACL: which roles / departments / employee IDs may view this camera. */
+  allowedRoles: RoleLevel[];
+  allowedDepartmentIds?: string[];
+  allowedEmployeeIds?: string[];
+}
+
+export interface CctvBridgeEvent {
+  id: string;
+  companyId: string;
+  cameraId: string;
+  cameraCode: string;
+  cameraName: string;
+  location: CctvLocation;
+  eventType: 'heartbeat' | 'ping' | 'motion' | 'view_opened' | 'snapshot' | 'offline_alert' | 'config_updated';
+  status: 'ok' | 'warning' | 'error';
+  message: string;
+  actorName?: string;
+  latencyMs?: number | null;
+  receivedAt: string;
+}
+
+export interface CctvBridgeConfigSummary {
+  relayBaseUrl: string;
+  bridgeType: CctvBridgeType;
+  heartbeatWebhookUrl: string;
+  tokenConfigured: boolean;
+  tokenSource: 'env' | 'runtime' | 'none';
+  maskedToken: string | null;
+  lastHeartbeatAt: string | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
 
 export interface AttendanceRecord extends BaseEntity {
   employeeId: string;

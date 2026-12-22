@@ -25,6 +25,7 @@ import { DEFAULT_COMMANDER_PROFILE } from '../../core/publicPortalSeeds';
 import { resolveHomeHeroSection } from '../../core/cmsWorkflow';
 import { ClientsAndPartners } from './ClientsAndPartners';
 import { PublicConfigurator } from './PublicTools';
+import { EnvironmentalComplianceSection } from './IsoComplianceSection';
 
 interface PublicHomeProps {
   siteData: PublicSitePayload;
@@ -527,6 +528,13 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Environmental & OHS Compliance Section (ISO 14001:2015 & ISO 45001:2018) */}
+      <EnvironmentalComplianceSection
+        language={language}
+        certificates={siteData.certificates || []}
+        onNavigate={onNavigate}
+      />
 
       {/* 5-Item FAQ Accordion */}
       <section className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)]/60 py-14">

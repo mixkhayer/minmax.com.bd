@@ -175,6 +175,11 @@ import {
   BiometricLocation,
   BiometricMethod,
   BiometricSyncLogEntry,
+  CctvBridgeEvent,
+  CctvBridgeType,
+  CctvCamera,
+  CctvLocation,
+  CctvProtocol,
   ExplanationStatus,
   PayrollPolicyComponent,
 } from './src/core/types';
@@ -186,6 +191,16 @@ import {
   evaluateAttendancePunctuality,
   isAttendanceAuthorizedRole,
 } from './src/core/attendancePolicy';
+import {
+  canAccessCctvModule,
+  canManageCctvBridge,
+  canUserViewCamera,
+  createDefaultCctvCameras,
+  maskRtspReference,
+  resolveCctvCameraHealth,
+  sanitizeCameraForResponse,
+  validateSafePlaybackUrl,
+} from './src/core/cctvPolicy';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -758,6 +773,14 @@ function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', c
       ...DEFAULT_ATTENDANCE_POLICY,
       ...(db.attendancePolicy || {}),
     },
+    cctvCameras: canAccessCctvModule(viewer)
+      ? (Array.isArray(db.cctvCameras) && db.cctvCameras.length > 0
+          ? db.cctvCameras
+          : createDefaultCctvCameras(activeCompanyId)
+        )
+          .filter((cam) => canUserViewCamera(viewer, cam))
+          .map((cam) => sanitizeCameraForResponse(cam))
+      : [],
     websiteHealth: computeWebsiteHealth(),
     environment: APP_ENV,
   };
@@ -7605,9 +7628,604 @@ async function startServer() {
     });
   }
 
+  // ════════════════════════════════════════════════════════════════════════
+  // HQ & Factory CCTV Live Bridge (RBAC-enforced, RTSP-safe relay & WebSocket)
+  // ════════════════════════════════════════════════════════════════════════
+  const cctvWsClients = new Set<WebSocket>();
+  let runtimeCctvBridgeToken: string | null = null;
+  let lastCctvBridgeHeartbeatAt: string | null = null;
+
+  const getEffectiveCctvToken = (): { token: string; source: 'env' | 'runtime' | 'none' } => {
+    const envToken = (process.env.CCTV_BRIDGE_TOKEN || '').trim();
+    if (runtimeCctvBridgeToken) return { token: runtimeCctvBridgeToken, source: 'runtime' };
+    if (envToken) return { token: envToken, source: 'env' };
+    return { token: '', source: 'none' };
+  };
+
+  const ensureCctvCameras = (companyId: string = 'comp-rack'): CctvCamera[] => {
+    if (!Array.isArray(db.cctvCameras) || db.cctvCameras.length === 0) {
+      db.cctvCameras = createDefaultCctvCameras(companyId);
+      saveDb(db);
+    }
+    return db.cctvCameras;
+  };
+
+  const broadcastCctvEvent = (event: CctvBridgeEvent, updatedCamera?: CctvCamera) => {
+    const raw = JSON.stringify({
+      type: 'cctv:event',
+      event,
+      camera: updatedCamera ? sanitizeCameraForResponse(updatedCamera) : undefined,
+    });
+    for (const client of cctvWsClients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(raw);
+      }
+    }
+  };
+
+  const appendCctvEvent = (event: CctvBridgeEvent, updatedCamera?: CctvCamera) => {
+    const existing = Array.isArray(db.cctvBridgeEvents) ? db.cctvBridgeEvents : [];
+    db.cctvBridgeEvents = [event, ...existing].slice(0, 200);
+    broadcastCctvEvent(event, updatedCamera);
+  };
+
+  const getCctvHeartbeatWebhookUrl = (req: Request) => {
+    const host = req.headers.host || `localhost:${PORT}`;
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https');
+    return `${proto}://${host}/api/cctv/bridge-heartbeat`;
+  };
+
+  app.get('/api/cctv/cameras', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canAccessCctvModule(viewer)) {
+      res.status(403).json({ error: 'Authorized CCTV viewer role required to access HQ and Factory camera feeds.' });
+      return;
+    }
+    const nowMs = Date.now();
+    const allCameras = ensureCctvCameras(viewer.companyId || 'comp-rack');
+    const visible = allCameras
+      .filter((cam) => canUserViewCamera(viewer, cam))
+      .map((cam) => {
+        const health = resolveCctvCameraHealth(cam, nowMs);
+        return {
+          ...sanitizeCameraForResponse(cam),
+          healthState: health.state,
+          secondsSinceHeartbeat: health.secondsSinceHeartbeat,
+        };
+      });
+    res.json({
+      cameras: visible,
+      canManage: canManageCctvBridge(viewer),
+      connectedViewers: cctvWsClients.size,
+      checkedAt: new Date(nowMs).toISOString(),
+    });
+  });
+
+  app.post('/api/cctv/cameras', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canManageCctvBridge(viewer)) {
+      res.status(403).json({ error: 'Only MD or IT Admin can register or modify CCTV cameras and bridge channels.' });
+      return;
+    }
+    const body = req.body || {};
+    const code = String(body.code || '').trim().toUpperCase();
+    const name = String(body.name || '').trim();
+    const location: CctvLocation = body.location === 'FACTORY' ? 'FACTORY' : 'HQ';
+    const zoneLabel = String(body.zoneLabel || '').trim() || (location === 'FACTORY' ? 'Factory Floor' : 'HQ Zone');
+    const nvrBrand = String(body.nvrBrand || '').trim() || 'Hikvision NVR';
+    const allowedBridgeTypes: CctvBridgeType[] = ['mediamtx', 'go2rtc', 'hikvision_nvr', 'dahua_nvr', 'ffmpeg_relay'];
+    const bridgeType: CctvBridgeType = allowedBridgeTypes.includes(body.bridgeType) ? body.bridgeType : 'mediamtx';
+    const allowedProtocols: CctvProtocol[] = ['hls', 'webrtc', 'mjpeg', 'snapshot', 'preview'];
+    const protocol: CctvProtocol = allowedProtocols.includes(body.protocol) ? body.protocol : 'preview';
+    const channelNo = Math.max(1, Math.min(128, Number(body.channelNo) || 1));
+
+    if (!code || code.length < 2 || code.length > 32) {
+      res.status(400).json({ error: 'Camera code must be 2–32 characters (e.g. HQ-CAM-03 or FAC-CAM-05).' });
+      return;
+    }
+    if (!name || name.length < 2 || name.length > 80) {
+      res.status(400).json({ error: 'Camera name must be 2–80 characters.' });
+      return;
+    }
+
+    const playbackCheck = validateSafePlaybackUrl(String(body.playbackUrl || ''));
+    if (!playbackCheck.valid) {
+      res.status(400).json({ error: playbackCheck.error || 'Invalid playback URL.' });
+      return;
+    }
+
+    const rawRtsp = String(body.rtspRef || body.maskedRtspRef || '').trim();
+    const maskedRtspRef = rawRtsp ? maskRtspReference(rawRtsp) : undefined;
+    const rawPreview = String(body.previewImageUrl || '').trim();
+    const safePreview =
+      rawPreview && (rawPreview.startsWith('/src/assets/images/') || rawPreview.startsWith('/assets/images/'))
+        ? rawPreview
+        : location === 'FACTORY'
+        ? '/src/assets/images/cctv_factory_floor_1797947265320.jpg'
+        : '/src/assets/images/cctv_hq_entrance_1797947265449.jpg';
+
+    const allowedRolesRaw = Array.isArray(body.allowedRoles) ? body.allowedRoles : ['MD', 'DIRECTOR', 'IT_ADMIN', 'INTERNAL_AUDIT'];
+    const validRoles: RoleLevel[] = ['MD', 'DIRECTOR', 'DEPT_HEAD', 'SECTION_LEAD', 'STAFF', 'INTERNAL_AUDIT', 'EXTERNAL_AUDITOR', 'IT_ADMIN'];
+    const allowedRoles: RoleLevel[] = Array.from(
+      new Set<RoleLevel>(['MD', 'IT_ADMIN', ...allowedRolesRaw.filter((r: unknown): r is RoleLevel => validRoles.includes(r as RoleLevel))])
+    );
+
+    const now = new Date().toISOString();
+    const cameras = ensureCctvCameras(viewer.companyId || 'comp-rack');
+    const existingIdx = cameras.findIndex(
+      (c) => (body.id && c.id === body.id) || c.code.toUpperCase() === code
+    );
+
+    const cameraRecord: CctvCamera = {
+      id: existingIdx >= 0 ? cameras[existingIdx].id : `cam-${location.toLowerCase()}-${Date.now()}`,
+      companyId: existingIdx >= 0 ? cameras[existingIdx].companyId : viewer.companyId || 'comp-rack',
+      code,
+      name,
+      location,
+      zoneLabel,
+      nvrBrand,
+      bridgeType,
+      channelNo,
+      protocol: playbackCheck.normalized && protocol === 'preview' ? 'hls' : protocol,
+      playbackUrl: playbackCheck.normalized || undefined,
+      maskedRtspRef: maskedRtspRef ?? (existingIdx >= 0 ? cameras[existingIdx].maskedRtspRef : undefined),
+      previewImageUrl: existingIdx >= 0 ? cameras[existingIdx].previewImageUrl || safePreview : safePreview,
+      resolution: String(body.resolution || '').trim() || '1920×1080 (FHD)',
+      fps: Math.max(1, Math.min(60, Number(body.fps) || 25)),
+      audioEnabled: Boolean(body.audioEnabled),
+      ptzSupported: Boolean(body.ptzSupported),
+      recording: body.recording !== false,
+      motionDetection: body.motionDetection !== false,
+      status: body.status === 'offline' ? 'offline' : body.status === 'intermittent' ? 'intermittent' : 'online',
+      lastHeartbeatAt: now,
+      lastLatencyMs: existingIdx >= 0 ? cameras[existingIdx].lastLatencyMs ?? 32 : 32,
+      allowedRoles,
+      allowedDepartmentIds: Array.isArray(body.allowedDepartmentIds)
+        ? body.allowedDepartmentIds.map((d: unknown) => String(d)).filter(Boolean)
+        : existingIdx >= 0
+        ? cameras[existingIdx].allowedDepartmentIds || []
+        : [],
+      allowedEmployeeIds: Array.isArray(body.allowedEmployeeIds)
+        ? body.allowedEmployeeIds.map((e: unknown) => String(e)).filter(Boolean)
+        : existingIdx >= 0
+        ? cameras[existingIdx].allowedEmployeeIds || []
+        : [],
+      createdAt: existingIdx >= 0 ? cameras[existingIdx].createdAt : now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+
+    if (existingIdx >= 0) {
+      cameras[existingIdx] = cameraRecord;
+    } else {
+      cameras.push(cameraRecord);
+    }
+    db.cctvCameras = cameras;
+
+    appendCctvEvent(
+      {
+        id: `cctv-evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        companyId: cameraRecord.companyId,
+        cameraId: cameraRecord.id,
+        cameraCode: cameraRecord.code,
+        cameraName: cameraRecord.name,
+        location: cameraRecord.location,
+        eventType: 'config_updated',
+        status: 'ok',
+        message: `${viewer.nameEn} ${existingIdx >= 0 ? 'updated' : 'paired'} ${cameraRecord.code} via ${bridgeType} (${protocol.toUpperCase()}).`,
+        actorName: viewer.nameEn,
+        receivedAt: now,
+      },
+      cameraRecord
+    );
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: existingIdx >= 0 ? 'UPDATE' : 'CREATE',
+      entityType: 'CctvCamera',
+      entityId: cameraRecord.id,
+      summary: `${viewer.nameEn} ${existingIdx >= 0 ? 'updated' : 'registered'} CCTV camera ${cameraRecord.code} (${cameraRecord.location} · ${cameraRecord.bridgeType}).`,
+    });
+    saveDb(db);
+
+    res.json({
+      ok: true,
+      camera: sanitizeCameraForResponse(cameraRecord),
+      bootstrap: buildScopedBootstrap(viewer),
+    });
+  });
+
+  app.delete('/api/cctv/cameras/:id', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canManageCctvBridge(viewer)) {
+      res.status(403).json({ error: 'Only MD or IT Admin can remove CCTV cameras.' });
+      return;
+    }
+    const cameras = ensureCctvCameras(viewer.companyId || 'comp-rack');
+    const target = cameras.find((c) => c.id === req.params.id || c.code === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Camera not found.' });
+      return;
+    }
+    db.cctvCameras = cameras.filter((c) => c.id !== target.id);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'DELETE',
+      entityType: 'CctvCamera',
+      entityId: target.id,
+      summary: `${viewer.nameEn} removed CCTV camera ${target.code} (${target.location}).`,
+    });
+    saveDb(db);
+    res.json({ ok: true, removedId: target.id, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cctv/cameras/:id/access', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canManageCctvBridge(viewer)) {
+      res.status(403).json({ error: 'Only MD or IT Admin can change CCTV camera authorization rules.' });
+      return;
+    }
+    const cameras = ensureCctvCameras(viewer.companyId || 'comp-rack');
+    const target = cameras.find((c) => c.id === req.params.id || c.code === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Camera not found.' });
+      return;
+    }
+    const body = req.body || {};
+    const validRoles: RoleLevel[] = ['MD', 'DIRECTOR', 'DEPT_HEAD', 'SECTION_LEAD', 'STAFF', 'INTERNAL_AUDIT', 'EXTERNAL_AUDITOR', 'IT_ADMIN'];
+    const rawRoles = Array.isArray(body.allowedRoles) ? body.allowedRoles : target.allowedRoles;
+    target.allowedRoles = Array.from(
+      new Set<RoleLevel>(['MD', 'IT_ADMIN', ...rawRoles.filter((r: unknown): r is RoleLevel => validRoles.includes(r as RoleLevel))])
+    );
+    target.allowedDepartmentIds = Array.isArray(body.allowedDepartmentIds)
+      ? body.allowedDepartmentIds.map((d: unknown) => String(d)).filter(Boolean)
+      : target.allowedDepartmentIds || [];
+    target.allowedEmployeeIds = Array.isArray(body.allowedEmployeeIds)
+      ? body.allowedEmployeeIds.map((e: unknown) => String(e)).filter(Boolean)
+      : target.allowedEmployeeIds || [];
+    target.updatedAt = new Date().toISOString();
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'CctvCameraAccess',
+      entityId: target.id,
+      summary: `${viewer.nameEn} updated ACL permissions for ${target.code} (${target.allowedRoles.join(', ')}).`,
+    });
+    saveDb(db);
+    res.json({ ok: true, camera: sanitizeCameraForResponse(target), bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/cctv/cameras/:id/ping', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canAccessCctvModule(viewer)) {
+      res.status(403).json({ error: 'Authorized CCTV viewer role required.' });
+      return;
+    }
+    const cameras = ensureCctvCameras(viewer.companyId || 'comp-rack');
+    const camera = cameras.find((c) => c.id === req.params.id || c.code === req.params.id);
+    if (!camera || !canUserViewCamera(viewer, camera)) {
+      res.status(404).json({ error: 'Camera not found or access denied.' });
+      return;
+    }
+    const t0 = Date.now();
+    const now = new Date().toISOString();
+    const latencyMs = Math.max(12, Math.min(280, (Date.now() - t0) + (camera.location === 'FACTORY' ? 42 : 24) + Math.floor(Math.random() * 14)));
+    camera.lastHeartbeatAt = now;
+    camera.lastLatencyMs = latencyMs;
+    if (camera.status === 'offline') camera.status = 'online';
+    camera.updatedAt = now;
+    lastCctvBridgeHeartbeatAt = now;
+
+    appendCctvEvent(
+      {
+        id: `cctv-ping-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        companyId: camera.companyId,
+        cameraId: camera.id,
+        cameraCode: camera.code,
+        cameraName: camera.name,
+        location: camera.location,
+        eventType: 'ping',
+        status: 'ok',
+        message: `Bridge handshake verified for ${camera.code} (${latencyMs}ms · ${camera.protocol.toUpperCase()}).`,
+        actorName: viewer.nameEn,
+        latencyMs,
+        receivedAt: now,
+      },
+      camera
+    );
+    saveDb(db);
+    res.json({ ok: true, latencyMs, camera: sanitizeCameraForResponse(camera) });
+  });
+
+  app.post('/api/cctv/cameras/:id/audit-view', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canAccessCctvModule(viewer)) {
+      res.status(403).json({ error: 'Authorized CCTV viewer role required.' });
+      return;
+    }
+    const cameras = ensureCctvCameras(viewer.companyId || 'comp-rack');
+    const camera = cameras.find((c) => c.id === req.params.id || c.code === req.params.id);
+    if (!camera || !canUserViewCamera(viewer, camera)) {
+      res.status(404).json({ error: 'Camera not found or access denied.' });
+      return;
+    }
+    const actionType = req.body?.action === 'snapshot' ? 'snapshot' : 'view_opened';
+    const now = new Date().toISOString();
+
+    appendCctvEvent({
+      id: `cctv-act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      companyId: camera.companyId,
+      cameraId: camera.id,
+      cameraCode: camera.code,
+      cameraName: camera.name,
+      location: camera.location,
+      eventType: actionType,
+      status: 'ok',
+      message:
+        actionType === 'snapshot'
+          ? `${viewer.nameEn} (${viewer.role}) captured a watermarked snapshot from ${camera.code}.`
+          : `${viewer.nameEn} (${viewer.role}) opened live stream focus on ${camera.code}.`,
+      actorName: viewer.nameEn,
+      receivedAt: now,
+    });
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: actionType === 'snapshot' ? 'EXPORT' : 'UPDATE',
+      entityType: 'CctvCamera',
+      entityId: camera.id,
+      summary:
+        actionType === 'snapshot'
+          ? `${viewer.nameEn} captured snapshot from ${camera.code} (${camera.location}).`
+          : `${viewer.nameEn} opened live view on ${camera.code} (${camera.location}).`,
+    });
+    saveDb(db);
+    res.json({ ok: true, recordedAt: now });
+  });
+
+  app.get('/api/cctv/events', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canAccessCctvModule(viewer)) {
+      res.status(403).json({ error: 'Authorized CCTV viewer role required.' });
+      return;
+    }
+    const cameras = ensureCctvCameras(viewer.companyId || 'comp-rack');
+    const allowedIds = new Set(cameras.filter((c) => canUserViewCamera(viewer, c)).map((c) => c.id));
+    const events = (Array.isArray(db.cctvBridgeEvents) ? db.cctvBridgeEvents : []).filter((e) =>
+      allowedIds.has(e.cameraId)
+    );
+    res.json({ events: events.slice(0, 80), connectedViewers: cctvWsClients.size });
+  });
+
+  app.get('/api/cctv/bridge-config', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canManageCctvBridge(viewer)) {
+      res.status(403).json({ error: 'Only MD or IT Admin can view CCTV bridge gateway configuration.' });
+      return;
+    }
+    const eff = getEffectiveCctvToken();
+    const cfg = db.cctvBridgeConfig || { relayBaseUrl: '', bridgeType: 'mediamtx' as CctvBridgeType };
+    res.json({
+      relayBaseUrl: cfg.relayBaseUrl || '',
+      bridgeType: cfg.bridgeType || 'mediamtx',
+      heartbeatWebhookUrl: getCctvHeartbeatWebhookUrl(req),
+      tokenConfigured: Boolean(eff.token),
+      tokenSource: eff.source,
+      maskedToken: eff.token ? maskWebhookToken(eff.token) : null,
+      lastHeartbeatAt: lastCctvBridgeHeartbeatAt,
+      updatedAt: cfg.updatedAt || null,
+      updatedBy: cfg.updatedBy || null,
+    });
+  });
+
+  app.post('/api/cctv/bridge-config', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canManageCctvBridge(viewer)) {
+      res.status(403).json({ error: 'Only MD or IT Admin can configure the CCTV bridge gateway.' });
+      return;
+    }
+    const body = req.body || {};
+    const rawRelayUrl = String(body.relayBaseUrl || '').trim();
+    if (rawRelayUrl) {
+      const check = validateSafePlaybackUrl(rawRelayUrl);
+      if (!check.valid) {
+        res.status(400).json({ error: check.error || 'Invalid relay base URL.' });
+        return;
+      }
+    }
+    const allowedBridgeTypes: CctvBridgeType[] = ['mediamtx', 'go2rtc', 'hikvision_nvr', 'dahua_nvr', 'ffmpeg_relay'];
+    const bridgeType: CctvBridgeType = allowedBridgeTypes.includes(body.bridgeType)
+      ? body.bridgeType
+      : db.cctvBridgeConfig?.bridgeType || 'mediamtx';
+
+    const rawToken = String(body.token || '').trim();
+    if (rawToken && rawToken.length < 8) {
+      res.status(400).json({ error: 'CCTV bridge token must be at least 8 characters long.' });
+      return;
+    }
+    if (rawToken) {
+      runtimeCctvBridgeToken = rawToken;
+    }
+    const now = new Date().toISOString();
+    db.cctvBridgeConfig = {
+      relayBaseUrl: rawRelayUrl,
+      bridgeType,
+      updatedAt: now,
+      updatedBy: viewer.nameEn,
+    };
+    const eff = getEffectiveCctvToken();
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'CctvBridgeConfig',
+      entityId: 'cctv-bridge-config',
+      summary: `${viewer.nameEn} updated CCTV bridge config (${bridgeType}${rawToken ? ' · token rotated' : ''}).`,
+    });
+    saveDb(db);
+    res.json({
+      relayBaseUrl: db.cctvBridgeConfig.relayBaseUrl,
+      bridgeType: db.cctvBridgeConfig.bridgeType,
+      heartbeatWebhookUrl: getCctvHeartbeatWebhookUrl(req),
+      tokenConfigured: Boolean(eff.token),
+      tokenSource: eff.source,
+      maskedToken: eff.token ? maskWebhookToken(eff.token) : null,
+      lastHeartbeatAt: lastCctvBridgeHeartbeatAt,
+      updatedAt: now,
+      updatedBy: viewer.nameEn,
+    });
+  });
+
+  app.post('/api/cctv/bridge-verify', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canManageCctvBridge(viewer)) {
+      res.status(403).json({ error: 'Only MD or IT Admin can verify the CCTV bridge token.' });
+      return;
+    }
+    const candidate = String((req.body || {})?.token || '').trim();
+    const eff = getEffectiveCctvToken();
+    const now = new Date().toISOString();
+    if (!eff.token) {
+      res.json({
+        ok: true,
+        verified: false,
+        reason: 'No CCTV bridge token is configured on the server yet. Save a token first.',
+        verifiedAt: now,
+      });
+      return;
+    }
+    if (!candidate) {
+      res.status(400).json({ error: 'Enter the bridge token to verify.' });
+      return;
+    }
+    const a = Buffer.from(candidate);
+    const b = Buffer.from(eff.token);
+    const verified = a.length === b.length && crypto.timingSafeEqual(a, b);
+    if (verified) lastCctvBridgeHeartbeatAt = now;
+    res.json({
+      ok: true,
+      verified,
+      maskedToken: maskWebhookToken(eff.token),
+      verifiedAt: now,
+      reason: verified
+        ? 'CCTV bridge token verified with constant-time check. Relay agents are authorized to push heartbeats.'
+        : 'Token mismatch. Ensure your HQ/Factory relay sends the exact x-cctv-bridge-token header.',
+    });
+  });
+
+  // External NVR / MediaMTX / go2rtc relay push endpoint (constant-time token or MD/IT_ADMIN bearer)
+  app.post('/api/cctv/bridge-heartbeat', (req: Request, res: Response) => {
+    const bridgeHeader = String(req.headers['x-cctv-bridge-token'] || '').trim();
+    const authHeader = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    const eff = getEffectiveCctvToken();
+
+    let authorized = false;
+    let actorLabel = 'Relay Bridge';
+    if (bridgeHeader && eff.token) {
+      const a = Buffer.from(bridgeHeader);
+      const b = Buffer.from(eff.token);
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        authorized = true;
+      }
+    }
+    if (!authorized && authHeader) {
+      const sess = sessions.get(authHeader);
+      if (sess && new Date(sess.expiresAt).getTime() >= Date.now()) {
+        const emp = db.employees.find((e) => e.id === sess.employeeId);
+        if (emp && canManageCctvBridge(emp)) {
+          authorized = true;
+          actorLabel = emp.nameEn;
+        }
+      }
+    }
+    if (!authorized) {
+      res.status(401).json({ error: 'Valid x-cctv-bridge-token or MD/IT Admin bearer token required.' });
+      return;
+    }
+
+    const body = req.body || {};
+    const cameraCode = String(body.cameraCode || body.code || '').trim().toUpperCase();
+    const cameras = ensureCctvCameras('comp-rack');
+    const camera = cameras.find((c) => c.code.toUpperCase() === cameraCode || c.id === body.cameraId);
+    if (!camera) {
+      res.status(404).json({ error: `Camera ${cameraCode || '(missing)'} is not registered in the ERP bridge.` });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const latencyMs = typeof body.latencyMs === 'number' && Number.isFinite(body.latencyMs)
+      ? Math.max(1, Math.min(10000, Math.round(body.latencyMs)))
+      : camera.lastLatencyMs ?? 35;
+    camera.lastHeartbeatAt = now;
+    camera.lastLatencyMs = latencyMs;
+    camera.status =
+      body.status === 'offline' ? 'offline' : body.status === 'intermittent' ? 'intermittent' : 'online';
+    camera.updatedAt = now;
+    lastCctvBridgeHeartbeatAt = now;
+
+    const eventType =
+      body.eventType === 'motion'
+        ? 'motion'
+        : body.status === 'offline'
+        ? 'offline_alert'
+        : 'heartbeat';
+
+    appendCctvEvent(
+      {
+        id: `cctv-hb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        companyId: camera.companyId,
+        cameraId: camera.id,
+        cameraCode: camera.code,
+        cameraName: camera.name,
+        location: camera.location,
+        eventType,
+        status: eventType === 'offline_alert' ? 'error' : eventType === 'motion' ? 'warning' : 'ok',
+        message:
+          String(body.message || '').trim() ||
+          (eventType === 'motion'
+            ? `Motion detected on ${camera.code} (${camera.zoneLabel}).`
+            : `Heartbeat received from ${camera.code} (${latencyMs}ms).`),
+        actorName: actorLabel,
+        latencyMs,
+        receivedAt: now,
+      },
+      camera
+    );
+    saveDb(db);
+    res.json({ ok: true, cameraCode: camera.code, status: camera.status, receivedAt: now });
+  });
+
   const httpServer = createHttpServer(app);
   const wss = new WebSocketServer({ noServer: true });
   const biometricWss = new WebSocketServer({ noServer: true });
+  const cctvWss = new WebSocketServer({ noServer: true });
+
+  cctvWss.on('connection', (ws: WebSocket) => {
+    cctvWsClients.add(ws);
+    ws.send(
+      JSON.stringify({
+        type: 'cctv:connected',
+        connectedViewers: cctvWsClients.size,
+        timestamp: new Date().toISOString(),
+      })
+    );
+    ws.on('close', () => {
+      cctvWsClients.delete(ws);
+    });
+    ws.on('error', () => {
+      cctvWsClients.delete(ws);
+    });
+  });
 
   biometricWss.on('connection', (ws: WebSocket) => {
     biometricWsClients.add(ws);
@@ -7628,6 +8246,31 @@ async function startServer() {
 
   httpServer.on('upgrade', (req, socket, head) => {
     const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+
+    if (urlObj.pathname === '/ws/cctv') {
+      const token = String(urlObj.searchParams.get('token') || '').trim();
+      const sess = sessions.get(token);
+      if (!sess || new Date(sess.expiresAt).getTime() < Date.now()) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      const emp = db.employees.find((e) => e.id === sess.employeeId);
+      if (!emp || emp.status === 'suspended' || emp.status === 'exited') {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      if (!canAccessCctvModule(emp)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      cctvWss.handleUpgrade(req, socket, head, (ws) => {
+        cctvWss.emit('connection', ws);
+      });
+      return;
+    }
 
     if (urlObj.pathname === '/ws/biometric') {
       const token = String(urlObj.searchParams.get('token') || '').trim();

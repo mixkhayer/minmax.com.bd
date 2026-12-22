@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Bell,
   Building2,
+  Cctv,
   CheckSquare,
   ClipboardList,
   Factory,
@@ -161,6 +162,9 @@ const BottomLiveChat = lazy(() =>
 const UsersRbacView = lazy(() =>
   import('./components/UsersRbacView').then((m) => ({ default: m.UsersRbacView }))
 );
+const CctvMonitorView = lazy(() =>
+  import('./components/cctv/CctvMonitorView').then((m) => ({ default: m.CctvMonitorView }))
+);
 
 const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', icon: Home },
@@ -187,6 +191,7 @@ const SUITE_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: s
   { id: 'admin', icon: FileText },
   { id: 'documents', icon: FileText },
   { id: 'meetings', icon: Calendar },
+  { id: 'cctv-monitor', icon: Cctv },
   { id: 'chat', icon: MessageSquare },
   { id: 'reports', icon: BarChart3 },
   { id: 'integrations', icon: Radio },
@@ -833,6 +838,7 @@ export default function App() {
                     item.id === 'documents' ||
                     item.id === 'hr' ||
                     item.id === 'meetings' ||
+                    item.id === 'cctv-monitor' ||
                     item.id === 'chat' ||
                     item.id === 'reports' ||
                     item.id === 'integrations' ||
@@ -1351,6 +1357,12 @@ export default function App() {
 
             {activeModule === 'meetings' && (
               <MeetingsModuleView data={bootstrap} language={language} onUpdate={handleBootstrapUpdated} />
+            )}
+
+            {activeModule === 'cctv-monitor' && (
+              <ErrorBoundary fallbackTitle="CCTV Live Bridge Error">
+                <CctvMonitorView data={bootstrap} language={language} onUpdated={handleBootstrapUpdated} />
+              </ErrorBoundary>
             )}
 
             {activeModule === 'chat' && (

@@ -17,6 +17,12 @@ import {
   CareerAttachment,
   CareerFormConfig,
   CaseStudyItem,
+  CctvBridgeConfigSummary,
+  CctvBridgeEvent,
+  CctvBridgeType,
+  CctvCamera,
+  CctvLocation,
+  CctvProtocol,
   CertificateItem,
   ChatMessageRecord,
   ClientShowcaseRecord,
@@ -168,6 +174,7 @@ export interface ErpBootstrapPayload {
   attendanceRecords: AttendanceRecord[];
   biometricDevices?: BiometricDevice[];
   attendancePolicy?: AttendancePolicyConfig;
+  cctvCameras?: CctvCamera[];
   websiteHealth: WebsiteHealthReport;
   environment: string;
 }
@@ -1932,6 +1939,101 @@ export const storageService = {
     return apiFetch('/api/antigravity/ping', {
       method: 'POST',
       body: JSON.stringify({}),
+    });
+  },
+  // HQ & Factory CCTV Live Bridge
+  getCctvWsUrl(): string | null {
+    const token = getToken();
+    if (!token || typeof window === 'undefined') return null;
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${window.location.host}/ws/cctv?token=${encodeURIComponent(token)}`;
+  },
+  async fetchCctvCameras(): Promise<{
+    cameras: Array<CctvCamera & { healthState?: 'online' | 'intermittent' | 'offline'; secondsSinceHeartbeat?: number | null }>;
+    canManage: boolean;
+    connectedViewers: number;
+    checkedAt: string;
+  }> {
+    return apiFetch('/api/cctv/cameras', { cache: 'no-store' });
+  },
+  async saveCctvCamera(payload: {
+    id?: string;
+    code: string;
+    name: string;
+    location: CctvLocation;
+    zoneLabel?: string;
+    nvrBrand?: string;
+    bridgeType: CctvBridgeType;
+    channelNo: number;
+    protocol: CctvProtocol;
+    playbackUrl?: string;
+    rtspRef?: string;
+    resolution?: string;
+    fps?: number;
+    ptzSupported?: boolean;
+    audioEnabled?: boolean;
+    recording?: boolean;
+    motionDetection?: boolean;
+    status?: 'online' | 'intermittent' | 'offline';
+    allowedRoles?: RoleLevel[];
+    allowedDepartmentIds?: string[];
+    allowedEmployeeIds?: string[];
+  }): Promise<{ ok: boolean; camera: CctvCamera; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/cctv/cameras', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async deleteCctvCamera(id: string): Promise<{ ok: boolean; removedId: string; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/cctv/cameras/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  async updateCctvCameraAccess(
+    id: string,
+    payload: { allowedRoles: RoleLevel[]; allowedDepartmentIds?: string[]; allowedEmployeeIds?: string[] }
+  ): Promise<{ ok: boolean; camera: CctvCamera; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/cctv/cameras/${encodeURIComponent(id)}/access`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async pingCctvCamera(id: string): Promise<{ ok: boolean; latencyMs: number; camera: CctvCamera }> {
+    return apiFetch(`/api/cctv/cameras/${encodeURIComponent(id)}/ping`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+  async recordCctvViewAudit(id: string, action: 'view_opened' | 'snapshot'): Promise<{ ok: boolean; recordedAt: string }> {
+    return apiFetch(`/api/cctv/cameras/${encodeURIComponent(id)}/audit-view`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    });
+  },
+  async fetchCctvEvents(): Promise<{ events: CctvBridgeEvent[]; connectedViewers: number }> {
+    return apiFetch('/api/cctv/events', { cache: 'no-store' });
+  },
+  async fetchCctvBridgeConfig(): Promise<CctvBridgeConfigSummary> {
+    return apiFetch('/api/cctv/bridge-config', { cache: 'no-store' });
+  },
+  async saveCctvBridgeConfig(payload: {
+    relayBaseUrl?: string;
+    bridgeType?: CctvBridgeType;
+    token?: string;
+  }): Promise<CctvBridgeConfigSummary> {
+    return apiFetch('/api/cctv/bridge-config', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async verifyCctvBridgeToken(token: string): Promise<{
+    ok: boolean;
+    verified: boolean;
+    maskedToken?: string;
+    verifiedAt: string;
+    reason: string;
+  }> {
+    return apiFetch('/api/cctv/bridge-verify', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
     });
   },
 };

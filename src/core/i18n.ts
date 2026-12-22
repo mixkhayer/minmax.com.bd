@@ -41,6 +41,7 @@ export const TRANSLATIONS = {
       integrations: 'Antigravity Bridge',
       'command-monitor': 'Command Monitor',
       'users-rbac': 'Users & RBAC',
+      'cctv-monitor': 'CCTV Live Bridge',
     } satisfies Record<ModuleId, string>,
     roles: {
       MD: 'Managing Director',
@@ -128,6 +129,7 @@ export const TRANSLATIONS = {
       integrations: 'অ্যান্টিগ্র্যাভিটি ব্রিজ',
       'command-monitor': 'কমান্ড মনিটর',
       'users-rbac': 'ব্যবহারকারী ও আরবিএসি',
+      'cctv-monitor': 'সিসিটিভি লাইভ ব্রিজ',
     } satisfies Record<ModuleId, string>,
     roles: {
       MD: 'ব্যবস্থাপনা পরিচালক',

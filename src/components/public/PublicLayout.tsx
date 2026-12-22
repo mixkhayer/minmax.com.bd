@@ -29,6 +29,11 @@ import { resolveFooterControl, resolveHeaderControl } from '../../core/cmsWorkfl
 import { BrandLogo } from '../BrandLogo';
 import { ScrollUpDownControl } from '../ScrollUpDownControl';
 import { SocialBrandLinks } from '../SocialBrandLinks';
+import {
+  IsoCertKey,
+  IsoCertificateViewerModal,
+  IsoFooterComplianceBadges,
+} from './IsoComplianceSection';
 
 interface PublicLayoutProps {
   siteData: PublicSitePayload;
@@ -76,6 +81,8 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   const headerRef = useRef<HTMLElement | null>(null);
   const hoverOpenedAtRef = useRef<{ key: 'company' | 'systems' | 'support'; ts: number } | null>(null);
   const [openMenu, setOpenMenu] = useState<'company' | 'systems' | 'support' | null>(null);
+  const [isoModalOpen, setIsoModalOpen] = useState(false);
+  const [isoModalStandard, setIsoModalStandard] = useState<IsoCertKey>('ISO 14001:2015');
 
   function openMenuByHover(key: 'company' | 'systems' | 'support') {
     if (openMenu !== key) {
@@ -865,7 +872,18 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
           )}
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-8 pt-6 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+        {/* Prominent ISO 14001:2015 & ISO 45001:2018 Compliance Badges */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-8">
+          <IsoFooterComplianceBadges
+            language={language}
+            onSelect={(std) => {
+              setIsoModalStandard(std);
+              setIsoModalOpen(true);
+            }}
+          />
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-6 pt-6 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
           <div data-testid="public-footer-copyright">{footerCfg.copyrightText}</div>
           <div className="flex flex-wrap items-center gap-4">
             {(() => {
@@ -902,6 +920,15 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
           </div>
         </div>
       </footer>
+
+      <IsoCertificateViewerModal
+        open={isoModalOpen}
+        initialStandard={isoModalStandard}
+        onClose={() => setIsoModalOpen(false)}
+        language={language}
+        certificates={siteData.certificates || []}
+        onNavigate={go}
+      />
 
       {/* Public Website Floating WhatsApp Widget (Middle Right) */}
       <div

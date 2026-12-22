@@ -1,4 +1,5 @@
 import { ENABLE_COMMAND_MONITOR } from './commandMonitor';
+import { canAccessCctvModule } from './cctvPolicy';
 import { ApprovalRequest, ApprovalStep, Employee, ModuleId, RoleLevel } from './types';
 
 export interface RoleCapabilities {
@@ -304,6 +305,9 @@ export function canAccessModule(viewer: Employee, moduleId: ModuleId): boolean {
         viewer.role === 'DIRECTOR' ||
         viewer.role === 'INTERNAL_AUDIT')
     );
+  }
+  if (moduleId === 'cctv-monitor') {
+    return canAccessCctvModule(viewer);
   }
   if (moduleId === 'location-tracker') {
     return viewer.role === 'MD';
