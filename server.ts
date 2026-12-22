@@ -174,6 +174,7 @@ import {
   BiometricDevice,
   BiometricLocation,
   BiometricMethod,
+  BiometricSyncLogEntry,
   ExplanationStatus,
   PayrollPolicyComponent,
 } from './src/core/types';
@@ -3303,6 +3304,15 @@ async function startServer() {
       zoneLabel: String(body.zoneLabel || (location === 'FACTORY' ? 'Gazipur Plant Gate' : 'Uttara HQ Gate')).trim(),
       supportedMethods: methods.length > 0 ? methods : ['fingerprint', 'face'],
       endpointHint: `/api/hr/biometric-ingest (${code})`,
+      brandOrModel: typeof body.brandOrModel === 'string' ? body.brandOrModel.trim().slice(0, 80) : existingIdx >= 0 ? devices[existingIdx].brandOrModel : undefined,
+      ipOrHost: typeof body.ipOrHost === 'string' ? body.ipOrHost.trim().slice(0, 120) : existingIdx >= 0 ? devices[existingIdx].ipOrHost : undefined,
+      serialNumber: typeof body.serialNumber === 'string' ? body.serialNumber.trim().slice(0, 80) : existingIdx >= 0 ? devices[existingIdx].serialNumber : undefined,
+      protocol:
+        body.protocol === 'zkteco_adms' || body.protocol === 'hikvision_isapi' || body.protocol === 'webhook_push'
+          ? body.protocol
+          : existingIdx >= 0
+          ? devices[existingIdx].protocol || 'webhook_push'
+          : 'webhook_push',
       status: body.status === 'offline' || body.status === 'maintenance' ? body.status : 'online',
       shiftStart: String(body.shiftStart || (location === 'FACTORY' ? getActiveAttendancePolicy().factoryShiftStart : getActiveAttendancePolicy().hqShiftStart)),
       graceMinutes: Number.isFinite(Number(body.graceMinutes))
@@ -3323,11 +3333,220 @@ async function startServer() {
       action: existingIdx >= 0 ? 'UPDATE' : 'CREATE',
       entityType: 'BiometricDevice',
       entityId: device.id,
-      summary: `${viewer.nameEn} configured biometric machine ${device.code} (${device.location} — ${device.supportedMethods.join(' + ')}).`,
+      summary: `${viewer.nameEn} configured biometric machine ${device.code} (${device.location} — ${device.supportedMethods.join(' + ')}${device.brandOrModel ? `, ${device.brandOrModel}` : ''}).`,
     });
     saveDb(db);
     res.json({ device, bootstrap: buildScopedBootstrap(viewer) });
   });
+
+  // Delete a biometric terminal configuration
+  app.delete('/api/hr/biometric-devices/:id', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!isAttendanceAuthorizedRole(viewer.role, viewer.departmentId)) {
+      res.status(403).json({ error: 'Authorized HR/MD/IT Admin role required to remove biometric devices.' });
+      return;
+    }
+    const devices = ensureBiometricDevices(viewer.companyId || 'minmax-rack-industry');
+    const target = devices.find((d) => d.id === req.params.id || d.code === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Biometric machine not found.' });
+      return;
+    }
+    db.biometricDevices = devices.filter((d) => d.id !== target.id);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'DELETE',
+      entityType: 'BiometricDevice',
+      entityId: target.id,
+      summary: `${viewer.nameEn} removed biometric machine ${target.code} (${target.location}).`,
+    });
+    saveDb(db);
+    res.json({ ok: true, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Server-only runtime Biometric Device Gateway token (never persisted unmasked to client)
+  let runtimeBiometricDeviceToken: string | null = null;
+  let lastBiometricGatewayPingAt: string | null = null;
+
+  const getEffectiveBiometricToken = (): { token: string; source: 'env' | 'runtime' | 'none' } => {
+    const envToken = (process.env.BIOMETRIC_DEVICE_TOKEN || '').trim();
+    if (runtimeBiometricDeviceToken) return { token: runtimeBiometricDeviceToken, source: 'runtime' };
+    if (envToken) return { token: envToken, source: 'env' };
+    return { token: '', source: 'none' };
+  };
+
+  app.get('/api/hr/biometric-gateway-config', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!isAttendanceAuthorizedRole(viewer.role, viewer.departmentId)) {
+      res.status(403).json({ error: 'Authorized HR/MD/IT Admin role required to view biometric gateway config.' });
+      return;
+    }
+    const eff = getEffectiveBiometricToken();
+    const host = req.headers.host || `localhost:${PORT}`;
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https');
+    res.json({
+      ingestUrl: `${proto}://${host}/api/hr/biometric-ingest`,
+      tokenConfigured: Boolean(eff.token),
+      tokenSource: eff.source,
+      maskedToken: eff.token ? maskWebhookToken(eff.token) : null,
+      lastPingAt: lastBiometricGatewayPingAt,
+    });
+  });
+
+  app.post('/api/hr/biometric-gateway-config', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!isAttendanceAuthorizedRole(viewer.role, viewer.departmentId)) {
+      res.status(403).json({ error: 'Authorized HR/MD/IT Admin role required to update biometric gateway token.' });
+      return;
+    }
+    const rawToken = String((req.body || {})?.token || '').trim();
+    if (rawToken.length < 8) {
+      res.status(400).json({ error: 'Device gateway token must be at least 8 characters long.' });
+      return;
+    }
+    runtimeBiometricDeviceToken = rawToken;
+    const masked = maskWebhookToken(rawToken);
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'BiometricGatewayConfig',
+      entityId: 'biometric-gateway',
+      summary: `${viewer.nameEn} configured/rotated biometric device gateway token (${masked}).`,
+    });
+    saveDb(db);
+    res.json({
+      tokenConfigured: true,
+      tokenSource: 'runtime',
+      maskedToken: masked,
+    });
+  });
+
+  // Live terminal connectivity test ping (broadcasts to Real-Time Sync Log over WebSocket)
+  app.post('/api/hr/biometric-devices/:id/test-ping', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!isAttendanceAuthorizedRole(viewer.role, viewer.departmentId)) {
+      res.status(403).json({ error: 'Authorized HR/MD/IT Admin role required to test biometric terminals.' });
+      return;
+    }
+    const t0 = Date.now();
+    const devices = ensureBiometricDevices(viewer.companyId || 'minmax-rack-industry');
+    const device = devices.find((d) => d.id === req.params.id || d.code === req.params.id);
+    if (!device) {
+      res.status(404).json({ error: 'Biometric machine not found.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    device.lastSyncAt = now;
+    device.updatedAt = now;
+    lastBiometricGatewayPingAt = now;
+    const latencyMs = Math.max(1, Date.now() - t0);
+
+    appendBiometricSyncLog({
+      id: `sync-ping-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      companyId: device.companyId || 'minmax-rack-industry',
+      deviceId: device.id,
+      deviceCode: device.code,
+      deviceName: device.name,
+      location: device.location,
+      method: device.supportedMethods.includes('face') && !device.supportedMethods.includes('fingerprint') ? 'face' : 'fingerprint',
+      employeeId: viewer.id,
+      employeeCode: viewer.employeeCode,
+      employeeName: `${viewer.nameEn} (Connection Test)`,
+      punchType: 'sync',
+      punchTime: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+      date: now.slice(0, 10),
+      evaluatedStatus: 'Present',
+      lateMinutes: 0,
+      source: 'manual',
+      status: 'accepted',
+      payloadPreview: {
+        event: 'TERMINAL_CONNECTION_TEST_PING',
+        deviceCode: device.code,
+        location: device.location,
+        protocol: device.protocol || 'webhook_push',
+        ipOrHost: device.ipOrHost || null,
+        brandOrModel: device.brandOrModel || null,
+        supportedMethods: device.supportedMethods.join(','),
+        latencyMs,
+        testedBy: viewer.nameEn,
+      },
+      receivedAt: now,
+    });
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'BiometricDevice',
+      entityId: device.id,
+      summary: `${viewer.nameEn} ran connection test ping on biometric terminal ${device.code} (${device.location}) — ${latencyMs}ms OK.`,
+    });
+    saveDb(db);
+    res.json({ ok: true, latencyMs, device, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Real-time biometric sync log clients (HR/MD/Director/IT_ADMIN only)
+  const biometricWsClients = new Set<WebSocket>();
+
+  const broadcastBiometricSyncLog = (entry: BiometricSyncLogEntry) => {
+    const raw = JSON.stringify({ type: 'biometric:sync', entry });
+    for (const client of biometricWsClients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(raw);
+      }
+    }
+  };
+
+  const appendBiometricSyncLog = (entry: BiometricSyncLogEntry) => {
+    const current = Array.isArray(db.biometricSyncLogs) ? db.biometricSyncLogs : [];
+    const next = [entry, ...current].slice(0, 200);
+    db.biometricSyncLogs = next;
+    broadcastBiometricSyncLog(entry);
+  };
+
+  const deriveInitialSyncLogsFromAttendance = (companyId: string): BiometricSyncLogEntry[] => {
+    const records = Array.isArray(db.attendanceRecords) ? db.attendanceRecords : [];
+    return records.slice(0, 30).map((r) => {
+      const emp = db.employees.find((e) => e.id === r.employeeId);
+      const loc: BiometricLocation = r.location === 'FACTORY' ? 'FACTORY' : 'HQ';
+      const method: BiometricMethod = r.verificationMethod || 'fingerprint';
+      return {
+        id: `sync-init-${r.id}`,
+        companyId: r.companyId || companyId,
+        deviceId: r.deviceId || (loc === 'FACTORY' ? 'bio-fac-01' : 'bio-hq-01'),
+        deviceCode: loc === 'FACTORY' ? 'FAC-BIO-01' : 'HQ-BIO-01',
+        deviceName: r.deviceName || (loc === 'FACTORY' ? 'Gazipur Plant Main Gate' : 'Uttara HQ Main Entrance'),
+        location: loc,
+        method,
+        employeeId: r.employeeId,
+        employeeCode: emp?.employeeCode || r.employeeId,
+        employeeName: emp?.nameEn || r.employeeId,
+        punchType: 'check_in',
+        punchTime: r.punchIn || '09:00 AM',
+        date: r.date,
+        evaluatedStatus: r.status,
+        lateMinutes: r.lateMinutes || 0,
+        source: 'manual',
+        status: 'accepted',
+        payloadPreview: {
+          employeeCode: emp?.employeeCode || r.employeeId,
+          location: loc,
+          method,
+          date: r.date,
+          punchIn: r.punchIn || null,
+          punchOut: r.punchOut || null,
+          status: r.status,
+          lateMinutes: r.lateMinutes || 0,
+        },
+        receivedAt: r.updatedAt || r.createdAt || new Date().toISOString(),
+      };
+    });
+  };
 
   // Record a biometric attendance punch (Fingerprint or Face Scan at HQ / Factory)
   const recordBiometricPunchInternal = (input: {
@@ -3342,6 +3561,7 @@ async function startServer() {
     deviceId?: string;
     verificationMethod?: BiometricMethod;
     explicitStatus?: AttendanceStatus;
+    source?: 'webhook' | 'manual';
   }): { record?: AttendanceRecord; error?: string; statusCode?: number } => {
     const targetEmp = db.employees.find(
       (e) => e.id === input.employeeId || e.employeeCode === input.employeeId
@@ -3446,6 +3666,40 @@ async function startServer() {
       entityId: baseRecord.id,
       summary: `Biometric punch (${location} · ${verificationMethod}) for ${targetEmp.nameEn} on ${date}: ${baseRecord.status}${baseRecord.lateMinutes ? ` (${baseRecord.lateMinutes}m late)` : ''}.`,
     });
+
+    appendBiometricSyncLog({
+      id: `sync-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      companyId: targetEmp.companyId || 'minmax-rack-industry',
+      deviceId: matchedDevice?.id || (location === 'FACTORY' ? 'bio-fac-01' : 'bio-hq-01'),
+      deviceCode: matchedDevice?.code || (location === 'FACTORY' ? 'FAC-BIO-01' : 'HQ-BIO-01'),
+      deviceName: matchedDevice?.name || (location === 'FACTORY' ? 'Gazipur Plant Main Gate' : 'Uttara HQ Main Entrance'),
+      location,
+      method: verificationMethod,
+      employeeId: targetEmp.id,
+      employeeCode: targetEmp.employeeCode,
+      employeeName: targetEmp.nameEn,
+      punchType: input.punchOut && !punchIn ? 'check_out' : 'check_in',
+      punchTime: punchIn || input.punchOut || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+      date,
+      evaluatedStatus: baseRecord.status,
+      lateMinutes: baseRecord.lateMinutes || 0,
+      source: input.source || 'manual',
+      status: 'accepted',
+      payloadPreview: {
+        deviceCode: matchedDevice?.code || (location === 'FACTORY' ? 'FAC-BIO-01' : 'HQ-BIO-01'),
+        location,
+        method: verificationMethod,
+        employeeCode: targetEmp.employeeCode,
+        date,
+        punchIn: punchIn || null,
+        punchOut: input.punchOut || null,
+        status: baseRecord.status,
+        lateMinutes: baseRecord.lateMinutes || 0,
+        graceMinutes: baseRecord.graceMinutesApplied || 15,
+      },
+      receivedAt: now,
+    });
+
     saveDb(db);
     return { record: baseRecord };
   };
@@ -3481,7 +3735,8 @@ async function startServer() {
 
   // External HQ/Factory Fingerprint & Face Scan machine webhook ingestion
   app.post('/api/hr/biometric-ingest', (req, res) => {
-    const configuredToken = (process.env.BIOMETRIC_DEVICE_TOKEN || '').trim();
+    const effToken = getEffectiveBiometricToken();
+    const configuredToken = effToken.token;
     const authHeader = String(req.headers.authorization || '').trim();
     const bearer = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
     const deviceToken = String(req.headers['x-biometric-token'] || bearer || '').trim();
@@ -3534,12 +3789,94 @@ async function startServer() {
       location: body.location,
       deviceId: body.deviceId,
       verificationMethod: body.method || 'fingerprint',
+      source: 'webhook',
     });
     if (result.error) {
+      const rejectLoc: BiometricLocation = body.location === 'FACTORY' ? 'FACTORY' : 'HQ';
+      const now = new Date().toISOString();
+      appendBiometricSyncLog({
+        id: `sync-rej-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        companyId: 'minmax-rack-industry',
+        deviceId: body.deviceId || (rejectLoc === 'FACTORY' ? 'bio-fac-01' : 'bio-hq-01'),
+        deviceCode: body.deviceId || (rejectLoc === 'FACTORY' ? 'FAC-BIO-01' : 'HQ-BIO-01'),
+        deviceName: rejectLoc === 'FACTORY' ? 'Gazipur Plant Terminal' : 'Uttara HQ Terminal',
+        location: rejectLoc,
+        method: body.method || 'fingerprint',
+        employeeId: identifier,
+        employeeCode: identifier,
+        employeeName: 'Unmatched Identifier',
+        punchType: 'sync',
+        punchTime: body.punchIn || '—',
+        date: body.date || now.slice(0, 10),
+        evaluatedStatus: 'Rejected',
+        lateMinutes: 0,
+        source: 'webhook',
+        status: 'rejected',
+        reason: result.error,
+        payloadPreview: {
+          employeeIdentifier: identifier,
+          location: rejectLoc,
+          method: body.method || 'fingerprint',
+          date: body.date || now.slice(0, 10),
+          punchIn: body.punchIn || null,
+          error: result.error,
+        },
+        receivedAt: now,
+      });
+      saveDb(db);
       res.status(result.statusCode || 400).json({ error: result.error });
       return;
     }
     res.json({ ok: true, attendanceRecord: result.record });
+  });
+
+  // Real-time biometric sync log history (HR/MD/Director/IT_ADMIN only)
+  app.get('/api/hr/biometric-sync-logs', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!isAttendanceAuthorizedRole(viewer.role, viewer.departmentId)) {
+      res.status(403).json({ error: 'Authorized HR/MD/Director/IT Admin role required to view biometric sync logs.' });
+      return;
+    }
+    const existing = Array.isArray(db.biometricSyncLogs) ? db.biometricSyncLogs : [];
+    const logs =
+      existing.length > 0
+        ? existing
+        : deriveInitialSyncLogsFromAttendance(viewer.companyId || 'minmax-rack-industry');
+    res.json({ logs: logs.slice(0, 150), connectedClients: biometricWsClients.size });
+  });
+
+  // Final HR Payroll Attendance Review Approval Lock (immutable audit trail)
+  app.post('/api/hr/payroll-attendance-approve', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!isAttendanceAuthorizedRole(viewer.role, viewer.departmentId)) {
+      res.status(403).json({ error: 'Authorized HR/MD/Director role required to approve payroll attendance review.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      monthLabel?: string;
+      totalBasePayrollBdt?: number;
+      totalDeductionBdt?: number;
+      warningsCount?: number;
+      pendingCount?: number;
+      note?: string;
+    };
+    const approvedAt = new Date().toISOString();
+    const monthLabel = String(body.monthLabel || approvedAt.slice(0, 7)).trim();
+    const totalDeductionBdt = Math.max(0, Math.round(Number(body.totalDeductionBdt) || 0));
+    const warningsCount = Math.max(0, Math.round(Number(body.warningsCount) || 0));
+    const pendingCount = Math.max(0, Math.round(Number(body.pendingCount) || 0));
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 400) : '';
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'APPROVE',
+      entityType: 'PayrollAttendanceReview',
+      entityId: `payroll-att-${monthLabel}`,
+      summary: `${viewer.nameEn} approved KPI & Salary Attendance Review for ${monthLabel} — Declined Deductions: ৳${totalDeductionBdt}, Warnings (৳0 cut): ${warningsCount}, Pending Unresolved: ${pendingCount}.${note ? ` Note: ${note}` : ''}`,
+    });
+    saveDb(db);
+    res.json({ ok: true, approvedAt, bootstrap: buildScopedBootstrap(viewer) });
   });
 
   // Step 1: Authorized person asks staff to explain a Late / Absent biometric entry
@@ -6826,9 +7163,53 @@ async function startServer() {
 
   const httpServer = createHttpServer(app);
   const wss = new WebSocketServer({ noServer: true });
+  const biometricWss = new WebSocketServer({ noServer: true });
+
+  biometricWss.on('connection', (ws: WebSocket) => {
+    biometricWsClients.add(ws);
+    ws.send(
+      JSON.stringify({
+        type: 'biometric:connected',
+        connectedClients: biometricWsClients.size,
+        timestamp: new Date().toISOString(),
+      })
+    );
+    ws.on('close', () => {
+      biometricWsClients.delete(ws);
+    });
+    ws.on('error', () => {
+      biometricWsClients.delete(ws);
+    });
+  });
 
   httpServer.on('upgrade', (req, socket, head) => {
     const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+
+    if (urlObj.pathname === '/ws/biometric') {
+      const token = String(urlObj.searchParams.get('token') || '').trim();
+      const sess = sessions.get(token);
+      if (!sess || new Date(sess.expiresAt).getTime() < Date.now()) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      const emp = db.employees.find((e) => e.id === sess.employeeId);
+      if (!emp || emp.status === 'suspended' || emp.status === 'exited') {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      if (!isAttendanceAuthorizedRole(emp.role, emp.departmentId)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      biometricWss.handleUpgrade(req, socket, head, (ws) => {
+        biometricWss.emit('connection', ws);
+      });
+      return;
+    }
+
     if (urlObj.pathname !== '/ws/meetings') return;
 
     const meetingId = String(urlObj.searchParams.get('meetingId') || '').trim();

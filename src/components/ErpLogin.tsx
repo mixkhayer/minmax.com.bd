@@ -12,6 +12,7 @@ import {
 import { Language } from '../core/types';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import { BrandLogo } from './BrandLogo';
+import { PasswordInput } from './PasswordInput';
 
 interface ErpLoginProps {
   language: Language;
@@ -258,8 +259,7 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
                 </label>
                 <label className="space-y-1.5">
                   <span className="font-medium text-[var(--text-secondary)]">Strong Password (min 10 chars)</span>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     minLength={10}
                     value={mdPassword}
@@ -269,8 +269,7 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
                 </label>
                 <label className="space-y-1.5">
                   <span className="font-medium text-[var(--text-secondary)]">Confirm Password</span>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     minLength={10}
                     value={mdPasswordConfirm}
@@ -428,9 +427,8 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
                 <span className="font-medium text-[var(--text-secondary)]">
                   {isBn ? 'পাসওয়ার্ড' : 'Password'}
                 </span>
-                <input
+                <PasswordInput
                   id="erp-password"
-                  type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

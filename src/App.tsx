@@ -36,6 +36,7 @@ import {
   Minimize2,
   KeyRound,
 } from 'lucide-react';
+import { PasswordInput } from './components/PasswordInput';
 import {
   CurrencyCode,
   DimensionUnit,
@@ -631,8 +632,7 @@ export default function App() {
           <div className="space-y-3.5 text-xs">
             <label className="block space-y-1.5">
               <span className="font-medium text-[var(--text-secondary)]">Temporary Password</span>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 value={forceCurPwd}
                 onChange={(e) => setForceCurPwd(e.target.value)}
@@ -642,8 +642,7 @@ export default function App() {
             </label>
             <label className="block space-y-1.5">
               <span className="font-medium text-[var(--text-secondary)]">New Password (min 10 chars)</span>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={10}
                 value={forceNewPwd}
@@ -654,8 +653,7 @@ export default function App() {
             </label>
             <label className="block space-y-1.5">
               <span className="font-medium text-[var(--text-secondary)]">Confirm New Password</span>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={10}
                 value={forceConfirmPwd}

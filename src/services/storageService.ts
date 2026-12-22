@@ -7,6 +7,7 @@ import {
   AttendanceRecord,
   AuditLogEntry,
   BiometricDevice,
+  BiometricSyncLogEntry,
   BlogArticle,
   BrandKitConfig,
   BrochureAsset,
@@ -1587,6 +1588,68 @@ export const storageService = {
     customDeductionBdt?: number | null;
   }): Promise<{ attendanceRecord: AttendanceRecord; bootstrap: ErpBootstrapPayload }> {
     return apiFetch('/api/hr/attendance-decide', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async fetchBiometricSyncLogs(): Promise<{ logs: BiometricSyncLogEntry[]; connectedClients: number }> {
+    return apiFetch('/api/hr/biometric-sync-logs');
+  },
+
+  async getBiometricGatewayConfig(): Promise<{
+    ingestUrl: string;
+    tokenConfigured: boolean;
+    tokenSource: 'env' | 'runtime' | 'none';
+    maskedToken: string | null;
+    lastPingAt: string | null;
+  }> {
+    return apiFetch('/api/hr/biometric-gateway-config');
+  },
+
+  async saveBiometricGatewayConfig(payload: {
+    token: string;
+  }): Promise<{
+    tokenConfigured: boolean;
+    tokenSource: 'env' | 'runtime' | 'none';
+    maskedToken: string | null;
+  }> {
+    return apiFetch('/api/hr/biometric-gateway-config', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async testBiometricDevice(deviceId: string): Promise<{
+    ok: boolean;
+    latencyMs: number;
+    device: BiometricDevice;
+    bootstrap: ErpBootstrapPayload;
+  }> {
+    return apiFetch(`/api/hr/biometric-devices/${encodeURIComponent(deviceId)}/test-ping`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+
+  async deleteBiometricDevice(deviceId: string): Promise<{
+    ok: boolean;
+    bootstrap: ErpBootstrapPayload;
+  }> {
+    return apiFetch(`/api/hr/biometric-devices/${encodeURIComponent(deviceId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async approvePayrollAttendanceReview(payload: {
+    monthLabel: string;
+    totalBasePayrollBdt: number;
+    totalDeductionBdt: number;
+    warningsCount: number;
+    pendingCount: number;
+    note?: string;
+  }): Promise<{ ok: boolean; approvedAt: string; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/hr/payroll-attendance-approve', {
       method: 'POST',
       body: JSON.stringify(payload),
     });

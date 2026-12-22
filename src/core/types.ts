@@ -1065,6 +1065,7 @@ export interface ErpDatabaseState {
   attendanceRecords?: AttendanceRecord[];
   biometricDevices?: BiometricDevice[];
   attendancePolicy?: AttendancePolicyConfig;
+  biometricSyncLogs?: BiometricSyncLogEntry[];
   meetings?: MeetingRecord[];
   chatMessages?: ChatMessageRecord[];
   antigravityConfig?: {
@@ -1218,10 +1219,37 @@ export interface BiometricDevice extends BaseEntity {
   zoneLabel: string;
   supportedMethods: Array<'fingerprint' | 'face'>;
   endpointHint?: string;
+  brandOrModel?: string;
+  ipOrHost?: string;
+  serialNumber?: string;
+  protocol?: 'webhook_push' | 'zkteco_adms' | 'hikvision_isapi';
   status: 'online' | 'offline' | 'maintenance';
   shiftStart: string;
   graceMinutes: number;
   lastSyncAt: string;
+}
+
+export interface BiometricSyncLogEntry {
+  id: string;
+  companyId: string;
+  deviceId: string;
+  deviceCode: string;
+  deviceName: string;
+  location: BiometricLocation;
+  method: BiometricMethod;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  punchType: 'check_in' | 'check_out' | 'sync';
+  punchTime: string;
+  date: string;
+  evaluatedStatus: AttendanceStatus | 'Rejected';
+  lateMinutes: number;
+  source: 'webhook' | 'manual';
+  status: 'accepted' | 'rejected';
+  reason?: string;
+  payloadPreview: Record<string, string | number | boolean | null>;
+  receivedAt: string;
 }
 
 export interface AttendancePolicyConfig {
