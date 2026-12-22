@@ -4,6 +4,8 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import sharp from 'sharp';
+import { createServer as createHttpServer } from 'node:http';
+import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import {
@@ -165,7 +167,24 @@ import {
   SubDepartment,
   MeetingRecord,
   ChatMessageRecord,
+  AttendanceDecision,
+  AttendancePolicyConfig,
+  AttendanceRecord,
+  AttendanceStatus,
+  BiometricDevice,
+  BiometricLocation,
+  BiometricMethod,
+  ExplanationStatus,
+  PayrollPolicyComponent,
 } from './src/core/types';
+import {
+  DEFAULT_ATTENDANCE_POLICY,
+  computeAttendanceDeductionBdt,
+  computeKpiImpactForDecision,
+  createDefaultBiometricDevices,
+  evaluateAttendancePunctuality,
+  isAttendanceAuthorizedRole,
+} from './src/core/attendancePolicy';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -654,6 +673,18 @@ function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', c
       effectiveConsolidated,
       viewer
     ),
+    biometricDevices: filterByCompanyScope(
+      Array.isArray(db.biometricDevices) && db.biometricDevices.length > 0
+        ? db.biometricDevices
+        : createDefaultBiometricDevices(activeCompanyId),
+      activeCompanyId,
+      effectiveConsolidated,
+      viewer
+    ),
+    attendancePolicy: {
+      ...DEFAULT_ATTENDANCE_POLICY,
+      ...(db.attendancePolicy || {}),
+    },
     websiteHealth: computeWebsiteHealth(),
     environment: APP_ENV,
   };
@@ -3100,6 +3131,649 @@ async function startServer() {
     res.json({ bootstrap: buildScopedBootstrap(viewer) });
   });
 
+  // Ensure helper access for HQ/Factory biometric devices & attendance policy
+  const getActiveAttendancePolicy = (): AttendancePolicyConfig => ({
+    ...DEFAULT_ATTENDANCE_POLICY,
+    ...(db.attendancePolicy || {}),
+  });
+
+  const ensureBiometricDevices = (companyId: string): BiometricDevice[] => {
+    if (!Array.isArray(db.biometricDevices) || db.biometricDevices.length === 0) {
+      db.biometricDevices = createDefaultBiometricDevices(companyId || 'minmax-rack-industry');
+    }
+    return db.biometricDevices;
+  };
+
+  const canManageAttendanceDecisions = (viewer: Employee, targetEmp?: Employee | null): boolean => {
+    if (isAttendanceAuthorizedRole(viewer.role, viewer.departmentId)) return true;
+    if (targetEmp && targetEmp.supervisorId === viewer.id) return true;
+    return false;
+  };
+
+  // Save/update custom Payroll Policy Component
+  app.post('/api/hr/payroll-policies', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (
+      viewer.role !== 'MD' &&
+      viewer.role !== 'DIRECTOR' &&
+      viewer.role !== 'IT_ADMIN' &&
+      viewer.departmentId !== 'dept-hr'
+    ) {
+      res.status(403).json({ error: 'MD, Director, or HR Admin authorization required for payroll policies.' });
+      return;
+    }
+    const body = (req.body || {}) as Partial<PayrollPolicyComponent>;
+    const name = String(body.name || '').trim();
+    if (!name) {
+      res.status(400).json({ error: 'Policy component name is required.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const list = Array.isArray(db.payrollPolicies) ? db.payrollPolicies : [];
+    const existingIdx = body.id ? list.findIndex((p) => p.id === body.id) : -1;
+    const item: PayrollPolicyComponent = {
+      id: existingIdx >= 0 ? list[existingIdx].id : `paypol-${Date.now()}`,
+      companyId: viewer.companyId || 'minmax-rack-industry',
+      name,
+      type: body.type === 'deduction' || body.type === 'bonus' ? body.type : 'allowance',
+      targetUnit: String(body.targetUnit || 'All').trim(),
+      calculationType:
+        body.calculationType === 'percentage_gross' ||
+        body.calculationType === 'fixed_bdt' ||
+        body.calculationType === 'kpi_slab'
+          ? body.calculationType
+          : 'percentage_basic',
+      amountOrRate: Number.isFinite(Number(body.amountOrRate)) ? Math.max(0, Number(body.amountOrRate)) : 0,
+      frequency:
+        body.frequency === 'festival' || body.frequency === 'on_demand' ? body.frequency : 'monthly',
+      effectiveDate: String(body.effectiveDate || now.slice(0, 10)),
+      active: typeof body.active === 'boolean' ? body.active : true,
+      notes: typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : undefined,
+      createdAt: existingIdx >= 0 ? list[existingIdx].createdAt : now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    if (existingIdx >= 0) {
+      list[existingIdx] = item;
+    } else {
+      list.unshift(item);
+    }
+    db.payrollPolicies = list;
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: existingIdx >= 0 ? 'UPDATE' : 'CREATE',
+      entityType: 'PayrollPolicyComponent',
+      entityId: item.id,
+      summary: `${viewer.nameEn} saved payroll policy "${item.name}" (${item.type}, ${item.amountOrRate}).`,
+    });
+    saveDb(db);
+    res.json({ policy: item, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Update HQ / Factory shift & late deduction policy
+  app.post('/api/hr/attendance-policy', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!isAttendanceAuthorizedRole(viewer.role, viewer.departmentId)) {
+      res.status(403).json({ error: 'Authorized HR/MD/Director role required to update attendance policy.' });
+      return;
+    }
+    const current = getActiveAttendancePolicy();
+    const b = (req.body || {}) as Partial<AttendancePolicyConfig>;
+    const updated: AttendancePolicyConfig = {
+      hqShiftStart: typeof b.hqShiftStart === 'string' && /^\d{1,2}:\d{2}/.test(b.hqShiftStart.trim())
+        ? b.hqShiftStart.trim()
+        : current.hqShiftStart,
+      factoryShiftStart: typeof b.factoryShiftStart === 'string' && /^\d{1,2}:\d{2}/.test(b.factoryShiftStart.trim())
+        ? b.factoryShiftStart.trim()
+        : current.factoryShiftStart,
+      graceMinutes: Number.isFinite(Number(b.graceMinutes))
+        ? Math.max(0, Math.min(120, Math.round(Number(b.graceMinutes))))
+        : current.graceMinutes,
+      workingDaysPerMonth: Number.isFinite(Number(b.workingDaysPerMonth))
+        ? Math.max(15, Math.min(31, Math.round(Number(b.workingDaysPerMonth))))
+        : current.workingDaysPerMonth,
+      lateDeductionMode:
+        b.lateDeductionMode === 'fixed_bdt' || b.lateDeductionMode === 'per_day_fraction'
+          ? b.lateDeductionMode
+          : current.lateDeductionMode,
+      lateDeductionDayFraction: Number.isFinite(Number(b.lateDeductionDayFraction))
+        ? Math.max(0, Math.min(2, Number(b.lateDeductionDayFraction)))
+        : current.lateDeductionDayFraction,
+      fixedLateDeductionBdt: Number.isFinite(Number(b.fixedLateDeductionBdt))
+        ? Math.max(0, Math.round(Number(b.fixedLateDeductionBdt)))
+        : current.fixedLateDeductionBdt,
+      absentDeductionDays: Number.isFinite(Number(b.absentDeductionDays))
+        ? Math.max(0, Math.min(3, Number(b.absentDeductionDays)))
+        : current.absentDeductionDays,
+      kpiPenaltyPerDeclinedLate: Number.isFinite(Number(b.kpiPenaltyPerDeclinedLate))
+        ? Math.max(0, Math.min(20, Number(b.kpiPenaltyPerDeclinedLate)))
+        : current.kpiPenaltyPerDeclinedLate,
+      kpiPenaltyPerAbsent: Number.isFinite(Number(b.kpiPenaltyPerAbsent))
+        ? Math.max(0, Math.min(25, Number(b.kpiPenaltyPerAbsent)))
+        : current.kpiPenaltyPerAbsent,
+      kpiPenaltyPerWarning: Number.isFinite(Number(b.kpiPenaltyPerWarning))
+        ? Math.max(0, Math.min(10, Number(b.kpiPenaltyPerWarning)))
+        : current.kpiPenaltyPerWarning,
+      updatedAt: new Date().toISOString(),
+      updatedBy: viewer.nameEn,
+    };
+    db.attendancePolicy = updated;
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'AttendancePolicyConfig',
+      entityId: 'attendance-policy',
+      summary: `${viewer.nameEn} updated HQ/Factory attendance policy (HQ ${updated.hqShiftStart}, Factory ${updated.factoryShiftStart}, Grace ${updated.graceMinutes}m, Deduction ${updated.lateDeductionMode}).`,
+    });
+    saveDb(db);
+    res.json({ attendancePolicy: updated, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Register or update HQ / Factory Fingerprint + Face Scan device
+  app.post('/api/hr/attendance-devices', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!isAttendanceAuthorizedRole(viewer.role, viewer.departmentId)) {
+      res.status(403).json({ error: 'Authorized HR/MD/IT Admin role required to manage biometric devices.' });
+      return;
+    }
+    const body = (req.body || {}) as Partial<BiometricDevice>;
+    const devices = ensureBiometricDevices(viewer.companyId || 'minmax-rack-industry');
+    const code = String(body.code || '').trim().toUpperCase();
+    const name = String(body.name || '').trim();
+    if (!code || !name) {
+      res.status(400).json({ error: 'Device code and name are required.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const location: BiometricLocation = body.location === 'FACTORY' ? 'FACTORY' : 'HQ';
+    const existingIdx = devices.findIndex((d) => d.id === body.id || d.code === code);
+    const methods = Array.isArray(body.supportedMethods) && body.supportedMethods.length > 0
+      ? body.supportedMethods.filter((m): m is 'fingerprint' | 'face' => m === 'fingerprint' || m === 'face')
+      : (['fingerprint', 'face'] as Array<'fingerprint' | 'face'>);
+    const device: BiometricDevice = {
+      id: existingIdx >= 0 ? devices[existingIdx].id : `bio-${Date.now()}`,
+      companyId: viewer.companyId || 'minmax-rack-industry',
+      code,
+      name,
+      location,
+      zoneLabel: String(body.zoneLabel || (location === 'FACTORY' ? 'Gazipur Plant Gate' : 'Uttara HQ Gate')).trim(),
+      supportedMethods: methods.length > 0 ? methods : ['fingerprint', 'face'],
+      endpointHint: `/api/hr/biometric-ingest (${code})`,
+      status: body.status === 'offline' || body.status === 'maintenance' ? body.status : 'online',
+      shiftStart: String(body.shiftStart || (location === 'FACTORY' ? getActiveAttendancePolicy().factoryShiftStart : getActiveAttendancePolicy().hqShiftStart)),
+      graceMinutes: Number.isFinite(Number(body.graceMinutes))
+        ? Math.max(0, Math.min(120, Math.round(Number(body.graceMinutes))))
+        : getActiveAttendancePolicy().graceMinutes,
+      lastSyncAt: now,
+      createdAt: existingIdx >= 0 ? devices[existingIdx].createdAt : now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    if (existingIdx >= 0) devices[existingIdx] = device;
+    else devices.push(device);
+    db.biometricDevices = devices;
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: existingIdx >= 0 ? 'UPDATE' : 'CREATE',
+      entityType: 'BiometricDevice',
+      entityId: device.id,
+      summary: `${viewer.nameEn} configured biometric machine ${device.code} (${device.location} — ${device.supportedMethods.join(' + ')}).`,
+    });
+    saveDb(db);
+    res.json({ device, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Record a biometric attendance punch (Fingerprint or Face Scan at HQ / Factory)
+  const recordBiometricPunchInternal = (input: {
+    actorId: string;
+    actorName: string;
+    actorRole: RoleLevel;
+    employeeId: string;
+    date?: string;
+    punchIn?: string;
+    punchOut?: string;
+    location?: BiometricLocation;
+    deviceId?: string;
+    verificationMethod?: BiometricMethod;
+    explicitStatus?: AttendanceStatus;
+  }): { record?: AttendanceRecord; error?: string; statusCode?: number } => {
+    const targetEmp = db.employees.find(
+      (e) => e.id === input.employeeId || e.employeeCode === input.employeeId
+    );
+    if (!targetEmp) {
+      return { error: 'Employee not found for biometric punch.', statusCode: 404 };
+    }
+    const policy = getActiveAttendancePolicy();
+    const devices = ensureBiometricDevices(targetEmp.companyId || 'minmax-rack-industry');
+    const location: BiometricLocation =
+      input.location === 'FACTORY' || input.location === 'HQ'
+        ? input.location
+        : targetEmp.unit === 'FACTORY'
+        ? 'FACTORY'
+        : 'HQ';
+    const matchedDevice =
+      (input.deviceId ? devices.find((d) => d.id === input.deviceId || d.code === input.deviceId) : null) ||
+      devices.find((d) => d.location === location) ||
+      devices[0];
+    const now = new Date().toISOString();
+    const date = input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date) ? input.date : now.slice(0, 10);
+    const punchIn = typeof input.punchIn === 'string' && input.punchIn.trim() ? input.punchIn.trim() : undefined;
+    const punctuality = evaluateAttendancePunctuality({
+      punchIn,
+      location,
+      policy: {
+        ...policy,
+        hqShiftStart: location === 'HQ' && matchedDevice?.shiftStart ? matchedDevice.shiftStart : policy.hqShiftStart,
+        factoryShiftStart:
+          location === 'FACTORY' && matchedDevice?.shiftStart ? matchedDevice.shiftStart : policy.factoryShiftStart,
+        graceMinutes: matchedDevice?.graceMinutes ?? policy.graceMinutes,
+      },
+    });
+    const status: AttendanceStatus =
+      input.explicitStatus && ['Present', 'Late', 'Early Out', 'Absent'].includes(input.explicitStatus)
+        ? input.explicitStatus
+        : punctuality.status;
+    const verificationMethod: BiometricMethod =
+      input.verificationMethod === 'face' ||
+      input.verificationMethod === 'fingerprint' ||
+      input.verificationMethod === 'fingerprint_face' ||
+      input.verificationMethod === 'manual_override'
+        ? input.verificationMethod
+        : 'fingerprint';
+
+    const records = Array.isArray(db.attendanceRecords) ? db.attendanceRecords : [];
+    const existingIdx = records.findIndex((r) => r.employeeId === targetEmp.id && r.date === date);
+    const baseRecord: AttendanceRecord = existingIdx >= 0
+      ? {
+          ...records[existingIdx],
+          punchIn: punchIn || records[existingIdx].punchIn,
+          punchOut: input.punchOut || records[existingIdx].punchOut,
+          status: punchIn || input.explicitStatus ? status : records[existingIdx].status,
+          lateMinutes: punchIn ? punctuality.lateMinutes : records[existingIdx].lateMinutes,
+          graceMinutesApplied: punctuality.graceMinutesApplied,
+          location,
+          deviceId: matchedDevice?.id || input.deviceId,
+          deviceName: matchedDevice?.name,
+          verificationMethod,
+          updatedAt: now,
+        }
+      : {
+          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          employeeId: targetEmp.id,
+          companyId: targetEmp.companyId || 'minmax-rack-industry',
+          date,
+          punchIn,
+          punchOut: input.punchOut,
+          status,
+          explanationStatus: 'none',
+          supervisorId: targetEmp.supervisorId || undefined,
+          graceMinutesApplied: punctuality.graceMinutesApplied,
+          location,
+          deviceId: matchedDevice?.id || input.deviceId,
+          deviceName: matchedDevice?.name,
+          verificationMethod,
+          lateMinutes: punctuality.lateMinutes,
+          decision: 'none',
+          warningIssued: false,
+          salaryDeductionBdt: 0,
+          kpiImpact: 0,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+        };
+
+    if (existingIdx >= 0) records[existingIdx] = baseRecord;
+    else records.unshift(baseRecord);
+    db.attendanceRecords = records;
+
+    if (matchedDevice) {
+      matchedDevice.lastSyncAt = now;
+      matchedDevice.updatedAt = now;
+    }
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: input.actorId,
+      actorName: input.actorName,
+      actorRole: input.actorRole,
+      action: existingIdx >= 0 ? 'UPDATE' : 'CREATE',
+      entityType: 'AttendanceRecord',
+      entityId: baseRecord.id,
+      summary: `Biometric punch (${location} · ${verificationMethod}) for ${targetEmp.nameEn} on ${date}: ${baseRecord.status}${baseRecord.lateMinutes ? ` (${baseRecord.lateMinutes}m late)` : ''}.`,
+    });
+    saveDb(db);
+    return { record: baseRecord };
+  };
+
+  app.post('/api/hr/attendance-punch', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const body = (req.body || {}) as Partial<AttendanceRecord>;
+    const targetEmpId = String(body.employeeId || viewer.id).trim();
+    const isSelf = targetEmpId === viewer.id;
+    if (!isSelf && !isAttendanceAuthorizedRole(viewer.role, viewer.departmentId)) {
+      res.status(403).json({ error: 'Authorized HR/MD/Director role required to log attendance for another employee.' });
+      return;
+    }
+    const result = recordBiometricPunchInternal({
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      employeeId: targetEmpId,
+      date: body.date,
+      punchIn: body.punchIn,
+      punchOut: body.punchOut,
+      location: body.location,
+      deviceId: body.deviceId,
+      verificationMethod: body.verificationMethod,
+      explicitStatus: body.status,
+    });
+    if (result.error) {
+      res.status(result.statusCode || 400).json({ error: result.error });
+      return;
+    }
+    res.json({ attendanceRecord: result.record, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // External HQ/Factory Fingerprint & Face Scan machine webhook ingestion
+  app.post('/api/hr/biometric-ingest', (req, res) => {
+    const configuredToken = (process.env.BIOMETRIC_DEVICE_TOKEN || '').trim();
+    const authHeader = String(req.headers.authorization || '').trim();
+    const bearer = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    const deviceToken = String(req.headers['x-biometric-token'] || bearer || '').trim();
+
+    let authenticatedActor: { id: string; name: string; role: RoleLevel } | null = null;
+    if (configuredToken && deviceToken) {
+      const a = Buffer.from(deviceToken);
+      const b = Buffer.from(configuredToken);
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        authenticatedActor = { id: 'biometric-gateway', name: 'Biometric Device Gateway', role: 'IT_ADMIN' };
+      }
+    }
+    if (!authenticatedActor && bearer) {
+      const sess = sessions.get(bearer);
+      if (sess && new Date(sess.expiresAt).getTime() >= Date.now()) {
+        const emp = db.employees.find((e) => e.id === sess.employeeId);
+        if (emp && isAttendanceAuthorizedRole(emp.role, emp.departmentId)) {
+          authenticatedActor = { id: emp.id, name: emp.nameEn, role: emp.role };
+        }
+      }
+    }
+    if (!authenticatedActor) {
+      res.status(401).json({ error: 'Valid BIOMETRIC_DEVICE_TOKEN or authorized HR/MD bearer token required.' });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      employeeId?: string;
+      employeeCode?: string;
+      date?: string;
+      punchIn?: string;
+      punchOut?: string;
+      location?: BiometricLocation;
+      deviceId?: string;
+      method?: BiometricMethod;
+    };
+    const identifier = String(body.employeeId || body.employeeCode || '').trim();
+    if (!identifier) {
+      res.status(400).json({ error: 'employeeId or employeeCode is required.' });
+      return;
+    }
+    const result = recordBiometricPunchInternal({
+      actorId: authenticatedActor.id,
+      actorName: authenticatedActor.name,
+      actorRole: authenticatedActor.role,
+      employeeId: identifier,
+      date: body.date,
+      punchIn: body.punchIn,
+      punchOut: body.punchOut,
+      location: body.location,
+      deviceId: body.deviceId,
+      verificationMethod: body.method || 'fingerprint',
+    });
+    if (result.error) {
+      res.status(result.statusCode || 400).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, attendanceRecord: result.record });
+  });
+
+  // Step 1: Authorized person asks staff to explain a Late / Absent biometric entry
+  app.post('/api/hr/attendance-ask', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const { id, questionText } = (req.body || {}) as { id?: string; questionText?: string };
+    const records = Array.isArray(db.attendanceRecords) ? db.attendanceRecords : [];
+    const target = records.find((r) => r.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Attendance record not found.' });
+      return;
+    }
+    const emp = db.employees.find((e) => e.id === target.employeeId);
+    if (!canManageAttendanceDecisions(viewer, emp)) {
+      res.status(403).json({ error: 'Only authorized HR, MD, Director, Dept Head, or direct supervisor can ask for late entry explanation.' });
+      return;
+    }
+    const cleanQuestion = String(questionText || '').trim();
+    if (!cleanQuestion) {
+      res.status(400).json({ error: 'Please write a question asking the employee for their reason.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const updated: AttendanceRecord = {
+      ...target,
+      explanationStatus: 'question_asked',
+      questionById: viewer.id,
+      questionByName: viewer.nameEn,
+      questionText: cleanQuestion.slice(0, 600),
+      questionAskedAt: now,
+      updatedAt: now,
+    };
+    db.attendanceRecords = records.map((r) => (r.id === target.id ? updated : r));
+    db.notifications.unshift({
+      id: `notif-att-ask-${Date.now()}-${target.employeeId}`,
+      recipientId: target.employeeId,
+      titleEn: `Attendance Explanation Requested (${target.date})`,
+      titleBn: `উপস্থিতির কারণ জানতে চাওয়া হয়েছে (${target.date})`,
+      bodyEn: `${viewer.nameEn} asked: "${cleanQuestion.slice(0, 140)}"`,
+      bodyBn: `${viewer.nameEn} জিজ্ঞাসা করেছেন: "${cleanQuestion.slice(0, 140)}"`,
+      category: 'approval',
+      read: false,
+      linkModule: 'hr',
+      linkEntityId: target.id,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    });
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'AttendanceRecord',
+      entityId: target.id,
+      summary: `${viewer.nameEn} asked ${emp?.nameEn || target.employeeId} for late/attendance explanation (${target.date}).`,
+    });
+    saveDb(db);
+    res.json({ attendanceRecord: updated, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Step 2: Staff answers the late-entry explanation query
+  app.post('/api/hr/attendance-explanation', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const { id, explanationText, explanationStatus } = (req.body || {}) as {
+      id?: string;
+      explanationText?: string;
+      explanationStatus?: ExplanationStatus;
+    };
+    const records = Array.isArray(db.attendanceRecords) ? db.attendanceRecords : [];
+    const target = records.find((r) => r.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Attendance record not found.' });
+      return;
+    }
+    const targetEmp = db.employees.find((e) => e.id === target.employeeId);
+    const isOwner = target.employeeId === viewer.id;
+    const isAuth = canManageAttendanceDecisions(viewer, targetEmp);
+    if (!isOwner && !isAuth) {
+      res.status(403).json({ error: 'You are not authorized to update this attendance explanation.' });
+      return;
+    }
+    const cleanText = typeof explanationText === 'string' ? explanationText.trim().slice(0, 800) : target.explanationText;
+    if (!cleanText) {
+      res.status(400).json({ error: 'Please write your explanation answer before submitting.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const nextStatus: ExplanationStatus =
+      isAuth && explanationStatus && ['approved', 'warning', 'declined', 'rejected', 'pending'].includes(explanationStatus)
+        ? explanationStatus
+        : 'pending';
+    const updated: AttendanceRecord = {
+      ...target,
+      explanationText: cleanText,
+      explanationStatus: nextStatus,
+      answeredAt: now,
+      updatedAt: now,
+    };
+    db.attendanceRecords = records.map((r) => (r.id === target.id ? updated : r));
+
+    // Notify asking person / HR lead / MD so they can review and decide
+    const notifyRecipient = target.questionById || target.supervisorId || db.employees.find((e) => e.role === 'MD')?.id;
+    if (notifyRecipient && notifyRecipient !== viewer.id) {
+      db.notifications.unshift({
+        id: `notif-att-ans-${Date.now()}-${notifyRecipient}`,
+        recipientId: notifyRecipient,
+        titleEn: `Late Entry Explanation Submitted: ${viewer.nameEn}`,
+        titleBn: `দেরিতে আসার কারণ জমা দিয়েছেন: ${viewer.nameEn}`,
+        bodyEn: `"${cleanText.slice(0, 140)}" — Choose Approve, Warning (৳0), or Decline.`,
+        bodyBn: `"${cleanText.slice(0, 140)}" — Approve, Warning (৳0), অথবা Decline নির্বাচন করুন।`,
+        category: 'approval',
+        read: false,
+        linkModule: 'hr',
+        linkEntityId: target.id,
+        createdAt: now,
+        updatedAt: now,
+        syncStatus: 'synced',
+      });
+    }
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'AttendanceRecord',
+      entityId: target.id,
+      summary: `${viewer.nameEn} submitted attendance explanation for ${target.date}: "${cleanText.slice(0, 100)}".`,
+    });
+    saveDb(db);
+    res.json({ attendanceRecord: updated, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  // Step 3: Authorized 3-way decision:
+  //  - 'approved' => satisfied, 0 BDT salary deduction
+  //  - 'warning'  => formal warning issued, STRICTLY 0 BDT salary deduction!
+  //  - 'declined' => not satisfied, salary deduction applied automatically (or custom amount)
+  app.post('/api/hr/attendance-decide', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const { id, decision, decisionNote, customDeductionBdt } = (req.body || {}) as {
+      id?: string;
+      decision?: Exclude<AttendanceDecision, 'none'>;
+      decisionNote?: string;
+      customDeductionBdt?: number | null;
+    };
+    if (!decision || !['approved', 'warning', 'declined'].includes(decision)) {
+      res.status(400).json({ error: 'Valid decision required: approved, warning, or declined.' });
+      return;
+    }
+    const records = Array.isArray(db.attendanceRecords) ? db.attendanceRecords : [];
+    const target = records.find((r) => r.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Attendance record not found.' });
+      return;
+    }
+    const emp = db.employees.find((e) => e.id === target.employeeId);
+    if (!canManageAttendanceDecisions(viewer, emp)) {
+      res.status(403).json({ error: 'Only authorized HR, MD, Director, Dept Head, or direct supervisor can decide attendance explanations.' });
+      return;
+    }
+    const policy = getActiveAttendancePolicy();
+    // STRICT RULE: Warning and Approve ALWAYS yield ZERO salary deduction
+    const salaryDeductionBdt = computeAttendanceDeductionBdt({
+      monthlySalaryBdt: emp?.salaryBdt || 0,
+      status: target.status,
+      decision,
+      policy,
+      customDeductionBdt: decision === 'declined' ? customDeductionBdt : 0,
+    });
+    const kpiImpact = computeKpiImpactForDecision({
+      status: target.status,
+      decision,
+      policy,
+    });
+    const now = new Date().toISOString();
+    const note = typeof decisionNote === 'string' ? decisionNote.trim().slice(0, 600) : '';
+    const updated: AttendanceRecord = {
+      ...target,
+      explanationStatus: decision,
+      decision,
+      decisionById: viewer.id,
+      decisionByName: viewer.nameEn,
+      decisionNote: note || undefined,
+      decisionAt: now,
+      warningIssued: decision === 'warning',
+      salaryDeductionBdt,
+      kpiImpact,
+      updatedAt: now,
+    };
+    db.attendanceRecords = records.map((r) => (r.id === target.id ? updated : r));
+
+    const titleEn =
+      decision === 'approved'
+        ? `Attendance Approved (${target.date}) — ৳0 Deduction`
+        : decision === 'warning'
+        ? `Formal Warning Issued (${target.date}) — No Salary Deduction`
+        : `Attendance Declined (${target.date}) — ৳${salaryDeductionBdt} Deducted`;
+    const titleBn =
+      decision === 'approved'
+        ? `উপস্থিতি অনুমোদিত (${target.date}) — ৳০ কর্তন`
+        : decision === 'warning'
+        ? `সতর্কবার্তা (Warning) জারি (${target.date}) — বেতন থেকে টাকা কাটা হয়নি`
+        : `আবেদন প্রত্যাখ্যাত (${target.date}) — ৳${salaryDeductionBdt} বেতন কর্তন`;
+
+    db.notifications.unshift({
+      id: `notif-att-dec-${Date.now()}-${target.employeeId}`,
+      recipientId: target.employeeId,
+      titleEn,
+      titleBn,
+      bodyEn: note || (decision === 'warning' ? 'Warning recorded with zero salary deduction.' : 'Updated by authorized reviewer.'),
+      bodyBn: note || (decision === 'warning' ? 'সতর্কবার্তা দেওয়া হয়েছে; বেতন থেকে কোনো টাকা কাটা হয়নি।' : 'কর্তৃপক্ষ সিদ্ধান্ত প্রদান করেছেন।'),
+      category: decision === 'declined' ? 'sla_alert' : 'approval',
+      read: false,
+      linkModule: 'hr',
+      linkEntityId: target.id,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    });
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'APPROVE',
+      entityType: 'AttendanceRecord',
+      entityId: target.id,
+      summary: `${viewer.nameEn} decided "${decision.toUpperCase()}" on ${emp?.nameEn || target.employeeId} (${target.date}) — Deduction: ৳${salaryDeductionBdt}, KPI Impact: ${kpiImpact}.`,
+    });
+    saveDb(db);
+    res.json({ attendanceRecord: updated, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
   // Server-side Gemini AI Content Assistant (always saves/returns Draft, never exposes key)
   app.post('/api/ai/content-draft', authMiddleware, async (req: AuthedRequest, res) => {
     const viewer = req.viewer!;
@@ -5178,6 +5852,8 @@ async function startServer() {
       };
     });
     const now = new Date().toISOString();
+    const meetingMode: 'audio' | 'video' = body.meetingMode === 'audio' ? 'audio' : 'video';
+    const roomCode = `MMX-EXEC-${Math.floor(1000 + Math.random() * 9000)}`;
     const meeting: MeetingRecord = {
       id: `meet-${Date.now()}`,
       companyId: viewer.companyId || 'comp-rack',
@@ -5190,7 +5866,13 @@ async function startServer() {
       invitedEmployeeIds: invitedIds,
       attendees,
       status: 'scheduled',
-      locationOrLink: String(body.locationOrLink || 'MinMax Executive Boardroom / Secure Google Meet Space'),
+      locationOrLink: String(
+        body.locationOrLink || `MinMax Secure ${meetingMode === 'audio' ? 'Audio' : 'Video'} Room (${roomCode})`
+      ),
+      meetingMode,
+      roomCode,
+      liveActive: false,
+      endedAt: null,
       createdAt: now,
       updatedAt: now,
       syncStatus: 'synced',
@@ -5203,10 +5885,152 @@ async function startServer() {
       action: 'CREATE',
       entityType: 'MeetingRecord',
       entityId: meeting.id,
-      summary: `MD ${viewer.nameEn} scheduled invite-only meeting: "${meeting.title}" (${invitedIds.length} invitees).`,
+      summary: `MD ${viewer.nameEn} scheduled invite-only ${meetingMode} meeting: "${meeting.title}" (${invitedIds.length} invitees, room ${roomCode}).`,
     });
     saveDb(db);
     res.status(201).json({ meeting, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/meetings/instant', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (viewer.role !== 'MD') {
+      res.status(403).json({
+        error: 'Only MD can launch instant audio or video meetings.',
+        code: 'FORBIDDEN',
+      });
+      return;
+    }
+    const body = (req.body || {}) as { mode?: 'audio' | 'video'; title?: string; invitedEmployeeIds?: string[] };
+    const mode: 'audio' | 'video' = body.mode === 'audio' ? 'audio' : 'video';
+    const roomCode = `MMX-LIVE-${Math.floor(1000 + Math.random() * 9000)}`;
+    const now = new Date().toISOString();
+    const invitedIds = Array.isArray(body.invitedEmployeeIds) && body.invitedEmployeeIds.length > 0
+      ? body.invitedEmployeeIds
+      : db.employees.filter((e) => e.id !== viewer.id && !e.isVacant && e.status === 'active').map((e) => e.id);
+    const attendees = invitedIds.map((eid) => {
+      const emp = db.employees.find((e) => e.id === eid);
+      return {
+        employeeId: eid,
+        employeeName: emp ? emp.nameEn : 'Invited Staff',
+        confirmed: false,
+        joinedAt: null,
+        audioMuted: true,
+        videoMuted: mode === 'audio',
+        inRoom: false,
+      };
+    });
+    const title =
+      String(body.title || '').trim() ||
+      `MD Instant ${mode === 'audio' ? 'Audio Call' : 'Video Meeting'} (${new Date().toLocaleTimeString()})`;
+    const meeting: MeetingRecord = {
+      id: `meet-${Date.now()}`,
+      companyId: viewer.companyId || 'comp-rack',
+      title,
+      agenda: mode === 'audio' ? 'Instant encrypted voice briefing.' : 'Instant encrypted executive video briefing.',
+      scheduledAt: now,
+      durationMinutes: 60,
+      createdById: viewer.id,
+      createdByName: viewer.nameEn,
+      invitedEmployeeIds: invitedIds,
+      attendees,
+      status: 'scheduled',
+      locationOrLink: `MinMax Live ${mode === 'audio' ? 'Audio' : 'Video'} Room · ${roomCode}`,
+      meetingMode: mode,
+      roomCode,
+      liveActive: true,
+      endedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'synced',
+    };
+    db.meetings = [meeting, ...(Array.isArray(db.meetings) ? db.meetings : [])];
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'CREATE',
+      entityType: 'MeetingRecord',
+      entityId: meeting.id,
+      summary: `MD ${viewer.nameEn} launched instant ${mode.toUpperCase()} meeting room ${roomCode} (${invitedIds.length} invitees).`,
+    });
+    saveDb(db);
+    res.status(201).json({ meeting, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/meetings/:id/start', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (viewer.role !== 'MD') {
+      res.status(403).json({ error: 'Only MD can start live meeting rooms.', code: 'FORBIDDEN' });
+      return;
+    }
+    const meetings = Array.isArray(db.meetings) ? db.meetings : [];
+    const meeting = meetings.find((m) => m.id === req.params.id);
+    if (!meeting) {
+      res.status(404).json({ error: 'Meeting record not found.', code: 'NOT_FOUND' });
+      return;
+    }
+    const requestedMode = (req.body || {})?.mode;
+    const mode: 'audio' | 'video' =
+      requestedMode === 'audio' || requestedMode === 'video' ? requestedMode : meeting.meetingMode || 'video';
+    const now = new Date().toISOString();
+    const updated: MeetingRecord = {
+      ...meeting,
+      meetingMode: mode,
+      roomCode: meeting.roomCode || `MMX-LIVE-${meeting.id.slice(-4).toUpperCase()}`,
+      liveActive: true,
+      status: 'scheduled',
+      endedAt: null,
+      updatedAt: now,
+    };
+    db.meetings = meetings.map((m) => (m.id === meeting.id ? updated : m));
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'MeetingRecord',
+      entityId: updated.id,
+      summary: `MD ${viewer.nameEn} started live ${mode.toUpperCase()} room "${updated.title}" (${updated.roomCode}).`,
+    });
+    saveDb(db);
+    res.json({ meeting: updated, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/meetings/:id/end', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (viewer.role !== 'MD') {
+      res.status(403).json({ error: 'Only MD can end live meetings.', code: 'FORBIDDEN' });
+      return;
+    }
+    const meetings = Array.isArray(db.meetings) ? db.meetings : [];
+    const meeting = meetings.find((m) => m.id === req.params.id);
+    if (!meeting) {
+      res.status(404).json({ error: 'Meeting record not found.', code: 'NOT_FOUND' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const updated: MeetingRecord = {
+      ...meeting,
+      liveActive: false,
+      status: 'completed',
+      endedAt: now,
+      attendees: meeting.attendees.map((a) => ({ ...a, inRoom: false })),
+      updatedAt: now,
+    };
+    db.meetings = meetings.map((m) => (m.id === meeting.id ? updated : m));
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'UPDATE',
+      entityType: 'MeetingRecord',
+      entityId: updated.id,
+      summary: `MD ${viewer.nameEn} ended live meeting "${updated.title}" (${updated.roomCode || updated.id}).`,
+    });
+    saveDb(db);
+    // Notify any connected WebSocket room peers
+    broadcastMeetingRoomEnd(meeting.id, viewer.nameEn);
+    res.json({ meeting: updated, bootstrap: buildScopedBootstrap(viewer) });
   });
 
   app.post('/api/meetings/:id/attend', authMiddleware, (req: AuthedRequest, res) => {
@@ -5230,9 +6054,23 @@ async function startServer() {
       return;
     }
     const now = new Date().toISOString();
-    const updatedAttendees = meeting.attendees.map((a) =>
-      a.employeeId === viewer.id ? { ...a, confirmed: true, joinedAt: now } : a
-    );
+    const hasRow = meeting.attendees.some((a) => a.employeeId === viewer.id);
+    const updatedAttendees = hasRow
+      ? meeting.attendees.map((a) =>
+          a.employeeId === viewer.id ? { ...a, confirmed: true, joinedAt: now } : a
+        )
+      : [
+          ...meeting.attendees,
+          {
+            employeeId: viewer.id,
+            employeeName: viewer.nameEn,
+            confirmed: true,
+            joinedAt: now,
+            audioMuted: false,
+            videoMuted: meeting.meetingMode === 'audio',
+            inRoom: false,
+          },
+        ];
     const updated: MeetingRecord = {
       ...meeting,
       attendees: updatedAttendees,
@@ -5242,6 +6080,67 @@ async function startServer() {
     saveDb(db);
     res.json({ meeting: updated, bootstrap: buildScopedBootstrap(viewer) });
   });
+
+  // Authoritative In-Memory WebSocket Signaling Rooms for MD Audio/Video Meetings
+  type MeetingWsClient = {
+    ws: WebSocket;
+    meetingId: string;
+    employeeId: string;
+    name: string;
+    role: string;
+    position: string;
+    audioMuted: boolean;
+    videoMuted: boolean;
+    screenSharing: boolean;
+    joinedAt: string;
+  };
+  const meetingRooms = new Map<string, Map<string, MeetingWsClient>>();
+
+  const getRoomParticipantsPayload = (meetingId: string) => {
+    const room = meetingRooms.get(meetingId);
+    if (!room) return [];
+    return Array.from(room.values()).map((c) => ({
+      employeeId: c.employeeId,
+      name: c.name,
+      role: c.role,
+      position: c.position,
+      audioMuted: c.audioMuted,
+      videoMuted: c.videoMuted,
+      screenSharing: c.screenSharing,
+      joinedAt: c.joinedAt,
+    }));
+  };
+
+  const broadcastToMeetingRoom = (
+    meetingId: string,
+    payload: Record<string, unknown>,
+    excludeEmployeeId?: string
+  ) => {
+    const room = meetingRooms.get(meetingId);
+    if (!room) return;
+    const raw = JSON.stringify(payload);
+    for (const peer of room.values()) {
+      if (excludeEmployeeId && peer.employeeId === excludeEmployeeId) continue;
+      if (peer.ws.readyState === WebSocket.OPEN) {
+        peer.ws.send(raw);
+      }
+    }
+  };
+
+  const broadcastMeetingRoomEnd = (meetingId: string, endedBy: string) => {
+    broadcastToMeetingRoom(meetingId, { type: 'room:ended', meetingId, endedBy });
+    const room = meetingRooms.get(meetingId);
+    if (room) {
+      for (const peer of room.values()) {
+        try {
+          peer.ws.close(1000, 'Meeting ended by MD');
+        } catch {
+          // ignore close errors
+        }
+      }
+      meetingRooms.delete(meetingId);
+    }
+  };
 
   // System-Wide Live Chat Endpoints
   app.get('/api/chat/messages', authMiddleware, (req: AuthedRequest, res) => {
@@ -5434,7 +6333,7 @@ async function startServer() {
       deviceInfo: String(req.header('user-agent') || 'ERP Web Client').slice(0, 120),
     });
     saveDb(db);
-    const auditEntry = db.auditLogs[0];
+    const auditEntry = db.auditLogs[db.auditLogs.length - 1];
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       config: getSanitizedAntigravityConfig(),
@@ -5479,7 +6378,7 @@ async function startServer() {
         signedSelfCheckOk: false,
         error: 'Bridge is currently Inactive. Activate the bridge before running a connectivity ping.',
         config: getSanitizedAntigravityConfig(),
-        auditEntry: db.auditLogs[0],
+        auditEntry: db.auditLogs[db.auditLogs.length - 1],
       });
       return;
     }
@@ -5589,7 +6488,7 @@ async function startServer() {
       deviceInfo: String(req.header('user-agent') || 'ERP Web Client').slice(0, 120),
     });
     saveDb(db);
-    const auditEntry = db.auditLogs[0];
+    const auditEntry = db.auditLogs[db.auditLogs.length - 1];
 
     res.setHeader('Cache-Control', 'no-store');
     res.json({
@@ -5925,7 +6824,170 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = createHttpServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+    if (urlObj.pathname !== '/ws/meetings') return;
+
+    const meetingId = String(urlObj.searchParams.get('meetingId') || '').trim();
+    const token = String(urlObj.searchParams.get('token') || '').trim();
+    const sess = sessions.get(token);
+    if (!sess || new Date(sess.expiresAt).getTime() < Date.now()) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    const emp = db.employees.find((e) => e.id === sess.employeeId);
+    if (!emp || emp.status === 'suspended' || emp.status === 'exited') {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    const meetings = Array.isArray(db.meetings) ? db.meetings : [];
+    const meeting = meetings.find((m) => m.id === meetingId);
+    const allowed =
+      meeting &&
+      (emp.role === 'MD' ||
+        meeting.createdById === emp.id ||
+        (meeting.invitedEmployeeIds && meeting.invitedEmployeeIds.includes(emp.id)));
+    if (!allowed) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, emp, meeting);
+    });
+  });
+
+  wss.on('connection', (ws: WebSocket, emp: Employee, meeting: MeetingRecord) => {
+    const meetingId = meeting.id;
+    if (!meetingRooms.has(meetingId)) {
+      meetingRooms.set(meetingId, new Map());
+    }
+    const room = meetingRooms.get(meetingId)!;
+    const existing = room.get(emp.id);
+    if (existing && existing.ws !== ws) {
+      try {
+        existing.ws.close(1000, 'Replaced by newer connection');
+      } catch {
+        // ignore
+      }
+    }
+
+    const client: MeetingWsClient = {
+      ws,
+      meetingId,
+      employeeId: emp.id,
+      name: emp.nameEn,
+      role: emp.role,
+      position: emp.positionTitleEn,
+      audioMuted: true,
+      videoMuted: meeting.meetingMode === 'audio',
+      screenSharing: false,
+      joinedAt: new Date().toISOString(),
+    };
+    room.set(emp.id, client);
+
+    ws.send(
+      JSON.stringify({
+        type: 'room:participants',
+        meetingId,
+        participants: getRoomParticipantsPayload(meetingId),
+      })
+    );
+    broadcastToMeetingRoom(
+      meetingId,
+      {
+        type: 'room:user-joined',
+        meetingId,
+        participant: {
+          employeeId: client.employeeId,
+          name: client.name,
+          role: client.role,
+          position: client.position,
+          audioMuted: client.audioMuted,
+          videoMuted: client.videoMuted,
+          screenSharing: client.screenSharing,
+          joinedAt: client.joinedAt,
+        },
+        participants: getRoomParticipantsPayload(meetingId),
+      },
+      emp.id
+    );
+
+    ws.on('message', (data) => {
+      let msg: any;
+      try {
+        msg = JSON.parse(String(data));
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg.type !== 'string') return;
+
+      if (msg.type === 'room:media-state') {
+        if (typeof msg.audioMuted === 'boolean') client.audioMuted = msg.audioMuted;
+        if (typeof msg.videoMuted === 'boolean') client.videoMuted = msg.videoMuted;
+        if (typeof msg.screenSharing === 'boolean') client.screenSharing = msg.screenSharing;
+        broadcastToMeetingRoom(meetingId, {
+          type: 'room:media-state',
+          meetingId,
+          employeeId: client.employeeId,
+          audioMuted: client.audioMuted,
+          videoMuted: client.videoMuted,
+          screenSharing: client.screenSharing,
+          participants: getRoomParticipantsPayload(meetingId),
+        });
+        return;
+      }
+
+      if (
+        msg.type === 'webrtc:offer' ||
+        msg.type === 'webrtc:answer' ||
+        msg.type === 'webrtc:ice-candidate'
+      ) {
+        const targetId = String(msg.targetEmployeeId || '').trim();
+        const targetPeer = room.get(targetId);
+        if (targetPeer && targetPeer.ws.readyState === WebSocket.OPEN) {
+          targetPeer.ws.send(
+            JSON.stringify({
+              type: msg.type,
+              meetingId,
+              fromEmployeeId: client.employeeId,
+              sdp: msg.sdp,
+              candidate: msg.candidate,
+            })
+          );
+        }
+        return;
+      }
+
+      if (msg.type === 'room:end' && emp.role === 'MD') {
+        broadcastMeetingRoomEnd(meetingId, emp.nameEn);
+      }
+    });
+
+    ws.on('close', () => {
+      const currentRoom = meetingRooms.get(meetingId);
+      if (currentRoom && currentRoom.get(emp.id)?.ws === ws) {
+        currentRoom.delete(emp.id);
+        broadcastToMeetingRoom(meetingId, {
+          type: 'room:user-left',
+          meetingId,
+          employeeId: emp.id,
+          participants: getRoomParticipantsPayload(meetingId),
+        });
+        if (currentRoom.size === 0) {
+          meetingRooms.delete(meetingId);
+        }
+      }
+    });
+  });
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`MinMax Family ERP & Website server running on http://0.0.0.0:${PORT} [${APP_ENV}]`);
   });
 }

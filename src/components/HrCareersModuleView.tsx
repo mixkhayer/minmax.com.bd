@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Download,
   FileText,
+  Fingerprint,
   Mail,
   Plus,
   Save,
@@ -16,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { HrPerformanceDashboard } from './HrPerformanceDashboard';
+import { BiometricAttendancePanel } from './BiometricAttendancePanel';
 import { DEFAULT_CAREER_FORM_CONFIG } from '../config/company';
 import { logCommandFlow } from '../core/commandMonitor';
 import {
@@ -39,7 +41,7 @@ interface HrCareersModuleViewProps {
   onUpdated: (payload: ErpBootstrapPayload) => void;
 }
 
-type HrTab = 'performance' | 'applicants' | 'form-builder' | 'jobs' | 'payroll-policy';
+type HrTab = 'attendance' | 'performance' | 'applicants' | 'form-builder' | 'jobs' | 'payroll-policy';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -49,6 +51,7 @@ function formatBytes(bytes: number): string {
 
 export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
   data,
+  language,
   theme = 'light',
   onUpdated,
 }) => {
@@ -311,6 +314,20 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
         <div className="inline-flex flex-wrap xl:flex-nowrap items-center gap-1 p-1 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-xs shrink-0">
           <button
             type="button"
+            onClick={() => setTab('attendance')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              tab === 'attendance'
+                ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-sm'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Fingerprint className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>
+              {language === 'bn' ? 'হাজিরা ও বায়োমেট্রিক' : 'Attendance & Biometric'} ({(data.attendanceRecords || []).length})
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('performance')}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
               tab === 'performance'
@@ -372,8 +389,8 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
         </div>
       </div>
 
-      {/* Recruitment Summary KPIs (shown on recruitment/form tabs so Performance dashboard stays clean) */}
-      {tab !== 'performance' && (
+      {/* Recruitment Summary KPIs (shown on recruitment/form tabs so Performance & Attendance stay clean) */}
+      {tab !== 'performance' && tab !== 'attendance' && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
           <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             <div className="text-[var(--text-secondary)]">Total Applications</div>
@@ -410,6 +427,11 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
         <div role="alert" className="p-3 rounded-md border border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs">
           {err}
         </div>
+      )}
+
+      {/* TAB: HQ & Factory Biometric Attendance (Fingerprint + Face Scan), Late Query & Salary/KPI */}
+      {tab === 'attendance' && (
+        <BiometricAttendancePanel data={data} language={language} onUpdated={onUpdated} />
       )}
 
       {/* TAB 0: Visual HR Performance Dashboard */}

@@ -2424,20 +2424,47 @@ export function generateSeedState(): ErpDatabaseState {
         syncStatus: 'synced',
       },
     ],
-    attendanceRecords: employees.slice(0, 5).map((emp, i) => ({
-      id: `att-seed-${i + 1}`,
-      employeeId: emp.id,
-      companyId: 'minmax-rack-industry',
-      date: new Date().toISOString().slice(0, 10),
-      punchIn: i === 1 ? '09:45 AM' : '08:55 AM',
-      punchOut: '05:30 PM',
-      status: i === 1 ? 'Late' : 'Present',
-      explanationStatus: i === 1 ? 'pending' : 'none',
-      explanationText: i === 1 ? 'Traffic congestion on Dhaka-Mymensingh highway.' : undefined,
-      supervisorId: emp.supervisorId || undefined,
-      createdAt: now,
-      updatedAt: now,
-      syncStatus: 'synced',
-    })),
+    attendanceRecords: employees.slice(0, 6).map((emp, i) => {
+      const isFactory = emp.unit === 'FACTORY' || i === 2 || i === 4;
+      const isLate = i === 1 || i === 4;
+      const location = isFactory ? 'FACTORY' : 'HQ';
+      const deviceId = isFactory ? 'bio-fac-01' : 'bio-hq-01';
+      const deviceName = isFactory ? 'Gazipur Plant Main Gate' : 'Uttara HQ Main Entrance';
+      const verificationMethod = i % 2 === 0 ? 'fingerprint' : 'face';
+      return {
+        id: `att-seed-${i + 1}`,
+        employeeId: emp.id,
+        companyId: 'minmax-rack-industry',
+        date: new Date().toISOString().slice(0, 10),
+        punchIn: isLate ? (isFactory ? '09:12 AM' : '09:45 AM') : isFactory ? '08:26 AM' : '08:55 AM',
+        punchOut: isFactory ? '05:45 PM' : '05:30 PM',
+        status: isLate ? 'Late' : 'Present',
+        location,
+        deviceId,
+        deviceName,
+        verificationMethod,
+        lateMinutes: isLate ? (isFactory ? 42 : 45) : 0,
+        graceMinutesApplied: 15,
+        explanationStatus: i === 1 ? 'pending' : i === 4 ? 'question_asked' : 'none',
+        questionByName: i === 1 || i === 4 ? 'Ruhul Amin Shoayeb' : undefined,
+        questionText:
+          i === 1
+            ? 'Please explain the 45-minute late arrival recorded on Uttara HQ Face Scan terminal.'
+            : i === 4
+            ? 'Gazipur Factory gate logged 09:12 AM (42m late). Please share the reason for late entry.'
+            : undefined,
+        questionAskedAt: i === 1 || i === 4 ? now : undefined,
+        explanationText: i === 1 ? 'Traffic congestion on Dhaka-Mymensingh highway.' : undefined,
+        answeredAt: i === 1 ? now : undefined,
+        decision: 'none',
+        warningIssued: false,
+        salaryDeductionBdt: 0,
+        kpiImpact: 0,
+        supervisorId: emp.supervisorId || undefined,
+        createdAt: now,
+        updatedAt: now,
+        syncStatus: 'synced',
+      };
+    }),
   };
 }

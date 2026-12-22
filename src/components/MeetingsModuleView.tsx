@@ -13,7 +13,14 @@ import {
   Clock,
   MapPin,
   X,
+  Video,
+  Mic,
+  PhoneCall,
+  Radio,
+  Square,
+  Headphones,
 } from 'lucide-react';
+import { MeetingCallRoom } from './MeetingCallRoom';
 
 interface MeetingsModuleViewProps {
   data: ErpBootstrapPayload;
@@ -43,6 +50,9 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
     'MinMax Executive Boardroom / Secure Google Meet Space'
   );
   const [selectedInvitees, setSelectedInvitees] = useState<string[]>([]);
+  const [meetingMode, setMeetingMode] = useState<'audio' | 'video'>('video');
+  const [activeCallMeeting, setActiveCallMeeting] = useState<MeetingRecord | null>(null);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     loadMeetings();
@@ -94,6 +104,7 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
         durationMinutes,
         locationOrLink: locationOrLink.trim(),
         invitedEmployeeIds: selectedInvitees,
+        meetingMode,
         scheduledAt: new Date().toISOString(),
       });
 
@@ -187,7 +198,129 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
     }
   };
 
+  const handleInstantCall = async (mode: 'audio' | 'video') => {
+    if (!isMd) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setLoading(true);
+    try {
+      const res = await storageService.createInstantMeeting({
+        mode,
+        title:
+          mode === 'audio'
+            ? isBn
+              ? 'এমডি জরুরি অডিও কনফারেন্স'
+              : 'MD Instant Audio Conference'
+            : isBn
+            ? 'এমডি লাইভ ভিডিও মিটিং'
+            : 'MD Instant Video Meeting',
+      });
+      onUpdate(res.bootstrap);
+      await loadMeetings();
+      logCommandFlow({
+        companyId: data.activeCompanyId,
+        module: 'Urgent Operational & HR',
+        command: `Start Instant ${mode.toUpperCase()} Meeting`,
+        initiatedBy: `${viewer.nameEn} (${viewer.role})`,
+        routedTo: 'Active Staff Invitees',
+        approvedBy: `${viewer.nameEn} (MD)`,
+        actionTaken: `Launched Live ${mode.toUpperCase()} Room (${res.meeting.roomCode || res.meeting.id})`,
+        nextUser: 'Invited Attendees',
+        status: 'Approved',
+        progressPct: 100,
+        reason: 'MD started instant executive meeting room.',
+      });
+      setActiveCallMeeting(res.meeting);
+    } catch (err: any) {
+      setErrorMsg(`Failed + Reason: ${err?.message || 'Unable to launch instant meeting room.'}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleStartAndJoin = async (meeting: MeetingRecord, mode?: 'audio' | 'video') => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setActionBusyId(meeting.id);
+    try {
+      const targetMode = mode || meeting.meetingMode || 'video';
+      const res = await storageService.startMeeting(meeting.id, targetMode);
+      onUpdate(res.bootstrap);
+      await loadMeetings();
+      logCommandFlow({
+        companyId: data.activeCompanyId,
+        module: 'Urgent Operational & HR',
+        command: `Start Live Room: ${meeting.title}`,
+        initiatedBy: `${viewer.nameEn} (${viewer.role})`,
+        routedTo: 'Invited Attendees',
+        approvedBy: `${viewer.nameEn} (MD)`,
+        actionTaken: `Started Live ${targetMode.toUpperCase()} Room`,
+        nextUser: 'Invited Attendees',
+        status: 'Approved',
+        progressPct: 100,
+        reason: 'MD activated scheduled meeting room.',
+      });
+      setActiveCallMeeting(res.meeting);
+    } catch (err: any) {
+      setErrorMsg(`Failed + Reason: ${err?.message || 'Unable to start live meeting.'}`);
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleEndLiveMeeting = async (meeting: MeetingRecord) => {
+    if (!isMd) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setActionBusyId(meeting.id);
+    try {
+      const res = await storageService.endMeeting(meeting.id);
+      onUpdate(res.bootstrap);
+      await loadMeetings();
+      setSuccessMsg(
+        isBn
+          ? `"${meeting.title}" মিটিং সমাপ্ত করা হয়েছে।`
+          : `"${meeting.title}" has been ended for all participants.`
+      );
+      logCommandFlow({
+        companyId: data.activeCompanyId,
+        module: 'Urgent Operational & HR',
+        command: `End Live Room: ${meeting.title}`,
+        initiatedBy: `${viewer.nameEn} (${viewer.role})`,
+        routedTo: 'Meeting Control',
+        approvedBy: `${viewer.nameEn} (MD)`,
+        actionTaken: 'Ended Live Meeting Room',
+        nextUser: 'Archived',
+        status: 'Approved',
+        progressPct: 100,
+        reason: 'MD closed the live meeting session.',
+      });
+    } catch (err: any) {
+      setErrorMsg(`Failed + Reason: ${err?.message || 'Unable to end meeting.'}`);
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
   const employees: SanitizedEmployee[] = Array.isArray(data.employees) ? data.employees : [];
+
+  if (activeCallMeeting) {
+    return (
+      <MeetingCallRoom
+        meeting={activeCallMeeting}
+        viewer={viewer}
+        language={language}
+        onLeave={() => {
+          setActiveCallMeeting(null);
+          void loadMeetings();
+        }}
+        onMeetingEnded={() => {
+          setActiveCallMeeting(null);
+          void loadMeetings();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -208,21 +341,41 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
           </p>
         </div>
         {isMd ? (
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-2 bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-semibold px-4 py-2.5 rounded-lg shadow-sm transition shrink-0"
-          >
-            <PlusCircle className="w-4 h-4" />
-            {isBn ? 'মিটিং নির্ধারণ করুন' : 'Schedule Meeting'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void handleInstantCall('audio')}
+              className="flex items-center gap-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2.5 rounded-lg shadow-sm transition"
+            >
+              <Mic className="w-4 h-4" />
+              {isBn ? 'তাৎক্ষণিক অডিও কল' : 'Instant Audio Call'}
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void handleInstantCall('video')}
+              className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2.5 rounded-lg shadow-sm transition"
+            >
+              <Video className="w-4 h-4" />
+              {isBn ? 'তাৎক্ষণিক ভিডিও মিটিং' : 'Instant Video Meeting'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="flex items-center gap-2 bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-semibold px-3.5 py-2.5 rounded-lg shadow-sm transition"
+            >
+              <PlusCircle className="w-4 h-4" />
+              {isBn ? 'মিটিং নির্ধারণ' : 'Schedule Meeting'}
+            </button>
+          </div>
         ) : (
           <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] px-4 py-2.5 rounded-lg text-xs text-[var(--text-secondary)] flex items-center gap-2 shrink-0">
             <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
             <span>
               {isBn
-                ? 'মিটিং তৈরি শুধুমাত্র MD-এর জন্য সংরক্ষিত।'
-                : 'Meeting creation restricted to Managing Director (MD) role.'}
+                ? 'মিটিং তৈরি শুধুমাত্র MD-এর জন্য সংরক্ষিত। আমন্ত্রিত হলে এখান থেকে যুক্ত হন।'
+                : 'Meeting creation is MD-only. Invited staff can join live Audio/Video rooms here.'}
             </span>
           </div>
         )}
@@ -269,11 +422,28 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
                 className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-2xl p-5 shadow-sm hover:border-[var(--brand-primary)] transition flex flex-col justify-between"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded bg-[var(--surface-elevated)] text-[var(--brand-bright)] border border-[var(--border-subtle)]">
-                      {m.status.toUpperCase()}
-                    </span>
-                    <span className="text-xs text-[var(--text-secondary)] flex items-center gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {m.liveActive ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-red-500/15 text-red-600 dark:text-red-300 border border-red-500/40">
+                          <Radio className="w-3 h-3 animate-pulse" />
+                          {isBn ? 'লাইভ' : 'LIVE'}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded bg-[var(--surface-elevated)] text-[var(--brand-bright)] border border-[var(--border-subtle)]">
+                          {m.status.toUpperCase()}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/30">
+                        {m.meetingMode === 'audio' ? (
+                          <Headphones className="w-3 h-3" />
+                        ) : (
+                          <Video className="w-3 h-3" />
+                        )}
+                        {m.meetingMode === 'audio' ? 'AUDIO' : 'VIDEO'}
+                      </span>
+                    </div>
+                    <span className="text-xs text-[var(--text-secondary)] flex items-center gap-1 tabular-nums">
                       <Clock className="w-3.5 h-3.5" />
                       {m.durationMinutes} {isBn ? 'মিনিট' : 'mins'}
                     </span>
@@ -290,6 +460,12 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
                       <Calendar className="w-3.5 h-3.5 text-[var(--brand-bright)] shrink-0" />
                       <span>{new Date(m.scheduledAt).toLocaleString()}</span>
                     </div>
+                    {m.roomCode && (
+                      <div className="flex items-center gap-2">
+                        <PhoneCall className="w-3.5 h-3.5 text-[var(--brand-bright)] shrink-0" />
+                        <span className="font-mono text-[11px]">{m.roomCode}</span>
+                      </div>
+                    )}
                     <div className="flex items-center gap-2">
                       <MapPin className="w-3.5 h-3.5 text-[var(--brand-bright)] shrink-0" />
                       <span className="truncate">{m.locationOrLink}</span>
@@ -304,28 +480,80 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-                  <span className="text-xs text-[var(--text-secondary)] truncate">
-                    {isBn ? 'আয়োজক:' : 'Host:'} {m.createdByName}
-                  </span>
-                  {isAttendee ? (
-                    myAttendance?.confirmed ? (
-                      <span className="text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-3 py-1 rounded-md border border-emerald-500/30 flex items-center gap-1 shrink-0">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> {isBn ? 'নিশ্চিত' : 'Confirmed'}
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleAttend(m)}
-                        className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white text-xs font-semibold px-3 py-1.5 rounded-md transition shadow-sm shrink-0"
-                      >
-                        {isBn ? 'নিশ্চিত ও যোগ দিন' : 'Confirm & Join'}
-                      </button>
-                    )
-                  ) : (
-                    <span className="text-xs text-red-600 dark:text-red-400 bg-red-500/10 px-2.5 py-1 rounded-md border border-red-500/30 shrink-0">
-                      {isBn ? 'আমন্ত্রিত মাত্র' : 'Invite Only'}
+                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-[var(--text-secondary)] truncate">
+                      {isBn ? 'আয়োজক:' : 'Host:'} {m.createdByName}
                     </span>
+                    {isAttendee ? (
+                      myAttendance?.confirmed ? (
+                        <span className="text-[11px] font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 rounded-md border border-emerald-500/30 flex items-center gap-1 shrink-0">
+                          <CheckCircle2 className="w-3 h-3" /> {isBn ? 'নিশ্চিত' : 'Confirmed'}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleAttend(m)}
+                          className="text-[11px] font-semibold text-[var(--brand-bright)] hover:underline shrink-0"
+                        >
+                          {isBn ? 'উপস্থিতি নিশ্চিত' : 'Confirm RSVP'}
+                        </button>
+                      )
+                    ) : (
+                      <span className="text-xs text-red-600 dark:text-red-400 bg-red-500/10 px-2.5 py-1 rounded-md border border-red-500/30 shrink-0">
+                        {isBn ? 'আমন্ত্রিত মাত্র' : 'Invite Only'}
+                      </span>
+                    )}
+                  </div>
+
+                  {isAttendee && m.status !== 'completed' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {m.liveActive ? (
+                        <button
+                          type="button"
+                          onClick={() => setActiveCallMeeting(m)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-2 rounded-lg transition shadow-sm"
+                        >
+                          {m.meetingMode === 'audio' ? (
+                            <Headphones className="w-3.5 h-3.5" />
+                          ) : (
+                            <Video className="w-3.5 h-3.5" />
+                          )}
+                          {isBn ? 'লাইভ রুমে যোগ দিন' : 'Join Live Room'}
+                        </button>
+                      ) : isMd ? (
+                        <button
+                          type="button"
+                          disabled={actionBusyId === m.id}
+                          onClick={() => void handleStartAndJoin(m)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 rounded-lg transition shadow-sm"
+                        >
+                          {m.meetingMode === 'audio' ? (
+                            <Mic className="w-3.5 h-3.5" />
+                          ) : (
+                            <Video className="w-3.5 h-3.5" />
+                          )}
+                          {isBn ? 'শুরু ও যোগ দিন' : 'Start & Join'}
+                        </button>
+                      ) : (
+                        <span className="flex-1 text-center text-[11px] text-[var(--text-secondary)] bg-[var(--surface-elevated)] border border-[var(--border-subtle)] px-3 py-1.5 rounded-lg">
+                          {isBn ? 'MD শুরু করার অপেক্ষায়' : 'Awaiting MD to start'}
+                        </span>
+                      )}
+
+                      {isMd && m.liveActive && (
+                        <button
+                          type="button"
+                          disabled={actionBusyId === m.id}
+                          onClick={() => void handleEndLiveMeeting(m)}
+                          className="inline-flex items-center justify-center gap-1 bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 rounded-lg transition"
+                          title={isBn ? 'সবার জন্য মিটিং শেষ' : 'End meeting for everyone'}
+                        >
+                          <Square className="w-3 h-3 fill-current" />
+                          {isBn ? 'শেষ' : 'End'}
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
@@ -374,6 +602,37 @@ export const MeetingsModuleView: React.FC<MeetingsModuleViewProps> = ({
                   placeholder="Outline key discussion points and expected outcomes..."
                   className="w-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg px-3.5 py-2 text-[var(--text-primary)] text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                  {isBn ? 'মিটিংয়ের ধরন (অডিও / ভিডিও)' : 'Meeting Mode (Audio / Video)'}
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setMeetingMode('video')}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-xs font-semibold transition ${
+                      meetingMode === 'video'
+                        ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white'
+                        : 'bg-[var(--surface-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Video className="w-4 h-4" />
+                    {isBn ? 'ভিডিও মিটিং' : 'Video Meeting'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMeetingMode('audio')}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-xs font-semibold transition ${
+                      meetingMode === 'audio'
+                        ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white'
+                        : 'bg-[var(--surface-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Headphones className="w-4 h-4" />
+                    {isBn ? 'অডিও কল' : 'Audio Call'}
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>

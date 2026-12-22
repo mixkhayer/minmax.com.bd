@@ -1063,6 +1063,8 @@ export interface ErpDatabaseState {
   qualityInspections?: QualityInspectionRecord[];
   payrollPolicies?: PayrollPolicyComponent[];
   attendanceRecords?: AttendanceRecord[];
+  biometricDevices?: BiometricDevice[];
+  attendancePolicy?: AttendancePolicyConfig;
   meetings?: MeetingRecord[];
   chatMessages?: ChatMessageRecord[];
   antigravityConfig?: {
@@ -1195,7 +1197,48 @@ export interface PayrollPolicyComponent extends BaseEntity {
 }
 
 export type AttendanceStatus = 'Present' | 'Late' | 'Early Out' | 'Absent';
-export type ExplanationStatus = 'none' | 'pending' | 'approved' | 'rejected';
+export type ExplanationStatus =
+  | 'none'
+  | 'question_asked'
+  | 'pending'
+  | 'approved'
+  | 'warning'
+  | 'declined'
+  | 'rejected';
+
+export type BiometricLocation = 'HQ' | 'FACTORY';
+export type BiometricMethod = 'fingerprint' | 'face' | 'fingerprint_face' | 'manual_override';
+export type AttendanceDecision = 'none' | 'approved' | 'warning' | 'declined';
+
+export interface BiometricDevice extends BaseEntity {
+  companyId: string;
+  code: string;
+  name: string;
+  location: BiometricLocation;
+  zoneLabel: string;
+  supportedMethods: Array<'fingerprint' | 'face'>;
+  endpointHint?: string;
+  status: 'online' | 'offline' | 'maintenance';
+  shiftStart: string;
+  graceMinutes: number;
+  lastSyncAt: string;
+}
+
+export interface AttendancePolicyConfig {
+  hqShiftStart: string;
+  factoryShiftStart: string;
+  graceMinutes: number;
+  workingDaysPerMonth: number;
+  lateDeductionMode: 'per_day_fraction' | 'fixed_bdt';
+  lateDeductionDayFraction: number;
+  fixedLateDeductionBdt: number;
+  absentDeductionDays: number;
+  kpiPenaltyPerDeclinedLate: number;
+  kpiPenaltyPerAbsent: number;
+  kpiPenaltyPerWarning: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
 
 export interface AttendanceRecord extends BaseEntity {
   employeeId: string;
@@ -1208,6 +1251,27 @@ export interface AttendanceRecord extends BaseEntity {
   explanationText?: string;
   supervisorId?: string;
   graceMinutesApplied?: number;
+  // Biometric machine metadata (HQ & Factory Fingerprint + Face Scan)
+  location?: BiometricLocation;
+  deviceId?: string;
+  deviceName?: string;
+  verificationMethod?: BiometricMethod;
+  lateMinutes?: number;
+  // Late entry query -> staff answer workflow
+  questionById?: string;
+  questionByName?: string;
+  questionText?: string;
+  questionAskedAt?: string;
+  answeredAt?: string;
+  // 3-way authorized outcome: approved (0 deduction) | warning (0 deduction) | declined (deducts salary)
+  decision?: AttendanceDecision;
+  decisionById?: string;
+  decisionByName?: string;
+  decisionNote?: string;
+  decisionAt?: string;
+  warningIssued?: boolean;
+  salaryDeductionBdt?: number;
+  kpiImpact?: number;
 }
 
 export interface MeetingAttendee {
@@ -1215,6 +1279,9 @@ export interface MeetingAttendee {
   employeeName: string;
   confirmed: boolean;
   joinedAt?: string | null;
+  audioMuted?: boolean;
+  videoMuted?: boolean;
+  inRoom?: boolean;
 }
 
 export interface MeetingRecord extends BaseEntity {
@@ -1229,6 +1296,10 @@ export interface MeetingRecord extends BaseEntity {
   attendees: MeetingAttendee[];
   status: 'scheduled' | 'completed' | 'cancelled';
   locationOrLink: string;
+  meetingMode?: 'audio' | 'video';
+  roomCode?: string;
+  liveActive?: boolean;
+  endedAt?: string | null;
 }
 
 export interface ChatMessageRecord extends BaseEntity {

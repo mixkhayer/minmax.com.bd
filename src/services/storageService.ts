@@ -2,8 +2,11 @@ import {
   Announcement,
   ApprovalRequest,
   ApprovalRule,
+  AttendanceDecision,
+  AttendancePolicyConfig,
   AttendanceRecord,
   AuditLogEntry,
+  BiometricDevice,
   BlogArticle,
   BrandKitConfig,
   BrochureAsset,
@@ -159,6 +162,8 @@ export interface ErpBootstrapPayload {
   qualityInspections: QualityInspectionRecord[];
   payrollPolicies: PayrollPolicyComponent[];
   attendanceRecords: AttendanceRecord[];
+  biometricDevices?: BiometricDevice[];
+  attendancePolicy?: AttendancePolicyConfig;
   websiteHealth: WebsiteHealthReport;
   environment: string;
 }
@@ -335,6 +340,10 @@ export const storageService = {
 
   hasSession(): boolean {
     return Boolean(getToken());
+  },
+
+  getSessionToken(): string | null {
+    return getToken();
   },
 
   // Public Website APIs
@@ -1536,8 +1545,48 @@ export const storageService = {
     });
   },
 
-  async updateAttendanceExplanation(payload: { id: string; explanationText?: string; explanationStatus?: ExplanationStatus }): Promise<{ attendanceRecord: AttendanceRecord; bootstrap: ErpBootstrapPayload }> {
+  async saveAttendancePolicy(payload: Partial<AttendancePolicyConfig>): Promise<{ attendancePolicy: AttendancePolicyConfig; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/hr/attendance-policy', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async saveBiometricDevice(payload: Partial<BiometricDevice>): Promise<{ device: BiometricDevice; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/hr/attendance-devices', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async askAttendanceQuestion(payload: {
+    id: string;
+    questionText: string;
+  }): Promise<{ attendanceRecord: AttendanceRecord; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/hr/attendance-ask', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateAttendanceExplanation(payload: {
+    id: string;
+    explanationText?: string;
+    explanationStatus?: ExplanationStatus;
+  }): Promise<{ attendanceRecord: AttendanceRecord; bootstrap: ErpBootstrapPayload }> {
     return apiFetch('/api/hr/attendance-explanation', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async decideAttendanceRecord(payload: {
+    id: string;
+    decision: Exclude<AttendanceDecision, 'none'>;
+    decisionNote?: string;
+    customDeductionBdt?: number | null;
+  }): Promise<{ attendanceRecord: AttendanceRecord; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/hr/attendance-decide', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -1563,6 +1612,34 @@ export const storageService = {
 
   async attendMeeting(meetingId: string): Promise<{ meeting: MeetingRecord; bootstrap: ErpBootstrapPayload }> {
     return apiFetch(`/api/meetings/${meetingId}/attend`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+
+  async createInstantMeeting(payload: {
+    mode: 'audio' | 'video';
+    title?: string;
+    invitedEmployeeIds?: string[];
+  }): Promise<{ meeting: MeetingRecord; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/meetings/instant', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async startMeeting(
+    meetingId: string,
+    mode?: 'audio' | 'video'
+  ): Promise<{ meeting: MeetingRecord; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/meetings/${meetingId}/start`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    });
+  },
+
+  async endMeeting(meetingId: string): Promise<{ meeting: MeetingRecord; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/meetings/${meetingId}/end`, {
       method: 'POST',
       body: JSON.stringify({}),
     });
