@@ -110,7 +110,7 @@ export async function saveWorkspaceLinkToFirestore(input: {
 }): Promise<string> {
   const uid = auth.currentUser?.uid;
   if (!uid || !ID_PATTERN.test(uid)) {
-    throw new Error('Sign in with Google first to save Workspace links to Firestore.');
+    throw new Error('Local workspace authentication is required to save linked documents.');
   }
   const check = sanitizeWorkspaceLinkInput(input);
   if (!check.ok) {
@@ -189,7 +189,7 @@ export async function createRackProjectNote(input: {
 }): Promise<string> {
   const uid = auth.currentUser?.uid;
   if (!uid || !ID_PATTERN.test(uid)) {
-    throw new Error('Sign in with Google first to save project notes in Firestore.');
+    throw new Error('Local workspace authentication is required to save project notes.');
   }
   const check = sanitizeRackNoteInput(input);
   if (!check.ok) {

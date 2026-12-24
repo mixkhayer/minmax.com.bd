@@ -89,9 +89,9 @@ export const HrPerformanceDashboard: React.FC<HrPerformanceDashboardProps> = ({
   return (
     <div className="space-y-6">
       {/* Filter Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-[var(--text-secondary)] font-semibold" htmlFor="hr-dept-filter">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          <label className="text-[var(--text-secondary)] font-semibold whitespace-nowrap shrink-0" htmlFor="hr-dept-filter">
             Department:
           </label>
           <select
@@ -99,7 +99,7 @@ export const HrPerformanceDashboard: React.FC<HrPerformanceDashboardProps> = ({
             aria-label="Filter performance by department"
             value={departmentFilter}
             onChange={(e) => setDepartmentFilter(e.target.value)}
-            className="px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+            className="px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] max-w-full"
           >
             <option value="all">All Departments ({data.departments.length})</option>
             {data.departments.map((d) => (
@@ -109,26 +109,26 @@ export const HrPerformanceDashboard: React.FC<HrPerformanceDashboardProps> = ({
             ))}
           </select>
 
-          <div className="relative ml-0 sm:ml-2">
+          <div className="relative flex-1 sm:flex-none min-w-[200px]">
             <Search className="w-3.5 h-3.5 text-[var(--text-secondary)] absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
               type="text"
               placeholder="Search employee or code..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-8 pr-3 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
+              className="w-full sm:w-56 pl-8 pr-3 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)]"
             />
           </div>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-canvas)]">
+        <div className="inline-flex items-center gap-1 p-1 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-canvas)] shrink-0 self-start lg:self-auto">
           {([6, 9, 12] as const).map((m) => (
             <button
               key={m}
               type="button"
               onClick={() => setMonthsCount(m)}
-              className={`px-2.5 py-1 rounded text-xs font-semibold ${
-                monthsCount === m ? 'text-white' : 'text-[var(--text-secondary)]'
+              className={`px-2.5 py-1 rounded text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                monthsCount === m ? 'text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
               style={monthsCount === m ? { backgroundColor: 'var(--brand-primary)' } : undefined}
             >
@@ -279,20 +279,20 @@ export const HrPerformanceDashboard: React.FC<HrPerformanceDashboardProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Employee KPI Table */}
         <section className="lg:col-span-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden text-xs">
-          <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
+          <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-display font-bold">Employee KPIs &amp; Task Completion Rates</h2>
-            <span className="text-[var(--text-secondary)]">Click any row to inspect history</span>
+            <span className="text-[var(--text-secondary)] whitespace-nowrap">Click any row to inspect history</span>
           </div>
           <div className="overflow-x-auto max-h-96 overflow-y-auto no-scrollbar">
             <table className="w-full text-left border-collapse">
               <thead className="bg-[var(--surface-elevated)] text-[11px] text-[var(--text-secondary)] sticky top-0">
                 <tr>
-                  <th className="py-2.5 px-3">Employee</th>
-                  <th className="py-2.5 px-3">Department</th>
-                  <th className="py-2.5 px-3 text-right">KPI</th>
-                  <th className="py-2.5 px-3 text-right">Tasks</th>
-                  <th className="py-2.5 px-3 text-right">Rate</th>
-                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Employee</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Department</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">KPI</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Tasks</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">Rate</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">

@@ -147,18 +147,18 @@ export const DepartmentKpiDeductionChart: React.FC<DepartmentKpiDeductionChartPr
       className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4"
       aria-label="Average KPI Performance vs Salary Deductions by Department"
     >
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--brand-interactive)] mb-1">
-            <BarChart3 className="w-4 h-4" />
-            {isBn ? 'বিভাগভিত্তিক KPI ও বেতন কর্তন বিশ্লেষণ' : 'Payroll & Performance Analytics'}
+            <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{isBn ? 'বিভাগভিত্তিক KPI ও বেতন কর্তন বিশ্লেষণ' : 'Payroll & Performance Analytics'}</span>
           </div>
-          <h3 className="text-base font-display font-bold text-[var(--text-primary)]">
+          <h3 className="text-base font-display font-bold text-[var(--text-primary)] leading-snug">
             {isBn
               ? 'গড় KPI পারফরম্যান্স বনাম বেতন কর্তন (ডিপার্টমেন্ট অনুযায়ী)'
               : 'Average KPI Performance vs. Salary Deductions by Department'}
           </h3>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
             {isBn
               ? 'শুধুমাত্র Declined দেরির জন্য বেতন কর্তন দেখানো হয়েছে; Warning ও Approved ক্ষেত্রে কর্তন ৳০।'
               : 'Only declined late entries incur salary deductions; Warnings and Approved explanations strictly equal ৳0 deduction.'}
@@ -166,31 +166,31 @@ export const DepartmentKpiDeductionChart: React.FC<DepartmentKpiDeductionChartPr
         </div>
 
         {/* Summary KPI Strip */}
-        <div className="grid grid-cols-3 gap-2 text-[11px] shrink-0">
-          <div className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60">
-            <div className="text-[var(--text-secondary)] inline-flex items-center gap-1">
-              <TrendingUp className="w-3 h-3 text-sky-500" />
-              {isBn ? 'গড় KPI' : 'Org Avg KPI'}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px] xl:shrink-0">
+          <div className="min-w-0 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60">
+            <div className="text-[var(--text-secondary)] inline-flex items-center gap-1 whitespace-nowrap">
+              <TrendingUp className="w-3 h-3 text-sky-500 shrink-0" aria-hidden="true" />
+              <span>{isBn ? 'গড় KPI' : 'Org Avg KPI'}</span>
             </div>
-            <div className="font-mono font-bold text-sm tabular-nums text-[var(--brand-interactive)]">
+            <div className="font-mono font-bold text-sm tabular-nums text-[var(--brand-interactive)] mt-0.5">
               {totals.weightedKpi.toFixed(1)}
             </div>
           </div>
-          <div className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60">
-            <div className="text-[var(--text-secondary)] inline-flex items-center gap-1">
-              <Wallet className="w-3 h-3 text-rose-500" />
-              {isBn ? 'মোট কর্তন' : 'Deductions'}
+          <div className="min-w-0 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60">
+            <div className="text-[var(--text-secondary)] inline-flex items-center gap-1 whitespace-nowrap">
+              <Wallet className="w-3 h-3 text-rose-500 shrink-0" aria-hidden="true" />
+              <span>{isBn ? 'মোট কর্তন' : 'Deductions'}</span>
             </div>
-            <div className="font-mono font-bold text-sm tabular-nums text-rose-600 dark:text-rose-400">
+            <div className="font-mono font-bold text-sm tabular-nums text-rose-600 dark:text-rose-400 mt-0.5 whitespace-nowrap">
               {formatBdt(totals.totalDeduction)}
             </div>
           </div>
-          <div className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60">
-            <div className="text-[var(--text-secondary)] inline-flex items-center gap-1">
-              <ShieldAlert className="w-3 h-3 text-amber-500" />
-              {isBn ? 'Warning (৳০)' : 'Warnings (৳0)'}
+          <div className="min-w-0 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60">
+            <div className="text-[var(--text-secondary)] inline-flex items-center gap-1 whitespace-nowrap">
+              <ShieldAlert className="w-3 h-3 text-amber-500 shrink-0" aria-hidden="true" />
+              <span>{isBn ? 'Warning (৳০)' : 'Warnings (৳0)'}</span>
             </div>
-            <div className="font-mono font-bold text-sm tabular-nums text-amber-600 dark:text-amber-400">
+            <div className="font-mono font-bold text-sm tabular-nums text-amber-600 dark:text-amber-400 mt-0.5">
               {totals.totalWarnings}
             </div>
           </div>

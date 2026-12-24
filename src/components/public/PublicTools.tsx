@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   Printer,
+  Ruler,
   SearchCheck,
   Send,
   Sliders,
@@ -33,6 +34,8 @@ interface ToolsCommonProps {
   dimUnit: DimensionUnit;
   weightUnit: WeightUnit;
   onNavigate: (path: string) => void;
+  onChangeCurrency?: (c: CurrencyCode) => void;
+  onToggleUnits?: () => void;
   embedded?: boolean;
 }
 
@@ -41,6 +44,8 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
   language,
   dimUnit,
   weightUnit,
+  onChangeCurrency,
+  onToggleUnits,
   embedded = false,
 }) => {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -164,21 +169,45 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
               Configure bay span, levels, height, and pallet load. Outputs are preliminary sizing estimates pending Gazipur Engineering check.
             </p>
           </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {onChangeCurrency && (
+            <select
+              aria-label="Configurator currency"
+              value={currency}
+              onChange={(e) => onChangeCurrency(e.target.value as CurrencyCode)}
+              className="px-2.5 py-2 text-xs font-mono rounded border border-zinc-300 dark:border-zinc-700 bg-[var(--surface-card)] text-[var(--text-primary)] cursor-pointer"
+            >
+              <option value="BDT">BDT (৳)</option>
+              <option value="USD">USD ($)</option>
+              <option value="EUR">EUR (€)</option>
+              <option value="AED">AED (د.إ)</option>
+            </select>
+          )}
+          {onToggleUnits && (
+            <button
+              type="button"
+              onClick={onToggleUnits}
+              title="Switch engineering units (mm/kg vs in/lb)"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-mono font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+            >
+              <Ruler className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+              <span>{dimUnit}/{weightUnit}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={copyShareUrl}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
           >
-            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+            <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{copiedLink ? 'Share Link Copied' : 'Copy Share Link'}</span>
           </button>
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
           >
-            <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+            <Printer className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Print Summary</span>
           </button>
         </div>

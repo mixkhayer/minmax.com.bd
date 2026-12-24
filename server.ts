@@ -87,6 +87,34 @@ import {
   selectProcurementManagers,
 } from './src/core/supplierReliability';
 import {
+  GROWTH_MICRO_TRAININGS,
+  GROWTH_POINT_WEIGHTS,
+  GrowthDraftKind,
+  buildCanonicalGrowthReportString,
+  canReviewGrowthDraft,
+  computeGrowthPointsSummary,
+  computeGrowthTransparencyState,
+  filterMilestonesByMonth,
+  formatReportMonthLabel,
+  generateSafeGrowthDraftTemplate,
+  normalizeReportMonth,
+} from './src/core/growthQueue';
+import {
+  MAX_CANNED_TEMPLATES,
+  MailBridgeProvider,
+  canAdminMailBridgeTokens,
+  extractDraftTaskFromEmail,
+  findForbiddenPasswordKey,
+  getScopesForProvider,
+  isValidOfficialEmail,
+  maskTokenFingerprint,
+  sanitizeCannedTemplateInput,
+  sanitizePlainSignatureText,
+  sanitizeSignatureHtml,
+  toMailBridgeAdminTokenView,
+  toMailBridgePublicView,
+} from './src/core/mailBridge';
+import {
   buildComplaintTicketNumber,
   validateConsultationSubmissionInput,
   validateCustomerComplaintInput,
@@ -283,6 +311,12 @@ function loadOrSeedDb(): ErpDatabaseState {
           'meetings',
           'chatMessages',
           'commandMonitorLogs',
+          'growthOptIns',
+          'growthMilestones',
+          'growthDrafts',
+          'mailBridgeAccounts',
+          'mailBridgeDraftTasks',
+          'mailBridgeCannedTemplates',
         ];
         for (const k of arrayKeys) {
           if (!Array.isArray(parsed[k])) {
@@ -987,7 +1021,14 @@ function injectRouteSeoIntoHtml(html: string, reqPath: string): string {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '16mb' }));
+  app.use(
+    express.json({
+      limit: '16mb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+      },
+    })
+  );
 
   // Security headers
   app.use((_req, res, next) => {
@@ -1091,12 +1132,15 @@ async function startServer() {
       res.status(400).json({ error: 'Quote number and email or phone are required.' });
       return;
     }
-    const found = db.quoteTrackers.find(
-      (q) =>
-        q.quoteNumber.toUpperCase() === quoteNumber &&
-        (q.customerEmail.toLowerCase() === contact ||
-          q.customerPhone.replace(/\D/g, '').endsWith(contact.replace(/\D/g, '').slice(-7)))
-    );
+    const contactDigits = contact.replace(/\D/g, '');
+    const found = db.quoteTrackers.find((q) => {
+      if (q.quoteNumber.toUpperCase() !== quoteNumber) return false;
+      if (q.customerEmail.toLowerCase() === contact) return true;
+      if (contactDigits.length >= 7) {
+        return q.customerPhone.replace(/\D/g, '').endsWith(contactDigits.slice(-7));
+      }
+      return false;
+    });
     if (!found) {
       res.status(404).json({ error: 'No matching quote found for that quote number and contact.' });
       return;
@@ -4912,12 +4956,14 @@ async function startServer() {
         description: string;
         amount: number;
         currency: CurrencyCode;
-        priority: 'normal' | 'high' | 'urgent';
+        priority: 'low' | 'normal' | 'high' | 'urgent';
         attachmentNames: string[];
       };
       const numericAmount = Number(amount || 0);
       const curr: CurrencyCode = currency || 'BDT';
       const amountBdt = convertToBdt(numericAmount, curr, db.exchangeRates);
+      const allowedPriority: 'low' | 'normal' | 'high' | 'urgent' =
+        priority === 'low' || priority === 'high' || priority === 'urgent' ? priority : 'normal';
       const created = createApprovalRequest(
         {
           type,
@@ -4927,7 +4973,7 @@ async function startServer() {
           amount: numericAmount,
           currency: curr,
           amountBdt,
-          priority: priority || 'normal',
+          priority: allowedPriority,
           attachmentNames: Array.isArray(attachmentNames) ? attachmentNames : [],
         },
         db.requests,
@@ -4977,6 +5023,15 @@ async function startServer() {
     const viewer = req.viewer!;
     const { id } = req.params;
     const { action, comment } = req.body as { action: 'approve' | 'reject' | 'return' | 'comment'; comment: string };
+    const auditActionMap = { approve: 'APPROVE', reject: 'REJECT', return: 'RETURN', comment: 'UPDATE' } as const;
+    if (!action || !(action in auditActionMap)) {
+      res.status(400).json({ error: 'Invalid request action. Expected approve, reject, return, or comment.' });
+      return;
+    }
+    if (ROLE_MATRIX[viewer.role].isReadOnly && action !== 'comment') {
+      res.status(403).json({ error: 'Read-only auditor role cannot approve, reject, or return requests.' });
+      return;
+    }
     const existing = db.requests.find((r) => r.id === id);
     if (!existing) {
       res.status(404).json({ error: 'Request not found.' });
@@ -4985,7 +5040,6 @@ async function startServer() {
     try {
       const updated = processApprovalAction(existing, viewer, action, comment || '', db.employees);
       db.requests = db.requests.map((r) => (r.id === id ? updated : r));
-      const auditActionMap = { approve: 'APPROVE', reject: 'REJECT', return: 'RETURN', comment: 'UPDATE' } as const;
       db.auditLogs = appendAuditLog(db.auditLogs, {
         actorId: viewer.id,
         actorName: viewer.nameEn,
@@ -5388,7 +5442,21 @@ async function startServer() {
       return;
     }
     const existingOrders = Array.isArray(db.productionOrders) ? db.productionOrders : [];
-    const seq = 401 + existingOrders.length;
+    const maxSuffix = existingOrders.reduce((max, o) => {
+      const qrNum = Number(String(o.qrCodeId || '').match(/(\d+)$/)?.[1] || 0);
+      const woNum = Number(String(o.workOrderNo || '').match(/(\d+)$/)?.[1] || 0);
+      return Math.max(max, qrNum, woNum);
+    }, 400);
+    let seq = maxSuffix + 1;
+    while (
+      existingOrders.some(
+        (o) =>
+          o.qrCodeId.toUpperCase() === `QR-PR-${seq}` ||
+          (!body.workOrderNo && o.workOrderNo.toUpperCase() === `WO-2026-${seq}`)
+      )
+    ) {
+      seq += 1;
+    }
     const workOrderNo = String(body.workOrderNo || `WO-2026-${seq}`).trim().toUpperCase();
     if (existingOrders.some((o) => o.workOrderNo.toUpperCase() === workOrderNo)) {
       res.status(409).json({ error: `Work order "${workOrderNo}" already exists.` });
@@ -7407,7 +7475,7 @@ async function startServer() {
 
   app.post('/api/antigravity/callback', async (req: Request, res: Response) => {
     try {
-      const rawBody = JSON.stringify(req.body || {});
+      const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body || {});
       const verification = await verifyAntigravityWebhook(
         rawBody,
         {
@@ -7445,7 +7513,7 @@ async function startServer() {
   // Department Email Webhook Router (EMAIL_WEBHOOK_SECRET + dual-key rotation)
   app.post('/api/integrations/email-route', async (req: Request, res: Response) => {
     try {
-      const rawBody = JSON.stringify(req.body || {});
+      const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body || {});
       const verification = await verifyAntigravityWebhook(
         rawBody,
         {
@@ -7476,6 +7544,834 @@ async function startServer() {
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Email routing error.' });
     }
+  });
+
+  // =========================================================================
+  // Ethical Idle-Time AI Coaching & Growth Queue (Anti-Surveillance Governance)
+  // =========================================================================
+  function pushModuleCommandMonitorLog(params: {
+    module: 'Growth Queue' | 'Zero-Trust Mail Bridge';
+    command: string;
+    referenceNo?: string;
+    actor: Employee;
+    routedTo: string;
+    actionTaken: string;
+    nextUser: string;
+    status: 'Pending' | 'Approved' | 'Rejected' | 'Failed';
+    reason: string;
+  }) {
+    const nowIso = new Date().toISOString();
+    const entry = {
+      id: `cmd-mod-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: nowIso,
+      companyId: 'minmax-rack-industry',
+      module: params.module,
+      command: params.command,
+      referenceNo: params.referenceNo,
+      initiatedBy: `${params.actor.nameEn} (${params.actor.role})`,
+      routedTo: params.routedTo,
+      approvedBy: params.status === 'Approved' ? `${params.actor.nameEn} (${params.actor.role})` : 'Awaiting Review',
+      actionTaken: params.actionTaken,
+      nextUser: params.nextUser,
+      status: params.status,
+      progressPct: params.status === 'Pending' ? 50 : 100,
+      statusLabel:
+        params.status === 'Approved'
+          ? 'Done'
+          : params.status === 'Pending'
+          ? 'Progress 50%'
+          : `Failed + Reason: ${params.reason}`,
+      reason: params.reason,
+      actorId: params.actor.id,
+      actorRole: params.actor.role,
+      history: [`${nowIso} · ${params.actor.nameEn} [${params.module}]: ${params.actionTaken}`],
+    };
+    const existing = Array.isArray(db.commandMonitorLogs) ? db.commandMonitorLogs : [];
+    db.commandMonitorLogs = [entry, ...existing].slice(0, 300);
+  }
+
+  function buildGrowthOverviewForViewer(viewer: Employee) {
+    const optIns = Array.isArray(db.growthOptIns) ? db.growthOptIns : [];
+    const optInSetting = optIns.find((o) => o.employeeId === viewer.id);
+    const optInEnabled = optInSetting ? Boolean(optInSetting.enabled) : true;
+
+    // Allowed signal ONLY: zero open assigned tasks (pending approval steps assigned to viewer)
+    const openAssignedTasksCount = (db.requests || []).filter(
+      (r) =>
+        r.status === 'pending' &&
+        r.steps.some((s) => s.status === 'pending' && s.assignedApproverId === viewer.id)
+    ).length;
+
+    const transparency = computeGrowthTransparencyState({
+      openAssignedTasksCount,
+      optInEnabled,
+    });
+
+    const allMilestones = Array.isArray(db.growthMilestones) ? db.growthMilestones : [];
+    const myMilestones = allMilestones
+      .filter((m) => m.employeeId === viewer.id)
+      .sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
+
+    // Also count verified completed requests where viewer was the requester or approver as completed_task milestones (read-only projection)
+    const recordedTaskRefs = new Set(myMilestones.filter((m) => m.kind === 'completed_task').map((m) => m.referenceId));
+    const derivedTaskMilestones = (db.requests || [])
+      .filter(
+        (r) =>
+          r.status === 'approved' &&
+          !recordedTaskRefs.has(r.id) &&
+          r.steps.some((s) => s.actedById === viewer.id && s.status === 'approved')
+      )
+      .slice(0, 12)
+      .map((r) => ({
+        id: `derived-task-${r.id}`,
+        employeeId: viewer.id,
+        employeeName: viewer.nameEn,
+        kind: 'completed_task' as const,
+        title: `Verified Approved: ${r.title}`,
+        referenceId: r.id,
+        points: GROWTH_POINT_WEIGHTS.completed_task,
+        verifiedBy: 'Workflow Completion',
+        completedAt: r.updatedAt || r.createdAt,
+      }));
+
+    const combinedMilestones = [...myMilestones, ...derivedTaskMilestones].sort((a, b) =>
+      (b.completedAt || '').localeCompare(a.completedAt || '')
+    );
+
+    const completedTrainingIds = myMilestones
+      .filter((m) => m.kind === 'sop_training')
+      .map((m) => m.referenceId);
+
+    const allDrafts = Array.isArray(db.growthDrafts) ? db.growthDrafts : [];
+    const myDrafts = allDrafts
+      .filter((d) => d.authorId === viewer.id)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+    const reviewerAllowed = canReviewGrowthDraft(viewer);
+    const reviewQueue = reviewerAllowed
+      ? allDrafts
+          .filter((d) => d.status === 'pending_review')
+          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+      : [];
+
+    return {
+      optInEnabled,
+      transparency,
+      summary: computeGrowthPointsSummary(combinedMilestones),
+      trainings: GROWTH_MICRO_TRAININGS,
+      completedTrainingIds,
+      milestones: combinedMilestones,
+      myDrafts,
+      canReviewDrafts: reviewerAllowed,
+      reviewQueue,
+    };
+  }
+
+  app.get('/api/growth/overview', authMiddleware, (req: AuthedRequest, res) => {
+    res.json(buildGrowthOverviewForViewer(req.viewer!));
+  });
+
+  const growthReportSigningSecret =
+    process.env.GROWTH_REPORT_SIGNING_SECRET ||
+    process.env.SESSION_SECRET ||
+    crypto.randomBytes(32).toString('hex');
+
+  app.get('/api/growth/report', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const overview = buildGrowthOverviewForViewer(viewer);
+    const month = normalizeReportMonth(String(req.query.month || ''));
+    const monthLabel = formatReportMonthLabel(month);
+    const filtered = filterMilestonesByMonth(overview.milestones, month);
+    const summary = computeGrowthPointsSummary(filtered);
+    const dept = (db.departments || []).find((d) => d.id === viewer.departmentId);
+    const generatedAtIso = new Date().toISOString();
+    const reportId = `MM-GQ-${month.replace('-', '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+    const canonical = buildCanonicalGrowthReportString({
+      reportId,
+      month,
+      employeeId: viewer.id,
+      totalPoints: summary.totalPoints,
+      milestones: filtered,
+      generatedAtIso,
+    });
+    const canonicalDigest = crypto.createHash('sha256').update(canonical).digest('hex');
+    const signatureHex = crypto
+      .createHmac('sha256', growthReportSigningSecret)
+      .update(canonicalDigest)
+      .digest('hex');
+    const signatureShort = `${signatureHex.slice(0, 12)}…${signatureHex.slice(-8)}`;
+
+    pushModuleCommandMonitorLog({
+      module: 'Growth Queue',
+      command: `Exported Signed Monthly Milestone Report (${monthLabel})`,
+      referenceNo: reportId,
+      actor: viewer,
+      routedTo: 'Signed Compliance Export',
+      actionTaken: `HMAC-SHA256 Signed (${summary.totalPoints} verified pts)`,
+      nextUser: 'Verified Download',
+      status: 'Approved',
+      reason: `Exported ${filtered.length} verified milestone(s) with signature ${signatureShort}. Zero idle telemetry included.`,
+    });
+    saveDb(db);
+
+    res.json({
+      reportId,
+      month,
+      monthLabel,
+      employeeId: viewer.id,
+      employeeName: viewer.nameEn,
+      employeeRole: viewer.role,
+      departmentName: dept?.nameEn || viewer.departmentId || 'MinMax Family',
+      generatedAtIso,
+      algorithm: 'HMAC-SHA256' as const,
+      signatureHex,
+      signatureShort,
+      canonicalDigest,
+      summary,
+      milestones: filtered,
+    });
+  });
+
+  app.post('/api/growth/opt-in', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const enabled = Boolean(req.body?.enabled);
+    const nowIso = new Date().toISOString();
+    const list = Array.isArray(db.growthOptIns) ? db.growthOptIns : [];
+    const idx = list.findIndex((o) => o.employeeId === viewer.id);
+    if (idx >= 0) {
+      list[idx] = { employeeId: viewer.id, enabled, updatedAt: nowIso };
+    } else {
+      list.push({ employeeId: viewer.id, enabled, updatedAt: nowIso });
+    }
+    db.growthOptIns = list;
+    saveDb(db);
+    res.json(buildGrowthOverviewForViewer(viewer));
+  });
+
+  app.post('/api/growth/training/complete', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot record training completions.' });
+      return;
+    }
+    const trainingId = String(req.body?.trainingId || '').trim();
+    const training = GROWTH_MICRO_TRAININGS.find((t) => t.id === trainingId);
+    if (!training) {
+      res.status(400).json({ error: 'Unknown micro-training module.' });
+      return;
+    }
+    const milestones = Array.isArray(db.growthMilestones) ? db.growthMilestones : [];
+    const exists = milestones.some(
+      (m) => m.employeeId === viewer.id && m.kind === 'sop_training' && m.referenceId === training.id
+    );
+    if (exists) {
+      res.json({
+        alreadyCompleted: true,
+        awardedPoints: 0,
+        overview: buildGrowthOverviewForViewer(viewer),
+      });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    milestones.unshift({
+      id: `gm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      employeeId: viewer.id,
+      employeeName: viewer.nameEn,
+      kind: 'sop_training',
+      title: `${training.code}: ${training.titleEn}`,
+      referenceId: training.id,
+      points: training.points,
+      verifiedBy: 'Self-Attested Micro-Training',
+      completedAt: nowIso,
+    });
+    db.growthMilestones = milestones;
+    pushModuleCommandMonitorLog({
+      module: 'Growth Queue',
+      command: `Completed SOP Micro-Training ${training.code} (+${training.points} pts)`,
+      referenceNo: training.code,
+      actor: viewer,
+      routedTo: 'Growth Milestone Ledger',
+      actionTaken: 'Milestone Recorded',
+      nextUser: 'Completed',
+      status: 'Approved',
+      reason: 'Completed voluntary SOP micro-training (no idle telemetry logged).',
+    });
+    saveDb(db);
+    res.json({
+      alreadyCompleted: false,
+      awardedPoints: training.points,
+      overview: buildGrowthOverviewForViewer(viewer),
+    });
+  });
+
+  app.post('/api/growth/drafts', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot submit growth drafts.' });
+      return;
+    }
+    const rawKind = String(req.body?.kind || 'linkedin_post');
+    const kind: GrowthDraftKind =
+      rawKind === 'blog_article' || rawKind === 'research_note' ? rawKind : 'linkedin_post';
+    const topic = String(req.body?.topic || '').trim().slice(0, 180);
+    if (topic.length < 3) {
+      res.status(400).json({ error: 'Please provide a brief topic (at least 3 characters).' });
+      return;
+    }
+    const generated = generateSafeGrowthDraftTemplate(kind, topic);
+    const title = String(req.body?.title || generated.title).trim().slice(0, 200) || generated.title;
+    const content = String(req.body?.content || generated.content).trim().slice(0, 6000) || generated.content;
+    const nowIso = new Date().toISOString();
+    const draft = {
+      id: `gd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      authorId: viewer.id,
+      authorName: viewer.nameEn,
+      authorRole: viewer.role,
+      departmentId: viewer.departmentId,
+      kind,
+      title,
+      content,
+      promptTopic: topic,
+      status: 'pending_review' as const,
+      routedToGate: 'MARKETING_MD' as const,
+      pointsAwarded: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const drafts = Array.isArray(db.growthDrafts) ? db.growthDrafts : [];
+    db.growthDrafts = [draft, ...drafts];
+    saveDb(db);
+    res.status(201).json({ draft, overview: buildGrowthOverviewForViewer(viewer) });
+  });
+
+  app.post('/api/growth/drafts/:id/review', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canReviewGrowthDraft(viewer)) {
+      res.status(403).json({
+        error: 'Only Marketing / Sales leads, Directors, or Managing Director can review drafts.',
+      });
+      return;
+    }
+    const draftId = String(req.params.id || '');
+    const action = String(req.body?.action || '').trim();
+    if (action !== 'approve' && action !== 'return' && action !== 'reject') {
+      res.status(400).json({ error: 'Action must be approve, return, or reject.' });
+      return;
+    }
+    const note = String(req.body?.note || '').trim().slice(0, 500);
+    const drafts = Array.isArray(db.growthDrafts) ? db.growthDrafts : [];
+    const draft = drafts.find((d) => d.id === draftId);
+    if (!draft) {
+      res.status(404).json({ error: 'Draft not found.' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    draft.reviewerId = viewer.id;
+    draft.reviewerName = viewer.nameEn;
+    draft.reviewNote = note || (action === 'approve' ? 'Approved by human gate for internal scheduling.' : 'Needs revision.');
+    draft.reviewedAt = nowIso;
+    draft.updatedAt = nowIso;
+
+    if (action === 'approve') {
+      draft.status = 'approved';
+      draft.pointsAwarded = GROWTH_POINT_WEIGHTS.approved_draft;
+      const milestones = Array.isArray(db.growthMilestones) ? db.growthMilestones : [];
+      const alreadyAwarded = milestones.some(
+        (m) => m.kind === 'approved_draft' && m.referenceId === draft.id
+      );
+      if (!alreadyAwarded) {
+        milestones.unshift({
+          id: `gm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          employeeId: draft.authorId,
+          employeeName: draft.authorName,
+          kind: 'approved_draft',
+          title: `Human-Approved Draft: ${draft.title}`,
+          referenceId: draft.id,
+          points: GROWTH_POINT_WEIGHTS.approved_draft,
+          verifiedBy: `${viewer.nameEn} (${viewer.role})`,
+          completedAt: nowIso,
+        });
+        db.growthMilestones = milestones;
+      }
+      pushModuleCommandMonitorLog({
+        module: 'Growth Queue',
+        command: `Human-Approved Content Draft: ${draft.title}`,
+        referenceNo: draft.id,
+        actor: viewer,
+        routedTo: 'MARKETING / MD Approval Gate',
+        actionTaken: `Approved (+${GROWTH_POINT_WEIGHTS.approved_draft} pts to ${draft.authorName})`,
+        nextUser: 'Ready for Manual Publishing',
+        status: 'Approved',
+        reason: 'Passed human-in-the-loop gate; never auto-published externally.',
+      });
+    } else {
+      draft.status = action === 'return' ? 'returned' : 'rejected';
+      draft.pointsAwarded = 0;
+    }
+    saveDb(db);
+    res.json({ draft, overview: buildGrowthOverviewForViewer(viewer) });
+  });
+
+  // =========================================================================
+  // Zero-Trust Staff Mail Setup & AI Task Triage (Passwordless Bridge)
+  // =========================================================================
+  app.get('/api/mail-bridge/me', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const accounts = Array.isArray(db.mailBridgeAccounts) ? db.mailBridgeAccounts : [];
+    const mine = accounts.find((a) => a.userId === viewer.id) || null;
+    const drafts = (Array.isArray(db.mailBridgeDraftTasks) ? db.mailBridgeDraftTasks : [])
+      .filter((d) => d.ownerUserId === viewer.id)
+      .sort((a, b) => (b.receivedAt || '').localeCompare(a.receivedAt || ''));
+
+    res.json({
+      account: mine ? toMailBridgePublicView(mine) : null,
+      draftTasks: drafts,
+      canAdminTokens: canAdminMailBridgeTokens(viewer),
+    });
+  });
+
+  app.post('/api/mail-bridge/setup', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot configure mail bridge credentials.' });
+      return;
+    }
+    const forbiddenKey = findForbiddenPasswordKey(req.body);
+    if (forbiddenKey) {
+      res.status(400).json({
+        error: `Raw password field "${forbiddenKey}" rejected. Zero-Trust Mail Bridge never accepts or stores email passwords.`,
+        code: 'RAW_PASSWORD_FORBIDDEN',
+      });
+      return;
+    }
+
+    const officialEmail = String(req.body?.officialEmail || '').trim().toLowerCase();
+    if (!isValidOfficialEmail(officialEmail)) {
+      res.status(400).json({ error: 'Please enter a valid official email address.' });
+      return;
+    }
+    const rawProvider = String(req.body?.provider || 'microsoft_graph');
+    const provider: MailBridgeProvider =
+      rawProvider === 'apple_signin' || rawProvider === 'server_relay'
+        ? rawProvider
+        : 'microsoft_graph';
+
+    const signatureMode: 'html' | 'text' = req.body?.signatureMode === 'html' ? 'html' : 'text';
+    const signatureText = sanitizePlainSignatureText(String(req.body?.signatureText || ''));
+    const signatureHtml = sanitizeSignatureHtml(String(req.body?.signatureHtml || ''));
+
+    // Generate revocable app-scoped bridge token — store ONLY SHA-256 hash + masked fingerprint
+    const rawScopedToken = `mmb_${crypto.randomBytes(24).toString('base64url')}`;
+    const tokenHash = crypto.createHash('sha256').update(rawScopedToken).digest('hex');
+    const tokenFingerprint = maskTokenFingerprint(rawScopedToken);
+    const tokenScopes = getScopesForProvider(provider);
+    const nowIso = new Date().toISOString();
+
+    const accounts = Array.isArray(db.mailBridgeAccounts) ? db.mailBridgeAccounts : [];
+    const existingIdx = accounts.findIndex((a) => a.userId === viewer.id);
+    const record = {
+      id: existingIdx >= 0 ? accounts[existingIdx].id : `mb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      userId: viewer.id,
+      userName: viewer.nameEn,
+      departmentId: viewer.departmentId,
+      officialEmail,
+      provider,
+      signatureText,
+      signatureHtml,
+      signatureMode,
+      tokenHash,
+      tokenFingerprint,
+      tokenScopes,
+      status: 'active' as const,
+      createdAt: existingIdx >= 0 ? accounts[existingIdx].createdAt : nowIso,
+      updatedAt: nowIso,
+      revokedAt: null,
+      revokedBy: null,
+      revokeReason: null,
+      lastWebhookAt: existingIdx >= 0 ? accounts[existingIdx].lastWebhookAt || null : null,
+    };
+
+    if (existingIdx >= 0) {
+      accounts[existingIdx] = record;
+    } else {
+      accounts.push(record);
+    }
+    db.mailBridgeAccounts = accounts;
+
+    pushModuleCommandMonitorLog({
+      module: 'Zero-Trust Mail Bridge',
+      command: `Configured Passwordless Mail Bridge (${provider}) · ${tokenFingerprint}`,
+      referenceNo: record.id,
+      actor: viewer,
+      routedTo: 'Zero-Trust Mail Bridge Vault',
+      actionTaken: 'Issued Revocable App-Scoped Token (SHA-256 hashed)',
+      nextUser: 'Active · Zero Passwords Stored',
+      status: 'Approved',
+      reason: `Official mailbox bound cleanly using ${provider}.`,
+    });
+
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'POLICY_CHANGE',
+      entityType: 'MailBridgeAccount',
+      entityId: record.id,
+      summary: `Configured passwordless mail bridge (${provider}) for ${officialEmail}`,
+    });
+    saveDb(db);
+
+    res.json({
+      account: toMailBridgePublicView(record),
+      issuedTokenFingerprint: tokenFingerprint,
+      bridgeNote:
+        'Bound using a revocable app-scoped token (hash-only storage). No raw email password was requested or stored.',
+    });
+  });
+
+  app.post('/api/mail-bridge/me/revoke', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const accounts = Array.isArray(db.mailBridgeAccounts) ? db.mailBridgeAccounts : [];
+    const acc = accounts.find((a) => a.userId === viewer.id);
+    if (!acc) {
+      res.status(404).json({ error: 'No mail bridge configuration found for your account.' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const reason = String(req.body?.reason || 'Self-revoked by staff owner').trim().slice(0, 240);
+    acc.status = 'revoked';
+    acc.tokenHash = `revoked:${crypto.randomBytes(8).toString('hex')}`;
+    acc.revokedAt = nowIso;
+    acc.revokedBy = `${viewer.nameEn} (${viewer.role})`;
+    acc.revokeReason = reason;
+    acc.updatedAt = nowIso;
+
+    pushModuleCommandMonitorLog({
+      module: 'Zero-Trust Mail Bridge',
+      command: `Self-Revoked Mail Bridge Token · ${acc.tokenFingerprint}`,
+      referenceNo: acc.id,
+      actor: viewer,
+      routedTo: 'Zero-Trust Mail Bridge Vault',
+      actionTaken: 'Token Revoked Immediately',
+      nextUser: 'Disconnected',
+      status: 'Approved',
+      reason,
+    });
+    saveDb(db);
+    res.json({ account: toMailBridgePublicView(acc) });
+  });
+
+  app.post('/api/mail-bridge/webhook', async (req: Request, res: Response) => {
+    try {
+      const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body || {});
+      const headers = {
+        'x-ag-signature': String(req.header('x-ag-signature') || ''),
+        'x-ag-timestamp': String(req.header('x-ag-timestamp') || ''),
+        'x-ag-nonce': String(req.header('x-ag-nonce') || ''),
+        'x-ag-event-id': String(req.header('x-ag-event-id') || ''),
+        'x-ag-correlation-id': String(req.header('x-ag-correlation-id') || ''),
+      };
+
+      // Accept signatures signed by either the dedicated email relay secret or Antigravity bridge secret
+      let verification = await verifyAntigravityWebhook(rawBody, headers, emailKeyPair, antigravityNonceStore);
+      if (!verification.valid && verification.code !== 'REPLAY_DETECTED') {
+        verification = await verifyAntigravityWebhook(
+          rawBody,
+          headers,
+          antigravityKeyPair,
+          antigravityNonceStore
+        );
+      }
+
+      if (!verification.valid) {
+        res.status(verification.code === 'REPLAY_DETECTED' ? 409 : 401).json({
+          accepted: false,
+          code: verification.code,
+          reason: verification.reason,
+        });
+        return;
+      }
+
+      if (findForbiddenPasswordKey(req.body)) {
+        res.status(400).json({ accepted: false, error: 'Payload contains forbidden password field.' });
+        return;
+      }
+
+      const recipientEmail = String(req.body?.to || '').trim().toLowerCase();
+      const senderEmail = String(req.body?.from || 'unknown@sender').trim().slice(0, 180);
+      const subject = String(req.body?.subject || 'Incoming Email Follow-up').trim().slice(0, 180);
+      const bodyText = String(req.body?.body || '').trim().slice(0, 2000);
+      const eventId = headers['x-ag-event-id'] || `evt-${Date.now()}`;
+
+      const accounts = Array.isArray(db.mailBridgeAccounts) ? db.mailBridgeAccounts : [];
+      const account = accounts.find((a) => a.officialEmail === recipientEmail);
+      if (!account || account.status !== 'active') {
+        res.status(403).json({
+          accepted: false,
+          code: 'MAILBOX_INACTIVE_OR_REVOKED',
+          reason: 'No active mail bridge token exists for the recipient mailbox.',
+        });
+        return;
+      }
+
+      const drafts = Array.isArray(db.mailBridgeDraftTasks) ? db.mailBridgeDraftTasks : [];
+      if (drafts.some((d) => d.eventId === eventId)) {
+        res.status(409).json({
+          accepted: false,
+          code: 'REPLAY_DETECTED',
+          reason: 'event_id has already been processed.',
+        });
+        return;
+      }
+
+      const extracted = extractDraftTaskFromEmail({ senderEmail, subject, bodyText });
+      const nowIso = new Date().toISOString();
+      const draftTask = {
+        id: `mbt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        ownerUserId: account.userId,
+        ownerEmail: account.officialEmail,
+        eventId,
+        senderEmail,
+        subject,
+        suggestedTitle: extracted.suggestedTitle,
+        suggestedDescription: extracted.suggestedDescription,
+        suggestedPriority: extracted.suggestedPriority,
+        suggestedDeadline: extracted.suggestedDeadline,
+        confidenceLabel: extracted.confidenceLabel,
+        status: 'draft_pending_confirmation' as const,
+        confirmedRequestId: null,
+        receivedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      account.lastWebhookAt = nowIso;
+      db.mailBridgeDraftTasks = [draftTask, ...drafts].slice(0, 250);
+      saveDb(db);
+
+      res.status(201).json({
+        accepted: true,
+        keyVersion: verification.keyVersion,
+        draftTaskId: draftTask.id,
+        status: draftTask.status,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Mail bridge webhook error.' });
+    }
+  });
+
+  app.post('/api/mail-bridge/drafts/:id/confirm', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot confirm draft tasks into ERP requests.' });
+      return;
+    }
+    const draftId = String(req.params.id || '');
+    const drafts = Array.isArray(db.mailBridgeDraftTasks) ? db.mailBridgeDraftTasks : [];
+    const draft = drafts.find((d) => d.id === draftId);
+    if (!draft || draft.ownerUserId !== viewer.id) {
+      res.status(404).json({ error: 'Draft task not found for your mailbox.' });
+      return;
+    }
+    if (draft.status === 'confirmed') {
+      res.status(409).json({ error: 'Draft task has already been confirmed.' });
+      return;
+    }
+    const title = String(req.body?.title || draft.suggestedTitle).trim().slice(0, 160);
+    const description = String(req.body?.description || draft.suggestedDescription).trim().slice(0, 1200);
+    const rawPriority = String(req.body?.priority || draft.suggestedPriority);
+    const priority: 'low' | 'normal' | 'high' | 'urgent' =
+      rawPriority === 'low' || rawPriority === 'high' || rawPriority === 'urgent' ? rawPriority : 'normal';
+
+    const created = createApprovalRequest(
+      {
+        type: 'suggestion',
+        title,
+        description: draft.suggestedDeadline
+          ? `${description}\nTarget Deadline: ${draft.suggestedDeadline}`
+          : description,
+        requesterId: viewer.id,
+        amount: 0,
+        currency: 'BDT',
+        amountBdt: 0,
+        priority,
+        attachmentNames: [],
+      },
+      db.requests,
+      db.approvalRules,
+      db.employees,
+      db.departments
+    );
+    const newReq = { ...created, companyId: viewer.companyId };
+    db.requests = [newReq, ...db.requests];
+    draft.status = 'confirmed';
+    draft.confirmedRequestId = newReq.id;
+    draft.updatedAt = new Date().toISOString();
+
+    pushModuleCommandMonitorLog({
+      module: 'Zero-Trust Mail Bridge',
+      command: `Confirmed Email Draft -> ERP Task ${newReq.requestNumber}`,
+      referenceNo: newReq.requestNumber,
+      actor: viewer,
+      routedTo: 'Requests & Approvals Workflow',
+      actionTaken: 'Human-Confirmed Conversion',
+      nextUser: 'Routed to Approval Chain',
+      status: 'Approved',
+      reason: 'Explicit human confirmation completed before ERP task creation.',
+    });
+    saveDb(db);
+    res.status(201).json({ draft, request: newReq, bootstrap: buildScopedBootstrap(viewer) });
+  });
+
+  app.post('/api/mail-bridge/drafts/:id/dismiss', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const draftId = String(req.params.id || '');
+    const drafts = Array.isArray(db.mailBridgeDraftTasks) ? db.mailBridgeDraftTasks : [];
+    const draft = drafts.find((d) => d.id === draftId);
+    if (!draft || draft.ownerUserId !== viewer.id) {
+      res.status(404).json({ error: 'Draft task not found for your mailbox.' });
+      return;
+    }
+    draft.status = 'dismissed';
+    draft.updatedAt = new Date().toISOString();
+    saveDb(db);
+    res.json({ draft });
+  });
+
+  app.get('/api/mail-bridge/templates', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const all = Array.isArray(db.mailBridgeCannedTemplates) ? db.mailBridgeCannedTemplates : [];
+    const mine = all
+      .filter((tpl) => tpl.ownerUserId === viewer.id)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    res.json({ templates: mine });
+  });
+
+  app.post('/api/mail-bridge/templates', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot modify canned email templates.' });
+      return;
+    }
+    const checked = sanitizeCannedTemplateInput({
+      name: req.body?.name,
+      category: req.body?.category,
+      subject: req.body?.subject,
+      body: req.body?.body,
+    });
+    if (!checked.ok) {
+      res.status(400).json({ error: checked.error });
+      return;
+    }
+    const all = Array.isArray(db.mailBridgeCannedTemplates) ? db.mailBridgeCannedTemplates : [];
+    const editId = String(req.body?.id || '').trim();
+    const nowIso = new Date().toISOString();
+
+    if (editId) {
+      const existing = all.find((t) => t.id === editId);
+      if (!existing || existing.ownerUserId !== viewer.id) {
+        res.status(404).json({ error: 'Template not found for your account.' });
+        return;
+      }
+      existing.name = checked.data.name;
+      existing.category = checked.data.category;
+      existing.subject = checked.data.subject;
+      existing.body = checked.data.body;
+      existing.variables = checked.data.variables;
+      existing.updatedAt = nowIso;
+      saveDb(db);
+      res.json({ template: existing });
+      return;
+    }
+
+    const mineCount = all.filter((t) => t.ownerUserId === viewer.id).length;
+    if (mineCount >= MAX_CANNED_TEMPLATES) {
+      res.status(400).json({ error: `Limit reached (${MAX_CANNED_TEMPLATES} canned templates per user).` });
+      return;
+    }
+    const created = {
+      id: `mct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      ownerUserId: viewer.id,
+      ...checked.data,
+      updatedAt: nowIso,
+    };
+    db.mailBridgeCannedTemplates = [created, ...all];
+    saveDb(db);
+    res.status(201).json({ template: created });
+  });
+
+  app.delete('/api/mail-bridge/templates/:id', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot delete canned email templates.' });
+      return;
+    }
+    const tplId = String(req.params.id || '').trim();
+    const all = Array.isArray(db.mailBridgeCannedTemplates) ? db.mailBridgeCannedTemplates : [];
+    const target = all.find((t) => t.id === tplId);
+    if (!target || target.ownerUserId !== viewer.id) {
+      res.status(404).json({ error: 'Template not found for your account.' });
+      return;
+    }
+    db.mailBridgeCannedTemplates = all.filter((t) => t.id !== tplId);
+    saveDb(db);
+    res.json({ deletedId: tplId });
+  });
+
+  app.get('/api/mail-bridge/admin/tokens', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canAdminMailBridgeTokens(viewer)) {
+      res.status(403).json({ error: 'Only MD or IT Admin can inspect mail bridge token status.' });
+      return;
+    }
+    const accounts = Array.isArray(db.mailBridgeAccounts) ? db.mailBridgeAccounts : [];
+    // Metadata only — NEVER expose signature content or token hashes
+    res.json({ tokens: accounts.map(toMailBridgeAdminTokenView) });
+  });
+
+  app.post('/api/mail-bridge/admin/tokens/:userId/revoke', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canAdminMailBridgeTokens(viewer)) {
+      res.status(403).json({ error: 'Only MD or IT Admin can revoke staff mail bridge tokens.' });
+      return;
+    }
+    const targetUserId = String(req.params.userId || '');
+    const accounts = Array.isArray(db.mailBridgeAccounts) ? db.mailBridgeAccounts : [];
+    const acc = accounts.find((a) => a.userId === targetUserId);
+    if (!acc) {
+      res.status(404).json({ error: 'Mail bridge token record not found for that user.' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const reason = String(req.body?.reason || `Revoked by ${viewer.role} via Command Monitor`).trim().slice(0, 240);
+    acc.status = 'revoked';
+    acc.tokenHash = `revoked:${crypto.randomBytes(8).toString('hex')}`;
+    acc.revokedAt = nowIso;
+    acc.revokedBy = `${viewer.nameEn} (${viewer.role})`;
+    acc.revokeReason = reason;
+    acc.updatedAt = nowIso;
+
+    pushModuleCommandMonitorLog({
+      module: 'Zero-Trust Mail Bridge',
+      command: `Admin Revoked Mail Bridge Token (${acc.userName}) · ${acc.tokenFingerprint}`,
+      referenceNo: acc.id,
+      actor: viewer,
+      routedTo: 'Command Monitor Security Control',
+      actionTaken: 'Instant Token Revocation',
+      nextUser: 'Disconnected',
+      status: 'Approved',
+      reason,
+    });
+    db.auditLogs = appendAuditLog(db.auditLogs, {
+      actorId: viewer.id,
+      actorName: viewer.nameEn,
+      actorRole: viewer.role,
+      action: 'POLICY_CHANGE',
+      entityType: 'MailBridgeTokenRevocation',
+      entityId: acc.id,
+      summary: `Revoked mail bridge token for ${acc.officialEmail} (${reason})`,
+    });
+    saveDb(db);
+    res.json({ token: toMailBridgeAdminTokenView(acc) });
   });
 
   // Immutable hash-chained audit logging for RDR Policy Engine (Revision #4 lock, MD Override Step-Up, Freeze)

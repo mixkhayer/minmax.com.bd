@@ -16,7 +16,6 @@ import {
 import { ErpBootstrapPayload } from '../services/storageService';
 import {
   getWorkspaceAccessToken,
-  googleSignIn,
   initWorkspaceAuth,
 } from '../lib/firebase';
 import {
@@ -94,9 +93,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
 
   const [selectedDateYmd, setSelectedDateYmd] = useState<string>(() => getLocalTodayYmd());
   const [rangeMode, setRangeMode] = useState<'upcoming' | 'day'>(compact ? 'upcoming' : 'day');
-  const [signingIn, setSigningIn] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [needsReauth, setNeedsReauth] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingScheduleMutation | null>(null);
@@ -179,7 +176,6 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
       }
     } catch (err) {
       const typed = err as WorkspaceApiError;
-      if (typed.isInsufficientScope) setNeedsReauth(true);
       setErrorMsg(typed.message || 'Calendar/Tasks request failed.');
     } finally {
       setBusy(false);
@@ -197,42 +193,9 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
     void syncScheduleWithToken(activeToken, selectedDateYmd, rangeMode, true);
   }, [activeToken, selectedDateYmd, rangeMode]);
 
-  async function connectOrReauthorizeCalendar(incremental = false) {
-    setSigningIn(true);
-    setErrorMsg(null);
-    setStatusMsg(null);
-    try {
-      const res = await googleSignIn(
-        incremental
-          ? {
-              incrementalScopes: [
-                'https://www.googleapis.com/auth/calendar.readonly',
-                'https://www.googleapis.com/auth/calendar.events',
-                'https://www.googleapis.com/auth/tasks',
-              ],
-              includeGrantedScopes: true,
-              reauthorizeServiceKey: 'calendar',
-            }
-          : undefined
-      );
-      if (!isControlled) {
-        setInternalUser(res.user);
-        setInternalToken(res.accessToken);
-      }
-      onAuthChanged?.(res.user, res.accessToken);
-      setNeedsReauth(false);
-      await syncScheduleWithToken(res.accessToken, selectedDateYmd, rangeMode, false);
-    } catch (err) {
-      setErrorMsg((err as Error).message);
-    } finally {
-      setSigningIn(false);
-    }
-  }
-
   function requireToken(): string {
     if (!activeToken) {
-      setNeedsReauth(true);
-      throw new Error('Sign in with Google to sync Calendar events and Google Tasks.');
+      throw new Error('Internal ERP schedule active (external calendar sign-in disabled).');
     }
     return activeToken;
   }
@@ -245,7 +208,6 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
       await task();
     } catch (err) {
       const typed = err as WorkspaceApiError;
-      if (typed.isInsufficientScope) setNeedsReauth(true);
       setErrorMsg(typed.message || 'Calendar/Tasks request failed.');
     } finally {
       setBusy(false);
@@ -366,20 +328,9 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
               <span>Sync Calendar &amp; Tasks</span>
             </button>
           ) : (
-            <button
-              type="button"
-              disabled={signingIn}
-              onClick={() => connectOrReauthorizeCalendar(false)}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-600 bg-[var(--surface-elevated)] text-[var(--text-primary)] font-semibold hover:bg-[var(--surface-elevated)] disabled:opacity-50"
-            >
-              <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
-                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
-                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
-                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
-                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
-              </svg>
-              <span>{signingIn ? 'Connecting...' : 'Sign in with Google'}</span>
-            </button>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] font-medium">
+              Internal ERP Schedule
+            </span>
           )}
 
           {compact && onOpenWorkspaces && (
@@ -403,15 +354,6 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
       {errorMsg && (
         <div role="alert" className="p-2.5 rounded border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2">
           <span>{errorMsg}</span>
-          {needsReauth && (
-            <button
-              type="button"
-              onClick={() => connectOrReauthorizeCalendar(true)}
-              className="px-2.5 py-1 rounded bg-[var(--brand-primary)] text-white font-semibold"
-            >
-              Re-authorize Calendar &amp; Tasks
-            </button>
-          )}
         </div>
       )}
 
@@ -646,7 +588,7 @@ export const DailyScheduleCalendarPanel: React.FC<DailyScheduleCalendarPanelProp
                   ? rangeMode === 'upcoming'
                     ? 'No upcoming Google Calendar events found from this date. Create an event below.'
                     : `No Google Calendar events found for ${selectedDateYmd}. Create an event below.`
-                  : 'Sign in with Google above to fetch and display your upcoming Google Calendar events alongside your internal ERP tasks.'}
+                  : 'Internal ERP schedule active (external calendar sign-in disabled).'}
               </div>
             )}
           </div>

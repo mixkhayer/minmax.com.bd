@@ -15,7 +15,6 @@ import {
 import { ErpBootstrapPayload } from '../services/storageService';
 import {
   getWorkspaceAccessToken,
-  googleSignIn,
   initWorkspaceAuth,
 } from '../lib/firebase';
 import {
@@ -64,11 +63,9 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
   const activeToken = isControlled ? controlledToken : internalToken;
   const activeUser = isControlled ? controlledUser ?? null : internalUser;
 
-  const [signingIn, setSigningIn] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
   const [loadingThread, setLoadingThread] = useState(false);
   const [sending, setSending] = useState(false);
-  const [needsReauth, setNeedsReauth] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -127,47 +124,14 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
     return [...quoteOptions, ...leadOptions];
   }, [data.leads, data.quoteTrackers]);
 
-  async function connectOrReauthorizeGmail(incremental = false) {
-    setSigningIn(true);
-    setErrorMsg(null);
-    setStatusMsg(null);
-    try {
-      const res = await googleSignIn(
-        incremental
-          ? {
-              incrementalScopes: [
-                'https://www.googleapis.com/auth/gmail.readonly',
-                'https://www.googleapis.com/auth/gmail.send',
-              ],
-              includeGrantedScopes: true,
-              reauthorizeServiceKey: 'gmail',
-            }
-          : undefined
-      );
-      if (!isControlled) {
-        setInternalUser(res.user);
-        setInternalToken(res.accessToken);
-      }
-      onAuthChanged?.(res.user, res.accessToken);
-      setNeedsReauth(false);
-      setStatusMsg(`Connected Gmail for ${res.user.email}.`);
-    } catch (err) {
-      setErrorMsg((err as Error).message);
-    } finally {
-      setSigningIn(false);
-    }
-  }
-
   function handleApiErr(err: unknown) {
     const typed = err as WorkspaceApiError;
-    if (typed.isInsufficientScope) setNeedsReauth(true);
-    setErrorMsg(typed.message || 'Gmail API request failed.');
+    setErrorMsg(typed.message || 'Mail request failed.');
   }
 
   async function loadInbox(overrideProjectKeyword?: string) {
     if (!activeToken) {
-      setNeedsReauth(true);
-      setErrorMsg('Sign in with Google to load your Gmail inbox.');
+      setErrorMsg('External Google Sign-In is disabled. Use Zero-Trust Mail Bridge for passwordless mailbox setup.');
       return;
     }
     setLoadingList(true);
@@ -196,7 +160,6 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
 
   async function openMessageThread(msg: ParsedGmailMessageSummary) {
     if (!activeToken) {
-      setNeedsReauth(true);
       return;
     }
     setSelectedMsg(msg);
@@ -349,15 +312,10 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
               <span>{loadingList ? 'Loading...' : 'Load Inbox'}</span>
             </button>
           ) : (
-            <button
-              type="button"
-              disabled={signingIn}
-              onClick={() => connectOrReauthorizeGmail(false)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[var(--brand-accent)] text-white font-semibold disabled:opacity-50"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{signingIn ? 'Connecting...' : 'Sign in to Gmail'}</span>
-            </button>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] font-medium">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span>Use Zero-Trust Mail Bridge</span>
+            </span>
           )}
         </div>
       </div>
@@ -419,15 +377,6 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
       {errorMsg && (
         <div role="alert" className="p-2.5 rounded border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2">
           <span>{errorMsg}</span>
-          {needsReauth && (
-            <button
-              type="button"
-              onClick={() => connectOrReauthorizeGmail(true)}
-              className="px-2.5 py-1 rounded bg-[var(--brand-primary)] text-white font-semibold"
-            >
-              Re-authorize Gmail
-            </button>
-          )}
         </div>
       )}
 
@@ -458,7 +407,7 @@ export const EmailInboxPanel: React.FC<EmailInboxPanelProps> = ({
                 <div>
                   {activeToken
                     ? 'Click "Load Inbox" or search by project code to fetch emails.'
-                    : 'Sign in with Google above to view your inbox threads.'}
+                    : 'External Google Sign-In is disabled. Use Zero-Trust Mail Bridge for passwordless mailbox setup.'}
                 </div>
               </div>
             ) : (

@@ -83,6 +83,48 @@ import {
 } from '../lib/uploadAuditValidation';
 
 import { BlogWorkflowAction } from '../core/cmsWorkflow';
+import type {
+  GrowthDraftKind,
+  GrowthDraftRecord,
+  GrowthMicroTraining,
+  GrowthMilestoneRecord,
+  GrowthTransparencySnapshot,
+  SignedGrowthMonthlyReport,
+} from '../core/growthQueue';
+import type {
+  CannedEmailTemplate,
+  CannedTemplateCategory,
+  MailBridgeAccountPublicView,
+  MailBridgeAdminTokenView,
+  MailBridgeDraftTask,
+  MailBridgeProvider,
+} from '../core/mailBridge';
+
+export interface GrowthOverviewPayload {
+  optInEnabled: boolean;
+  transparency: GrowthTransparencySnapshot;
+  summary: {
+    totalPoints: number;
+    completedTasksPoints: number;
+    sopTrainingPoints: number;
+    approvedDraftPoints: number;
+    completedTasksCount: number;
+    sopTrainingCount: number;
+    approvedDraftCount: number;
+  };
+  trainings: GrowthMicroTraining[];
+  completedTrainingIds: string[];
+  milestones: GrowthMilestoneRecord[];
+  myDrafts: GrowthDraftRecord[];
+  canReviewDrafts: boolean;
+  reviewQueue: GrowthDraftRecord[];
+}
+
+export interface MailBridgeMePayload {
+  account: MailBridgeAccountPublicView | null;
+  draftTasks: MailBridgeDraftTask[];
+  canAdminTokens: boolean;
+}
 import { logCommandFlow } from '../core/commandMonitor';
 
 export interface OrgNodeSummary {
@@ -1312,7 +1354,7 @@ export const storageService = {
     description: string;
     amount: number;
     currency: CurrencyCode;
-    priority: 'normal' | 'high' | 'urgent';
+    priority: 'low' | 'normal' | 'high' | 'urgent';
     attachmentNames: string[];
   }): Promise<ErpBootstrapPayload> {
     const res = await apiFetch<{ bootstrap: ErpBootstrapPayload }>('/api/requests', {
@@ -2034,6 +2076,127 @@ export const storageService = {
     return apiFetch('/api/cctv/bridge-verify', {
       method: 'POST',
       body: JSON.stringify({ token }),
+    });
+  },
+
+  // Ethical Idle-Time AI Coaching & Growth Queue
+  async fetchGrowthOverview(): Promise<GrowthOverviewPayload> {
+    return apiFetch('/api/growth/overview', { cache: 'no-store' });
+  },
+  async updateGrowthOptIn(enabled: boolean): Promise<GrowthOverviewPayload> {
+    return apiFetch('/api/growth/opt-in', {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+    });
+  },
+  async completeGrowthTraining(trainingId: string): Promise<{
+    alreadyCompleted: boolean;
+    awardedPoints: number;
+    overview: GrowthOverviewPayload;
+  }> {
+    return apiFetch('/api/growth/training/complete', {
+      method: 'POST',
+      body: JSON.stringify({ trainingId }),
+    });
+  },
+  async createGrowthDraft(payload: {
+    kind: GrowthDraftKind;
+    topic: string;
+    title?: string;
+    content?: string;
+  }): Promise<{ draft: GrowthDraftRecord; overview: GrowthOverviewPayload }> {
+    return apiFetch('/api/growth/drafts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async reviewGrowthDraft(
+    draftId: string,
+    payload: { action: 'approve' | 'return' | 'reject'; note?: string }
+  ): Promise<{ draft: GrowthDraftRecord; overview: GrowthOverviewPayload }> {
+    return apiFetch(`/api/growth/drafts/${encodeURIComponent(draftId)}/review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async fetchGrowthMonthlyReport(month: string): Promise<SignedGrowthMonthlyReport> {
+    return apiFetch(`/api/growth/report?month=${encodeURIComponent(month)}`, {
+      cache: 'no-store',
+    });
+  },
+
+  // Zero-Trust Staff Mail Setup & AI Task Triage (Passwordless Bridge)
+  async fetchMailBridgeMe(): Promise<MailBridgeMePayload> {
+    return apiFetch('/api/mail-bridge/me', { cache: 'no-store' });
+  },
+  async setupMailBridge(payload: {
+    officialEmail: string;
+    provider: MailBridgeProvider;
+    signatureMode: 'html' | 'text';
+    signatureText: string;
+    signatureHtml: string;
+  }): Promise<{
+    account: MailBridgeAccountPublicView;
+    issuedTokenFingerprint: string;
+    bridgeNote: string;
+  }> {
+    return apiFetch('/api/mail-bridge/setup', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async revokeMyMailBridgeToken(reason?: string): Promise<{ account: MailBridgeAccountPublicView }> {
+    return apiFetch('/api/mail-bridge/me/revoke', {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  },
+  async confirmMailBridgeDraft(draftId: string): Promise<{
+    draft: MailBridgeDraftTask;
+    request: ApprovalRequest;
+    bootstrap: ErpBootstrapPayload;
+  }> {
+    return apiFetch(`/api/mail-bridge/drafts/${encodeURIComponent(draftId)}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+  async dismissMailBridgeDraft(draftId: string): Promise<{ draft: MailBridgeDraftTask }> {
+    return apiFetch(`/api/mail-bridge/drafts/${encodeURIComponent(draftId)}/dismiss`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+  async fetchAdminMailBridgeTokens(): Promise<{ tokens: MailBridgeAdminTokenView[] }> {
+    return apiFetch('/api/mail-bridge/admin/tokens', { cache: 'no-store' });
+  },
+  async revokeAdminMailBridgeToken(
+    userId: string,
+    reason?: string
+  ): Promise<{ token: MailBridgeAdminTokenView }> {
+    return apiFetch(`/api/mail-bridge/admin/tokens/${encodeURIComponent(userId)}/revoke`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  },
+  async fetchMailBridgeTemplates(): Promise<{ templates: CannedEmailTemplate[] }> {
+    return apiFetch('/api/mail-bridge/templates', { cache: 'no-store' });
+  },
+  async saveMailBridgeTemplate(payload: {
+    id?: string;
+    name: string;
+    category: CannedTemplateCategory;
+    subject: string;
+    body: string;
+  }): Promise<{ template: CannedEmailTemplate }> {
+    return apiFetch('/api/mail-bridge/templates', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async deleteMailBridgeTemplate(id: string): Promise<{ deletedId: string }> {
+    return apiFetch(`/api/mail-bridge/templates/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     });
   },
 };

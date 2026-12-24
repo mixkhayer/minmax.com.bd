@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, RefreshCw, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { Download, KeyRound, RefreshCw, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import {
   CommandFlowEntry,
   CommandMonitorModule,
@@ -11,6 +11,7 @@ import {
   getCommandMonitorUpdateEventName,
   loadCombinedCommandFlows,
 } from '../core/commandMonitor';
+import { MailBridgeAdminTokenView, canAdminMailBridgeTokens } from '../core/mailBridge';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 
 interface CommandMonitorViewProps {
@@ -28,6 +29,8 @@ const MODULES: Array<'All' | CommandMonitorModule> = [
   'Requests & Approvals',
   'Antigravity & Policy Engine',
   'Users & RBAC',
+  'Growth Queue',
+  'Zero-Trust Mail Bridge',
 ];
 
 const STATUSES: Array<'All' | CommandMonitorStatus> = [
@@ -47,6 +50,46 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [serverLogs, setServerLogs] = useState<CommandFlowEntry[]>([]);
   const [visibleCount, setVisibleCount] = useState(20);
+  const canAdminMailTokens = canAdminMailBridgeTokens(data.viewer);
+  const [mailTokens, setMailTokens] = useState<MailBridgeAdminTokenView[]>([]);
+  const [revokingUserId, setRevokingUserId] = useState<string | null>(null);
+  const [mailTokenNotice, setMailTokenNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!canAdminMailTokens) return;
+    let active = true;
+    storageService
+      .fetchAdminMailBridgeTokens()
+      .then((res) => {
+        if (active) setMailTokens(res.tokens || []);
+      })
+      .catch(() => {
+        if (active) setMailTokens([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canAdminMailTokens, refreshTick]);
+
+  const handleRevokeMailToken = async (tok: MailBridgeAdminTokenView) => {
+    setRevokingUserId(tok.userId);
+    setMailTokenNotice(null);
+    try {
+      const res = await storageService.revokeAdminMailBridgeToken(
+        tok.userId,
+        `Revoked by ${data.viewer.role} from Command Monitor`
+      );
+      setMailTokens((prev) =>
+        prev.map((item) => (item.userId === tok.userId ? res.token : item))
+      );
+      setMailTokenNotice(`Revoked mail bridge token ${tok.tokenFingerprint} for ${tok.userName}.`);
+      setRefreshTick((n) => n + 1);
+    } catch (err: any) {
+      setMailTokenNotice(err?.message || 'Unable to revoke mail bridge token.');
+    } finally {
+      setRevokingUserId(null);
+    }
+  };
 
   useEffect(() => {
     if (!ENABLE_COMMAND_MONITOR) return;
@@ -431,6 +474,95 @@ export const CommandMonitorView: React.FC<CommandMonitorViewProps> = ({ data }) 
           </div>
         )}
       </div>
+
+      {canAdminMailTokens && (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-sky-500" />
+                Zero-Trust Mail Bridge Token Control
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                Metadata-only masked token fingerprints. Mailbox signatures and credentials are never exposed.
+              </p>
+            </div>
+            <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+              {mailTokens.filter((t) => t.status === 'active').length} Active / {mailTokens.length} Total
+            </span>
+          </div>
+
+          {mailTokenNotice && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+              {mailTokenNotice}
+            </div>
+          )}
+
+          {mailTokens.length === 0 ? (
+            <div className="text-xs text-[var(--text-secondary)] py-2">
+              No staff mail bridge tokens issued yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border-subtle)] text-left text-[var(--text-secondary)]">
+                    <th className="py-2 pr-3 font-semibold">Staff</th>
+                    <th className="py-2 px-3 font-semibold">Official Email</th>
+                    <th className="py-2 px-3 font-semibold">Provider</th>
+                    <th className="py-2 px-3 font-semibold">Token Fingerprint</th>
+                    <th className="py-2 px-3 font-semibold">Status</th>
+                    <th className="py-2 pl-3 font-semibold text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {mailTokens.map((tok) => (
+                    <tr key={tok.userId}>
+                      <td className="py-2.5 pr-3 font-semibold text-[var(--text-primary)]">
+                        {tok.userName}
+                      </td>
+                      <td className="py-2.5 px-3 text-[var(--text-secondary)]">
+                        {tok.officialEmail}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[var(--text-secondary)]">
+                        {tok.provider}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[var(--text-primary)] tabular-nums">
+                        {tok.tokenFingerprint}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase ${
+                            tok.status === 'active'
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          {tok.status}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pl-3 text-right">
+                        {tok.status === 'active' ? (
+                          <button
+                            type="button"
+                            disabled={revokingUserId === tok.userId}
+                            onClick={() => void handleRevokeMailToken(tok)}
+                            className="px-3 py-1 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 font-semibold hover:bg-rose-500/20 disabled:opacity-60"
+                          >
+                            {revokingUserId === tok.userId ? 'Revoking…' : 'Revoke Token'}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-[var(--text-secondary)]">Revoked</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

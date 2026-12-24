@@ -33,13 +33,10 @@ import { Language } from '../core/types';
 import { formatDateDDMMYYYY } from '../core/locale';
 import { ErpBootstrapPayload } from '../services/storageService';
 import {
-  FIREBASE_OAUTH_CLIENT_ID,
   FIREBASE_PROJECT_ID,
   getWorkspaceAccessToken,
   getWorkspaceSessionMeta,
-  googleSignIn,
   initWorkspaceAuth,
-  logoutGoogleWorkspace,
 } from '../lib/firebase';
 import {
   archiveRackProjectNote,
@@ -47,7 +44,6 @@ import {
   createRackProjectNote,
   deleteWorkspaceLink,
   RackProjectNoteDoc,
-  saveUserWorkspacePreference,
   saveWorkspaceLinkToFirestore,
   subscribeRackProjectNotes,
   subscribeWorkspaceLinks,
@@ -145,7 +141,6 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
   const [googleUser, setGoogleUser] = useState<User | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(() => getWorkspaceAccessToken());
   const [sessionMeta, setSessionMeta] = useState(() => getWorkspaceSessionMeta());
-  const [isSigningIn, setIsSigningIn] = useState(false);
   const [showScopesPanel, setShowScopesPanel] = useState(false);
 
   const [activeTab, setActiveTab] = useState<HubTab>('drive-picker');
@@ -309,46 +304,10 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
     setErrorMessage(typed.message || 'Workspace request failed.');
   }
 
-  async function handleGoogleSignIn(options?: {
-    forceAccountSelect?: boolean;
-    incrementalScopes?: readonly string[];
-  }) {
-    setIsSigningIn(true);
-    setErrorMessage(null);
-    setStatusMessage(null);
-    setNeedsReauth(false);
-    try {
-      const res = await googleSignIn(options);
-      setGoogleUser(res.user);
-      setAccessToken(res.accessToken);
-      setSessionMeta(getWorkspaceSessionMeta());
-      await saveUserWorkspacePreference(res.user.displayName || 'MinMax Member', noteConcern);
-      setStatusMessage(
-        `Connected Google account (${res.user.email}) with ${res.grantedScopes.length} authorized scope(s).`
-      );
-    } catch (err) {
-      handleWorkspaceError(err);
-    } finally {
-      setIsSigningIn(false);
-    }
-  }
-
-  async function handleGoogleSignOut() {
-    await logoutGoogleWorkspace();
-    setGoogleUser(null);
-    setAccessToken(null);
-    setSessionMeta(getWorkspaceSessionMeta());
-    setChatSpaces([]);
-    setDriveFiles([]);
-    setContacts([]);
-    setCourses([]);
-    setStatusMessage('Signed out from Google Workspace.');
-  }
-
   function requireToken(): string {
     if (!accessToken) {
       setNeedsReauth(true);
-      throw new Error('Click "Sign in with Google" or "Refresh Token" to authorize Workspace APIs.');
+      throw new Error('Google Sign-In is disabled. Use local ERP modules or Zero-Trust Mail Bridge for external mail.');
     }
     return accessToken;
   }
@@ -553,79 +512,10 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {googleUser ? (
-            <div className="flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-              <div className="min-w-0">
-                <div className="font-semibold truncate max-w-[170px]">{googleUser.displayName || 'Google User'}</div>
-                <div className="text-[11px] font-mono text-[var(--text-secondary)] truncate max-w-[200px]">
-                  {googleUser.email}
-                  {accessToken && expiryMinutes !== null ? ` · ${expiryMinutes}m` : ' · Refresh needed'}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleGoogleSignIn()}
-                disabled={isSigningIn}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--brand-primary)] text-white text-[11px] font-semibold"
-              >
-                <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                <span>{accessToken ? 'Refresh Token' : 'Grant Token'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleGoogleSignIn({ forceAccountSelect: true })}
-                disabled={isSigningIn}
-                className="px-2 py-1 rounded border border-[var(--border-subtle)] text-[11px] hover:bg-[var(--surface-elevated)]"
-              >
-                Switch Account
-              </button>
-              <button
-                type="button"
-                onClick={handleGoogleSignOut}
-                aria-label="Sign out of Google Workspace"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
-              >
-                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Sign Out</span>
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => handleGoogleSignIn()}
-              disabled={isSigningIn}
-              className="gsi-material-button"
-            >
-              <div className="gsi-material-button-state" />
-              <div className="gsi-material-button-content-wrapper">
-                <div className="gsi-material-button-icon">
-                  <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style={{ display: 'block' }}>
-                    <path
-                      fill="#EA4335"
-                      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                    />
-                    <path
-                      fill="#4285F4"
-                      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                    />
-                    <path fill="none" d="M0 0h48v48H0z" />
-                  </svg>
-                </div>
-                <span className="gsi-material-button-contents">
-                  {isSigningIn ? 'Signing in...' : 'Sign in with Google'}
-                </span>
-              </div>
-            </button>
-          )}
+          <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
+            <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Local Zero-Trust ERP Auth Active</span>
+          </div>
 
           <button
             type="button"
@@ -642,32 +532,27 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--border-subtle)] text-xs font-medium hover:bg-[var(--surface-elevated)]"
           >
             <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
-            <span>OAuth Scopes ({readyScopeCount}/12 active)</span>
+            <span>Security Info ({readyScopeCount}/12 external)</span>
             {showScopesPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
         </div>
       </div>
 
-      {/* Collapsible Self-Serve OAuth Scope Inspector */}
+      {/* Collapsible Auth & Scope Status Inspector */}
       {showScopesPanel && (
         <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
             <div>
               <div className="font-semibold text-[var(--text-primary)]">
-                Per-Service Self-Serve OAuth Readiness &amp; Incremental Grants
+                Authentication Policy: Strictly Internal Local Auth
               </div>
               <div className="text-[11px] text-[var(--text-secondary)] font-mono">
-                Project: {FIREBASE_PROJECT_ID} · Client ID: {FIREBASE_OAUTH_CLIENT_ID || 'Managed by Firebase Auth'}
+                Project: {FIREBASE_PROJECT_ID} · Auth: Local Zero-Trust ERP (Google Sign-In Disabled)
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => handleGoogleSignIn({ forceAccountSelect: true })}
-              disabled={isSigningIn}
-              className="px-2.5 py-1 rounded bg-[var(--brand-primary)] text-white font-semibold text-[11px]"
-            >
-              Authorize All Workspace Scopes
-            </button>
+            <span className="px-2.5 py-1 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)]">
+              Use Zero-Trust Mail Bridge for passwordless email
+            </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {scopeReport.map((item) => (
@@ -682,26 +567,9 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   )}
                 </div>
                 <div className="flex flex-col items-end gap-1 shrink-0">
-                  <span
-                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded uppercase ${
-                      item.status === 'ready'
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        : item.status === 'partial' || item.status === 'expired'
-                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                        : 'bg-[var(--surface-elevated)]0/15 text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {item.status.replace('_', ' ')}
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded uppercase bg-[var(--surface-elevated)] text-[var(--text-secondary)]">
+                    disabled
                   </span>
-                  {(item.status === 'missing' || item.status === 'partial') && item.missingScopes.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handleGoogleSignIn({ incrementalScopes: item.missingScopes })}
-                      className="text-[10px] text-[var(--brand-interactive)] underline font-semibold"
-                    >
-                      Grant Scope
-                    </button>
-                  )}
                 </div>
               </div>
             ))}
@@ -719,28 +587,13 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
         <div role="alert" className="p-3 rounded-md border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 text-xs space-y-2">
           <div>{errorMessage}</div>
           {needsReauth && (
-            <div>
-              <button
-                type="button"
-                onClick={() => handleGoogleSignIn({ forceAccountSelect: true })}
-                className="px-3 py-1 rounded bg-[var(--brand-primary)] text-white font-semibold"
-              >
-                Re-authorize &amp; Grant Missing Permissions
-              </button>
+            <div className="text-[11px] text-[var(--text-secondary)]">
+              External Google Sign-In has been disabled by workspace policy.
             </div>
           )}
           {chatNotConfigured && (
             <div>
-              Google Chat requires a Business or Enterprise Google Workspace account and one-time Chat App configuration in{' '}
-              <a
-                href={`https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat?project=${encodeURIComponent(FIREBASE_PROJECT_ID)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline font-semibold"
-              >
-                Google Cloud Console → Chat API Configuration
-              </a>
-              .
+              External Google Chat integration is disabled under Zero-Trust local authentication policy.
             </div>
           )}
         </div>
@@ -1009,7 +862,7 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
             <h2 className="text-sm font-display font-bold">Firestore Linked Workspace Index ({links.length})</h2>
             {!googleUser ? (
               <div className="p-4 rounded border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
-                Sign in with Google above to view and manage your private Firestore document index.
+                External Google Sign-In is disabled. Internal ERP documents are managed locally via Document Vault and Zero-Trust Mail Bridge.
               </div>
             ) : links.length === 0 ? (
               <div className="p-4 rounded border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
@@ -1328,14 +1181,9 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({ data }) => {
                   </button>
 
                   {!accessToken && (
-                    <button
-                      type="button"
-                      onClick={() => handleGoogleSignIn()}
-                      disabled={isSigningIn}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--border-subtle)] font-semibold hover:bg-[var(--surface-elevated)]"
-                    >
-                      <span>Sign in with Google to Export</span>
-                    </button>
+                    <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                      External Google Docs export disabled (Local Zero-Trust Auth)
+                    </span>
                   )}
                 </div>
 

@@ -72,7 +72,9 @@ export type ModuleId =
   | 'reports'
   | 'integrations'
   | 'users-rbac'
-  | 'cctv-monitor';
+  | 'cctv-monitor'
+  | 'growth-queue'
+  | 'mail-bridge';
 
 export interface BaseEntity {
   id: string;
@@ -297,7 +299,7 @@ export interface ApprovalRequest extends BaseEntity {
   amount: number;
   currency: CurrencyCode;
   amountBdt: number;
-  priority: 'normal' | 'high' | 'urgent';
+  priority: 'low' | 'normal' | 'high' | 'urgent';
   status: RequestStatus;
   currentStageOrder: number;
   steps: ApprovalStep[];
@@ -1113,6 +1115,90 @@ export interface ErpDatabaseState {
     targetUserId?: string;
     unit?: string;
     history: string[];
+  }>;
+  growthOptIns?: Array<{
+    employeeId: string;
+    enabled: boolean;
+    updatedAt: string;
+  }>;
+  growthMilestones?: Array<{
+    id: string;
+    employeeId: string;
+    employeeName: string;
+    kind: 'completed_task' | 'sop_training' | 'approved_draft';
+    title: string;
+    referenceId: string;
+    points: number;
+    verifiedBy: string;
+    completedAt: string;
+  }>;
+  growthDrafts?: Array<{
+    id: string;
+    authorId: string;
+    authorName: string;
+    authorRole: string;
+    departmentId: string;
+    kind: 'linkedin_post' | 'blog_article' | 'research_note';
+    title: string;
+    content: string;
+    promptTopic: string;
+    status: 'pending_review' | 'approved' | 'returned' | 'rejected';
+    routedToGate: 'MARKETING_MD';
+    reviewerId?: string;
+    reviewerName?: string;
+    reviewNote?: string;
+    pointsAwarded: number;
+    createdAt: string;
+    updatedAt: string;
+    reviewedAt?: string;
+  }>;
+  mailBridgeAccounts?: Array<{
+    id: string;
+    userId: string;
+    userName: string;
+    departmentId: string;
+    officialEmail: string;
+    provider: 'microsoft_graph' | 'apple_signin' | 'server_relay';
+    signatureText: string;
+    signatureHtml: string;
+    signatureMode: 'html' | 'text';
+    tokenHash: string;
+    tokenFingerprint: string;
+    tokenScopes: string[];
+    status: 'active' | 'revoked';
+    createdAt: string;
+    updatedAt: string;
+    revokedAt?: string | null;
+    revokedBy?: string | null;
+    revokeReason?: string | null;
+    lastWebhookAt?: string | null;
+  }>;
+  mailBridgeDraftTasks?: Array<{
+    id: string;
+    ownerUserId: string;
+    ownerEmail: string;
+    eventId: string;
+    senderEmail: string;
+    subject: string;
+    suggestedTitle: string;
+    suggestedDescription: string;
+    suggestedPriority: 'low' | 'normal' | 'high' | 'urgent';
+    suggestedDeadline: string | null;
+    confidenceLabel: 'High' | 'Medium' | 'Low';
+    status: 'draft_pending_confirmation' | 'confirmed' | 'dismissed';
+    confirmedRequestId?: string | null;
+    receivedAt: string;
+    updatedAt: string;
+  }>;
+  mailBridgeCannedTemplates?: Array<{
+    id: string;
+    ownerUserId: string;
+    name: string;
+    category: 'sales_rfq' | 'support_sla' | 'dispatch' | 'internal' | 'general';
+    subject: string;
+    body: string;
+    variables: string[];
+    updatedAt: string;
   }>;
 }
 

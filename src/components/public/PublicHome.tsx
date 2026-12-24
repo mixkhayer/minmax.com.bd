@@ -3,13 +3,11 @@ import {
   ArrowRight,
   Calculator,
   CalendarClock,
-  ChevronDown,
   Crown,
   Factory,
   FileDown,
   Layers,
   MessageSquareWarning,
-  PackageCheck,
   SearchCheck,
   ShieldCheck,
   Sliders,
@@ -26,6 +24,7 @@ import { resolveHomeHeroSection } from '../../core/cmsWorkflow';
 import { ClientsAndPartners } from './ClientsAndPartners';
 import { PublicConfigurator } from './PublicTools';
 import { EnvironmentalComplianceSection } from './IsoComplianceSection';
+import { PublicFaqSection } from './PublicFaqSection';
 
 interface PublicHomeProps {
   siteData: PublicSitePayload;
@@ -34,6 +33,8 @@ interface PublicHomeProps {
   dimUnit?: DimensionUnit;
   weightUnit?: WeightUnit;
   onNavigate: (path: string) => void;
+  onChangeCurrency?: (c: CurrencyCode) => void;
+  onToggleUnits?: () => void;
 }
 
 const TIMELINE_STEPS = [
@@ -53,9 +54,10 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
   dimUnit = 'mm',
   weightUnit = 'kg',
   onNavigate,
+  onChangeCurrency,
+  onToggleUnits,
 }) => {
   const { companyProfile, products, faqs, siteSettings, factoryLiveStats } = siteData;
-  const [openFaqId, setOpenFaqId] = useState<string>(faqs[0]?.id ?? '');
   const [commanderImgError, setCommanderImgError] = useState(false);
   const [heroImgError, setHeroImgError] = useState(false);
 
@@ -89,101 +91,135 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
 
   return (
     <div>
-      {/* Hero Split */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
-          <div className="lg:col-span-6 flex flex-col justify-center">
-            <p className="text-xs font-mono font-semibold text-[var(--brand-interactive)] mb-3">
-              {language === 'en' ? hero.eyebrowEn : hero.eyebrowBn}
-            </p>
-            <h1
-              data-testid="home-hero-headline"
-              className="text-3xl sm:text-5xl font-display font-bold tracking-tight text-slate-900 dark:text-slate-50 leading-tight [text-wrap:balance]"
-            >
-              {language === 'en' ? hero.headlineEn : hero.headlineBn}
-            </h1>
-            <p className="mt-5 text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-              {language === 'en' ? hero.subheadlineEn : hero.subheadlineBn}
-            </p>
+      {/* Hero Split — Industrial Engineering Blueprint Band */}
+      <section className="relative overflow-hidden border-b border-[var(--border-subtle)] bg-gradient-to-b from-[var(--surface-card)] via-[var(--surface-canvas)] to-[var(--surface-canvas)]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.45] dark:opacity-[0.22]"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, var(--border-subtle) 1px, transparent 1px), linear-gradient(to bottom, var(--border-subtle) 1px, transparent 1px)',
+            backgroundSize: '48px 48px',
+            maskImage: 'radial-gradient(ellipse 85% 75% at 65% 40%, #000 35%, transparent 100%)',
+            WebkitMaskImage: 'radial-gradient(ellipse 85% 75% at 65% 40%, #000 35%, transparent 100%)',
+          }}
+        />
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-10 lg:py-16">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
+            <div className="lg:col-span-6 flex flex-col justify-center">
+              <div className="inline-flex items-center gap-2 text-xs font-mono font-semibold text-[var(--brand-interactive)] mb-3.5">
+                <span className="inline-block h-1.5 w-6 rounded-full bg-[var(--brand-accent)] dark:bg-[#9CD9E7]" aria-hidden="true" />
+                <span>{language === 'en' ? hero.eyebrowEn : hero.eyebrowBn}</span>
+              </div>
+              <h1
+                data-testid="home-hero-headline"
+                className="text-3xl sm:text-5xl font-display font-bold tracking-tight text-slate-900 dark:text-slate-50 leading-[1.12] [text-wrap:balance]"
+              >
+                {language === 'en' ? hero.headlineEn : hero.headlineBn}
+              </h1>
+              <p className="mt-4 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
+                {language === 'en' ? hero.subheadlineEn : hero.subheadlineBn}
+              </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                data-testid="home-hero-primary-cta"
-                onClick={() => handleHeroAction(hero.primaryCtaPath)}
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-md text-white transition-colors hover:opacity-95 whitespace-nowrap"
-                style={{ backgroundColor: 'var(--brand-accent)' }}
-              >
-                <Sliders className="w-4 h-4" aria-hidden="true" />
-                <span>{language === 'en' ? hero.primaryCtaLabelEn : hero.primaryCtaLabelBn}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="home-hero-secondary-cta"
-                onClick={() => handleHeroAction(hero.secondaryCtaPath)}
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] transition-colors whitespace-nowrap"
-              >
-                <span>{language === 'en' ? hero.secondaryCtaLabelEn : hero.secondaryCtaLabelBn}</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  data-testid="home-hero-primary-cta"
+                  onClick={() => handleHeroAction(hero.primaryCtaPath)}
+                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-md text-white shadow-sm transition-all hover:opacity-95 whitespace-nowrap"
+                  style={{ backgroundColor: 'var(--brand-accent)' }}
+                >
+                  <Sliders className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{language === 'en' ? hero.primaryCtaLabelEn : hero.primaryCtaLabelBn}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="home-hero-secondary-cta"
+                  onClick={() => handleHeroAction(hero.secondaryCtaPath)}
+                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] transition-colors whitespace-nowrap"
+                >
+                  <span>{language === 'en' ? hero.secondaryCtaLabelEn : hero.secondaryCtaLabelBn}</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* Core Engineering Disciplines */}
+              <div className="mt-7 pt-5 border-t border-[var(--border-subtle)]/80 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] font-mono text-[var(--text-secondary)]">
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <Factory className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                  <span>In-House CNC Fabrication</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <Layers className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                  <span>70-Micron Powder Coating</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                  <span>EN 15512 Load Tested</span>
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div className="lg:col-span-6">
-            <div className="h-full min-h-[280px] rounded-lg overflow-hidden border border-[var(--border-subtle)] bg-[var(--brand-secondary)] relative">
-              <img
-                data-testid="home-hero-image"
-                src={
-                  heroImgError
-                    ? '/assets/images/rack-manufacturing-hero.webp'
-                    : hero.heroImageUrl
-                }
-                alt={hero.headlineEn || 'MinMax Rack Industry Gazipur CNC steel rack fabrication plant'}
-                width={1200}
-                height={670}
-                fetchPriority="high"
-                decoding="sync"
-                referrerPolicy="no-referrer"
-                onError={() => setHeroImgError(true)}
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute bottom-3 left-3 right-3 px-3 py-2 rounded bg-[#090F1E]/85 backdrop-blur-xs text-[11px] text-slate-100 flex items-center justify-between border border-[#498FCC]/30 gap-2">
-                <span className="truncate">{hero.heroBadgeLocation}</span>
-                <span className="font-mono text-[#9CD9E7] shrink-0">{hero.heroBadgeIso}</span>
+            <div className="lg:col-span-6">
+              <div className="h-full min-h-[290px] sm:min-h-[340px] rounded-xl overflow-hidden border border-[var(--border-subtle)] shadow-lg bg-[var(--brand-secondary)] relative">
+                <img
+                  data-testid="home-hero-image"
+                  src={
+                    heroImgError
+                      ? '/assets/images/rack-manufacturing-hero.webp'
+                      : hero.heroImageUrl
+                  }
+                  alt={hero.headlineEn || 'MinMax Rack Industry Gazipur CNC steel rack fabrication plant'}
+                  width={1200}
+                  height={670}
+                  fetchPriority="high"
+                  decoding="sync"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroImgError(true)}
+                  className="w-full h-full object-cover"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#090F1E]/85 via-[#090F1E]/35 to-transparent pointer-events-none"
+                />
+                <div className="absolute bottom-3 left-3 right-3 px-3.5 py-2.5 rounded-lg bg-[#090F1E]/85 backdrop-blur-sm text-[11px] text-slate-100 flex items-center justify-between border border-[#498FCC]/35 gap-3">
+                  <span className="truncate font-medium">{hero.heroBadgeLocation}</span>
+                  <span className="font-mono font-semibold text-[#9CD9E7] shrink-0 whitespace-nowrap">{hero.heroBadgeIso}</span>
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Quantitative Trust Strip */}
-        <div className="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-4 border-t border-[var(--border-subtle)] pt-8">
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-            <div className="text-xs text-[var(--text-secondary)]">Delivered Track Record</div>
-            <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)]">
-              {companyProfile.completedProjects}
+          {/* Quantitative Trust Strip */}
+          <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="min-w-0 p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 shadow-2xs">
+              <div className="text-xs text-[var(--text-secondary)]">Delivered Track Record</div>
+              <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)]">
+                {companyProfile.completedProjects}
+              </div>
+              <div className="mt-1 text-xs text-[var(--text-secondary)]">Completed Rack &amp; Furniture Projects</div>
             </div>
-            <div className="mt-1 text-xs text-[var(--text-secondary)]">Completed Rack &amp; Furniture Projects</div>
-          </div>
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-            <div className="text-xs text-[var(--text-secondary)]">Engineering Heritage</div>
-            <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)]">
-              {companyProfile.yearsExperience} Years
+            <div className="min-w-0 p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 shadow-2xs">
+              <div className="text-xs text-[var(--text-secondary)]">Engineering Heritage</div>
+              <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)]">
+                {companyProfile.yearsExperience} Years
+              </div>
+              <div className="mt-1 text-xs text-[var(--text-secondary)]">Manufacturing in Bangladesh</div>
             </div>
-            <div className="mt-1 text-xs text-[var(--text-secondary)]">Manufacturing in Bangladesh</div>
-          </div>
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-            <div className="text-xs text-[var(--text-secondary)]">Quality, Environment &amp; Safety</div>
-            <div className="mt-1 text-lg xl:text-xl font-mono font-bold text-[var(--brand-interactive)]">
-              ISO 9001 · 14001 · 45001
+            <div className="min-w-0 p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 shadow-2xs">
+              <div className="text-xs text-[var(--text-secondary)]">Quality, Environment &amp; Safety</div>
+              <div className="mt-1 text-base sm:text-lg xl:text-xl font-mono font-bold text-[var(--brand-interactive)] leading-snug">
+                ISO 9001 · 14001 · 45001
+              </div>
+              <div className="mt-1 text-xs text-[var(--text-secondary)]">Quality · Environmental · OHS Certified</div>
             </div>
-            <div className="mt-1 text-xs text-[var(--text-secondary)]">Quality · Environmental · OHS Certified</div>
-          </div>
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-            <div className="text-xs text-[var(--text-secondary)]">Factory Live Status</div>
-            <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-[var(--brand-interactive)]">
-              {siteSettings.showFactoryLiveSection ? `${factoryLiveStats.activeDepartments} Depts` : 'ERP Connected'}
+            <div className="min-w-0 p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 shadow-2xs">
+              <div className="text-xs text-[var(--text-secondary)]">Factory Live Status</div>
+              <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-[var(--brand-interactive)]">
+                {siteSettings.showFactoryLiveSection ? `${factoryLiveStats.activeDepartments} Depts` : 'ERP Connected'}
+              </div>
+              <div className="mt-1 text-xs text-[var(--text-secondary)]">{factoryLiveStats.monthlyCapacityTons}</div>
             </div>
-            <div className="mt-1 text-xs text-[var(--text-secondary)]">{factoryLiveStats.monthlyCapacityTons}</div>
           </div>
         </div>
       </section>
@@ -205,6 +241,8 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
         dimUnit={dimUnit}
         weightUnit={weightUnit}
         onNavigate={onNavigate}
+        onChangeCurrency={onChangeCurrency}
+        onToggleUnits={onToggleUnits}
       />
 
       {/* MinMax Family Leadership — Single Commander Dynamic Section */}
@@ -513,7 +551,7 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
             {TIMELINE_STEPS.map((st) => (
               <div key={st.step} className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2">
                 <div className="text-xs font-mono font-bold text-[var(--brand-interactive)]">{st.step}</div>
@@ -536,59 +574,8 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
         onNavigate={onNavigate}
       />
 
-      {/* 5-Item FAQ Accordion */}
-      <section className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)]/60 py-14">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 space-y-6">
-          <div className="text-center space-y-2">
-            <h2 className="text-2xl font-display font-bold">Frequently Asked Engineering &amp; Delivery Questions</h2>
-            <p className="text-xs text-[var(--text-secondary)]">Synchronized with ERP Website CMS &amp; FAQPage structured data.</p>
-          </div>
-
-          <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--surface-card)]">
-            {faqs.map((faq) => {
-              const open = openFaqId === faq.id;
-              return (
-                <div key={faq.id} className="p-4">
-                  <button
-                    type="button"
-                    aria-expanded={open}
-                    onClick={() => setOpenFaqId(open ? '' : faq.id)}
-                    className="w-full flex items-center justify-between gap-4 text-left text-sm font-semibold text-[var(--text-primary)]"
-                  >
-                    <span>{language === 'bn' ? faq.questionBn : faq.questionEn}</span>
-                    <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
-                  </button>
-                  {open && (
-                    <p className="mt-2.5 text-xs text-[var(--text-secondary)] leading-relaxed">
-                      {language === 'bn' ? faq.answerBn : faq.answerEn}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="rounded-lg border border-[#375F9C]/35 bg-[var(--brand-tint)] p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <PackageCheck className="w-6 h-6 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
-              <div>
-                <div className="text-sm font-display font-bold">Need a Site Survey or Structural Quote?</div>
-                <div className="text-xs text-[var(--text-secondary)]">
-                  Book an engineering inspection at your warehouse or reach {companyProfile.hotline}.
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('/contact')}
-              className="px-4 py-2.5 text-xs font-semibold rounded text-white shrink-0 hover:opacity-95"
-              style={{ backgroundColor: 'var(--brand-accent)' }}
-            >
-              Book Site Survey / Quote
-            </button>
-          </div>
-        </div>
-      </section>
+      {/* Advanced Categorized Knowledge Base & FAQ */}
+      <PublicFaqSection cmsFaqs={faqs} language={language} onNavigate={onNavigate} />
     </div>
   );
 };

@@ -34,7 +34,7 @@ interface RequestsWorkflowViewProps {
     description: string;
     amount: number;
     currency: CurrencyCode;
-    priority: 'normal' | 'high' | 'urgent';
+    priority: 'low' | 'normal' | 'high' | 'urgent';
     attachmentNames: string[];
   }) => Promise<void>;
   onActOnRequest: (
@@ -59,6 +59,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
 }) => {
   const copy = t(language);
   const [tab, setTab] = useState<'inbox' | 'mine' | 'all' | 'rules'>('inbox');
+  const [priorityFilter, setPriorityFilter] = useState<'all' | 'high' | 'medium' | 'low'>('all');
   const [selectedReqId, setSelectedReqId] = useState<string>(data.requests[0]?.id ?? '');
   const [actionComment, setActionComment] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -72,7 +73,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
     description: '',
     amount: '12000',
     currency: 'BDT' as CurrencyCode,
-    priority: 'normal' as 'normal' | 'high' | 'urgent',
+    priority: 'normal' as 'low' | 'normal' | 'high' | 'urgent',
     attachmentName: 'Vendor-Quote.pdf',
   });
 
@@ -93,9 +94,33 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
     [data.requests, data.viewer.id]
   );
 
-  const listToDisplay = tab === 'inbox' ? inboxRequests : tab === 'mine' ? myRequests : data.requests;
+  const tabScopedRequests = tab === 'inbox' ? inboxRequests : tab === 'mine' ? myRequests : data.requests;
+
+  const priorityCounts = useMemo(() => {
+    let high = 0;
+    let medium = 0;
+    let low = 0;
+    for (const r of tabScopedRequests) {
+      if (r.priority === 'high' || r.priority === 'urgent') high += 1;
+      else if (r.priority === 'low') low += 1;
+      else medium += 1;
+    }
+    return { all: tabScopedRequests.length, high, medium, low };
+  }, [tabScopedRequests]);
+
+  const listToDisplay = useMemo(() => {
+    if (priorityFilter === 'all') return tabScopedRequests;
+    if (priorityFilter === 'high') {
+      return tabScopedRequests.filter((r) => r.priority === 'high' || r.priority === 'urgent');
+    }
+    if (priorityFilter === 'low') {
+      return tabScopedRequests.filter((r) => r.priority === 'low');
+    }
+    return tabScopedRequests.filter((r) => r.priority === 'normal');
+  }, [tabScopedRequests, priorityFilter]);
+
   const selectedRequest: ApprovalRequest | undefined =
-    data.requests.find((r) => r.id === selectedReqId) ?? listToDisplay[0] ?? data.requests[0];
+    listToDisplay.find((r) => r.id === selectedReqId) ?? listToDisplay[0] ?? data.requests[0];
 
   const activeStepForViewer = selectedRequest?.steps.find(
     (s) => canActOnApprovalStep(data.viewer as any, selectedRequest, s, data.orgNodes as any).allowed
@@ -204,24 +229,35 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
       </div>
 
       {/* Segmented Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--surface-elevated)] w-fit">
+      <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] w-fit">
         <button
           type="button"
           onClick={() => setTab('inbox')}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
             tab === 'inbox'
-              ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
+              ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs font-semibold'
               : 'text-[var(--text-secondary)] hover:text-zinc-900 dark:hover:text-zinc-100'
           }`}
         >
-          Action Required ({inboxRequests.length})
+          <span>Action Required</span>
+          {inboxRequests.length > 0 ? (
+            <span
+              data-testid="requests-inbox-pending-badge"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-300 font-mono text-[10px] font-bold leading-none tabular-nums mm-pending-badge-pulse mm-approval-badge-hover mm-approval-badge-amber"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mm-pending-dot-pulse shrink-0" aria-hidden="true" />
+              <span>{inboxRequests.length}</span>
+            </span>
+          ) : (
+            <span className="font-mono text-[11px] tabular-nums opacity-70">(0)</span>
+          )}
         </button>
         <button
           type="button"
           onClick={() => setTab('mine')}
           className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
             tab === 'mine'
-              ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
+              ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs font-semibold'
               : 'text-[var(--text-secondary)] hover:text-zinc-900 dark:hover:text-zinc-100'
           }`}
         >
@@ -232,7 +268,7 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
           onClick={() => setTab('all')}
           className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
             tab === 'all'
-              ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
+              ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs font-semibold'
               : 'text-[var(--text-secondary)] hover:text-zinc-900 dark:hover:text-zinc-100'
           }`}
         >
@@ -243,13 +279,54 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
           onClick={() => setTab('rules')}
           className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
             tab === 'rules'
-              ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs'
+              ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs font-semibold'
               : 'text-[var(--text-secondary)] hover:text-zinc-900 dark:hover:text-zinc-100'
           }`}
         >
           Approval Chains ({data.approvalRules.length})
         </button>
       </div>
+
+      {/* Quick Priority Filter Chips */}
+      {tab !== 'rules' && (
+        <div
+          role="group"
+          aria-label="Filter requests by priority"
+          data-testid="requests-priority-filter-bar"
+          className="flex flex-wrap items-center gap-2 text-xs"
+        >
+          <span className="text-[var(--text-secondary)] font-medium mr-1">Priority:</span>
+          {(
+            [
+              { id: 'all', label: 'All', count: priorityCounts.all, activeClass: 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)]' },
+              { id: 'high', label: 'High', count: priorityCounts.high, activeClass: 'bg-rose-600 text-white border-rose-600' },
+              { id: 'medium', label: 'Medium', count: priorityCounts.medium, activeClass: 'bg-amber-600 text-white border-amber-600' },
+              { id: 'low', label: 'Low', count: priorityCounts.low, activeClass: 'bg-emerald-600 text-white border-emerald-600' },
+            ] as const
+          ).map((chip) => {
+            const active = priorityFilter === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                data-testid={`priority-chip-${chip.id}`}
+                aria-pressed={active}
+                onClick={() => setPriorityFilter(chip.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-semibold transition-all duration-150 whitespace-nowrap ${
+                  active
+                    ? `${chip.activeClass} shadow-xs`
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]'
+                }`}
+              >
+                <span>{chip.label}</span>
+                <span className={`font-mono text-[11px] tabular-nums ${active ? 'text-white/90' : 'text-[var(--text-secondary)]'}`}>
+                  {chip.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {errorMsg && (
         <div role="alert" className="p-3 rounded-md border border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400 text-xs">
@@ -329,7 +406,29 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
                     <span className="font-mono">{req.requestNumber}</span>
-                    <span className="capitalize font-medium text-[var(--text-secondary)]">{req.status}</span>
+                    {req.status === 'pending' ? (
+                      <span
+                        data-testid={`request-status-pending-${req.id}`}
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-300 font-semibold text-[11px] capitalize mm-pending-badge-pulse mm-approval-badge-hover mm-approval-badge-amber shrink-0"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mm-pending-dot-pulse shrink-0" aria-hidden="true" />
+                        <span>Pending</span>
+                      </span>
+                    ) : (
+                      <span
+                        className={`capitalize font-semibold text-[11px] px-2 py-0.5 rounded-md shrink-0 mm-approval-badge-hover ${
+                          req.status === 'approved'
+                            ? 'border border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 mm-approval-badge-emerald'
+                            : req.status === 'rejected'
+                            ? 'border border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300 mm-approval-badge-rose'
+                            : req.status === 'returned'
+                            ? 'border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 mm-approval-badge-amber'
+                            : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] mm-approval-badge-slate'
+                        }`}
+                      >
+                        {req.status}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-1 text-sm font-semibold text-[var(--text-primary)] truncate">
                     {req.title}
@@ -373,7 +472,32 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                         ? formatMoney(selectedRequest.amountBdt, currency, data.exchangeRates)
                         : 'Non-Financial'}
                     </div>
-                    <div className="text-xs text-[var(--text-secondary)] capitalize">Status: {selectedRequest.status}</div>
+                    <div className="mt-1 flex items-center justify-end gap-1.5 text-xs">
+                      <span className="text-[var(--text-secondary)]">Status:</span>
+                      {selectedRequest.status === 'pending' ? (
+                        <span
+                          data-testid="request-detail-pending-badge"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-300 font-semibold text-[11px] capitalize mm-pending-badge-pulse mm-approval-badge-hover mm-approval-badge-amber shrink-0"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mm-pending-dot-pulse shrink-0" aria-hidden="true" />
+                          <span>Pending Approval</span>
+                        </span>
+                      ) : (
+                        <span
+                          className={`capitalize font-semibold px-2.5 py-0.5 rounded-md text-[11px] shrink-0 mm-approval-badge-hover ${
+                            selectedRequest.status === 'approved'
+                              ? 'border border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 mm-approval-badge-emerald'
+                              : selectedRequest.status === 'rejected'
+                              ? 'border border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300 mm-approval-badge-rose'
+                              : selectedRequest.status === 'returned'
+                              ? 'border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 mm-approval-badge-amber'
+                              : 'border border-[var(--border-subtle)] text-[var(--text-secondary)] bg-[var(--surface-elevated)] mm-approval-badge-slate'
+                          }`}
+                        >
+                          {selectedRequest.status}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -426,13 +550,41 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                             )}
                           </div>
                           <div className="text-right shrink-0">
-                            <div className="font-mono capitalize font-semibold">
-                              {step.status === 'approved' && <span className="text-emerald-600 dark:text-emerald-400">Approved</span>}
-                              {step.status === 'pending' && <span className="text-orange-600 dark:text-orange-400">Pending</span>}
-                              {step.status === 'waiting' && <span className="text-zinc-400">Waiting</span>}
-                              {step.status === 'rejected' && <span className="text-red-500">Rejected</span>}
-                              {step.status === 'returned' && <span className="text-amber-500">Returned</span>}
-                              {step.status === 'skipped' && <span className="text-zinc-400">Skipped</span>}
+                            <div className="font-mono capitalize font-semibold flex justify-end">
+                              {step.status === 'approved' && (
+                                <span className="px-2 py-0.5 rounded-md border border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[11px] mm-approval-badge-hover mm-approval-badge-emerald shrink-0">
+                                  Approved
+                                </span>
+                              )}
+                              {step.status === 'pending' && (
+                                <span
+                                  data-testid={`approval-step-pending-${step.id}`}
+                                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-300 font-semibold text-[11px] mm-pending-badge-pulse mm-approval-badge-hover mm-approval-badge-amber shrink-0"
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mm-pending-dot-pulse shrink-0" aria-hidden="true" />
+                                  <span>Pending</span>
+                                </span>
+                              )}
+                              {step.status === 'waiting' && (
+                                <span className="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] text-zinc-500 dark:text-zinc-400 text-[11px] mm-approval-badge-hover mm-approval-badge-slate shrink-0">
+                                  Waiting
+                                </span>
+                              )}
+                              {step.status === 'rejected' && (
+                                <span className="px-2 py-0.5 rounded-md border border-rose-500/35 bg-rose-500/12 text-rose-600 dark:text-rose-400 text-[11px] mm-approval-badge-hover mm-approval-badge-rose shrink-0">
+                                  Rejected
+                                </span>
+                              )}
+                              {step.status === 'returned' && (
+                                <span className="px-2 py-0.5 rounded-md border border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300 text-[11px] mm-approval-badge-hover mm-approval-badge-amber shrink-0">
+                                  Returned
+                                </span>
+                              )}
+                              {step.status === 'skipped' && (
+                                <span className="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] text-zinc-500 dark:text-zinc-400 text-[11px] mm-approval-badge-hover mm-approval-badge-slate shrink-0">
+                                  Skipped
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
                               SLA {new Date(step.slaDeadline).toLocaleDateString()}
@@ -574,7 +726,8 @@ export const RequestsWorkflowView: React.FC<RequestsWorkflowViewProps> = ({
                   onChange={(e) => setNewForm({ ...newForm, priority: e.target.value as any })}
                   className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                 >
-                  <option value="normal">Normal</option>
+                  <option value="low">Low</option>
+                  <option value="normal">Medium (Normal)</option>
                   <option value="high">High</option>
                   <option value="urgent">Urgent</option>
                 </select>

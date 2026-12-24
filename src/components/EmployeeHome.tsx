@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -15,7 +15,13 @@ import {
   Sparkles,
   UserPlus,
   ArrowUpRight,
+  Mail,
+  ShieldCheck,
   Target,
+  Compass,
+  CloudOff,
+  Lock,
+  RefreshCw,
 } from 'lucide-react';
 import { CurrencyCode, ErpAccessRole, Language, ModuleId } from '../core/types';
 import { t } from '../core/i18n';
@@ -26,6 +32,16 @@ import { ErpBootstrapPayload, storageService } from '../services/storageService'
 import { DailyScheduleCalendarPanel } from './DailyScheduleCalendarPanel';
 import { ErrorBoundary } from './ErrorBoundary';
 import { logCommandFlow } from '../core/commandMonitor';
+import { OfficeDepartmentHub } from './OfficeDepartmentHub';
+import {
+  clearOfflinePinSession,
+  enqueueOfflineSyncItem,
+  getOfflinePinSessionMeta,
+  listOfflineSyncQueue,
+  markOfflineQueueAllSynced,
+  OfflineSyncQueueItem,
+  saveOfflinePinSession,
+} from '../lib/offlineAuthCache';
 
 interface EmployeeHomeProps {
   data: ErpBootstrapPayload;
@@ -164,6 +180,84 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
   const [overrideReason, setOverrideReason] = useState('');
   const [rejectError, setRejectError] = useState<string | null>(null);
   const [visiblePendingCount, setVisiblePendingCount] = useState(5);
+
+  // Guided Tour state
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+
+  // Offline Sync Queue & Optional PIN Cache (IndexedDB — zero raw passwords)
+  const [offlineQueue, setOfflineQueue] = useState<OfflineSyncQueueItem[]>([]);
+  const [offlinePinMeta, setOfflinePinMeta] = useState<{
+    email: string;
+    displayName: string;
+    role: string;
+    updatedAtIso: string;
+  } | null>(null);
+  const [newPin, setNewPin] = useState('');
+  const [pinStatusMsg, setPinStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    void listOfflineSyncQueue().then(setOfflineQueue);
+    void getOfflinePinSessionMeta().then(setOfflinePinMeta);
+  }, []);
+
+  const handleSavePinCache = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinStatusMsg(null);
+    try {
+      await saveOfflinePinSession({
+        email: viewer.email,
+        displayName: viewer.nameEn,
+        role: viewer.role,
+        pin: newPin,
+      });
+      const updatedMeta = await getOfflinePinSessionMeta();
+      setOfflinePinMeta(updatedMeta);
+      setNewPin('');
+      setPinStatusMsg('Salted offline PIN hash saved in IndexedDB.');
+    } catch (err: any) {
+      setPinStatusMsg(err?.message || 'Unable to save PIN.');
+    }
+  };
+
+  const handleClearPinCache = async () => {
+    await clearOfflinePinSession();
+    setOfflinePinMeta(null);
+    setPinStatusMsg('Offline PIN cache removed.');
+  };
+
+  const handleQueueSyncNote = async () => {
+    const item = await enqueueOfflineSyncItem({
+      kind: 'note',
+      label: `Snapshot queued by ${viewer.nameEn} (${new Date().toLocaleTimeString()})`,
+    });
+    setOfflineQueue((prev) => [item, ...prev]);
+  };
+
+  const handleMarkSynced = async () => {
+    await markOfflineQueueAllSynced();
+    const refreshed = await listOfflineSyncQueue();
+    setOfflineQueue(refreshed);
+  };
+
+  const tourSteps = [
+    {
+      title: '1. Role-Based Command & Priority Filters',
+      body: 'Review pending approvals filtered by High, Medium, or Low priority inside Requests Workflow. Every action respects Zero-Trust RBAC gates.',
+    },
+    {
+      title: '2. Ethical AI Coaching & Growth Queue',
+      body: 'Opt-in micro-trainings and draft-only content coaching during Dhaka office hours (09:00–17:00), with HMAC-signed monthly PDF & CSV milestone exports.',
+    },
+    {
+      title: '3. Zero-Trust Mail Bridge & Canned Templates',
+      body: 'Bind mailboxes passwordlessly using Microsoft Graph, Apple Sign-In, or Server Relay, triage draft tasks, and manage reusable canned response templates.',
+    },
+    {
+      title: '4. Offline PIN Cache & Sync Queue',
+      body: 'Optionally store a salted SHA-256 PIN hash in IndexedDB for quick local unlock and inspect queued items in the Offline Sync Queue below.',
+    },
+  ];
 
   const deptNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -416,7 +510,13 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
             {viewerUnit ? ` · ${viewerUnit}` : ''}
           </p>
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-[var(--text-primary)]">
-            {isBn ? `স্বাগতম, ${viewer.nameBn}` : `Welcome back, ${viewer.nameEn}`}
+            {isMd
+              ? isBn
+                ? 'আসসালামু আলাইকুম, MD'
+                : 'Assalamu Alaikum, MD'
+              : isBn
+              ? `আসসালামু আলাইকুম, ${viewer.nameBn}`
+              : `Assalamu Alaikum, ${viewer.nameEn}`}
           </h1>
           <p className="text-sm text-[var(--text-secondary)] max-w-2xl leading-relaxed">
             {getRoleGreeting(accessRole || (isMd ? 'MD' : undefined), isBn)}
@@ -435,6 +535,17 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
               <span>{isBn ? 'নতুন আবেদন' : 'New Request'}</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              setTourStep(0);
+              setTourOpen(true);
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)] hover:bg-[var(--surface-canvas)] transition whitespace-nowrap"
+          >
+            <Compass className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
+            <span>{isBn ? 'গাইডেড ট্যুর' : 'Guided Tour'}</span>
+          </button>
           <button
             type="button"
             onClick={() => onNavigate('org-chart')}
@@ -507,6 +618,72 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
             );
           })}
         </div>
+      </section>
+
+      {/* Featured Zero-Trust Mail Bridge & Ethical AI Growth Queue Launch Strip */}
+      <section
+        data-testid="featured-zero-trust-modules"
+        className="grid grid-cols-1 md:grid-cols-2 gap-5"
+      >
+        <button
+          type="button"
+          onClick={() => onNavigate('growth-queue')}
+          className="group text-left rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 flex items-start justify-between gap-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500/60"
+        >
+          <div className="space-y-2 min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>{isBn ? 'নজরদারি-মুক্ত ও অপ্ট-ইন' : 'Anti-Surveillance · Opt-In Only'}</span>
+            </div>
+            <h3 className="text-base font-display font-bold text-[var(--text-primary)]">
+              {isBn
+                ? 'নৈতিক এআই কোচিং ও গ্রোথ কিউ'
+                : 'Ethical AI Coaching & Growth Queue'}
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {isBn
+                ? 'অফিস সময়ে (০৯:০০–১৭:০০, ঢাকা) কাজ ফাঁকা থাকলে SOP মাইক্রো-ট্রেনিং, ড্রাফট ও স্বাক্ষরিত মাসিক রিপোর্ট এক্সপোর্ট করুন।'
+                : 'Optional SOP micro-trainings, gated content drafts, and HMAC-signed monthly PDF/CSV milestone reports during Dhaka office hours.'}
+            </p>
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 pt-1 group-hover:gap-1.5 transition-all">
+              <span>{isBn ? 'গ্রোথ কিউ খুলুন' : 'Open Growth Queue'}</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('mail-bridge')}
+          className="group text-left rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 flex items-start justify-between gap-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-500/60"
+        >
+          <div className="space-y-2 min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+              <Mail className="w-3.5 h-3.5 shrink-0" />
+              <span>{isBn ? 'পাসওয়ার্ডবিহীন জিরো-ট্রাস্ট ব্রিজ' : 'Passwordless · Microsoft Graph · Apple · Relay'}</span>
+            </div>
+            <h3 className="text-base font-display font-bold text-[var(--text-primary)]">
+              {isBn
+                ? 'জিরো-ট্রাস্ট মেইল ব্রিজ ও এআই ট্রায়াজ'
+                : 'Zero-Trust Mail Bridge & AI Task Triage'}
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {isBn
+                ? 'কোনো ইমেইল পাসওয়ার্ড ছাড়াই Microsoft Graph, Apple Sign-In বা রিলে ব্রিজ যুক্ত করুন, টেমপ্লেট পরিচালনা করুন এবং ড্রাফট টাস্ক অনুমোদন করুন।'
+                : 'Bind your mailbox with Microsoft Graph OAuth, Apple Sign-In, or Server Relay—zero passwords stored, reusable canned templates, draft-only task extraction.'}
+            </p>
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-300 pt-1 group-hover:gap-1.5 transition-all">
+              <span>{isBn ? 'মেইল ব্রিজ খুলুন' : 'Open Mail Bridge'}</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+            <Mail className="w-5 h-5" />
+          </div>
+        </button>
       </section>
 
       {/* Visual Progress Rings + Team Milestone */}
@@ -885,6 +1062,14 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
         </section>
       )}
 
+      {/* MinMax Corporate Office & Plant Department Directory */}
+      <OfficeDepartmentHub
+        data={data}
+        language={language}
+        onNavigate={onNavigate}
+        onOpenNewRequest={onOpenNewRequest}
+      />
+
       {/* Executive Announcements */}
       <section className="p-6 sm:p-8 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
         <h2 className="text-sm font-display font-semibold text-[var(--text-primary)] mb-4 flex items-center gap-2">
@@ -916,10 +1101,187 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
         )}
       </section>
 
-      {/* Daily Task Schedules & Google Calendar Agenda */}
+      {/* Offline Sync Queue & Local PIN Cache (IndexedDB) */}
+      <section
+        data-testid="offline-sync-queue-panel"
+        className="grid grid-cols-1 lg:grid-cols-2 gap-5"
+      >
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-display font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <CloudOff className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
+              <span>{isBn ? 'অফলাইন সিঙ্ক কিউ (IndexedDB)' : 'Offline Sync Queue (IndexedDB)'}</span>
+            </h2>
+            <span className="text-xs font-mono tabular-nums text-[var(--text-secondary)]">
+              {offlineQueue.filter((q) => q.status === 'queued').length} Pending · {offlineQueue.length} Total
+            </span>
+          </div>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Local queue for offline-resilient workspace drafts and check-ins. No raw passwords are ever cached.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void handleQueueSyncNote()}
+              className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-canvas)]"
+            >
+              Queue Offline Note
+            </button>
+            {offlineQueue.some((q) => q.status === 'queued') && (
+              <button
+                type="button"
+                onClick={() => void handleMarkSynced()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Sync Pending Now</span>
+              </button>
+            )}
+          </div>
+          {offlineQueue.length > 0 && (
+            <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)] pt-2">
+              {offlineQueue.slice(0, 4).map((item) => (
+                <div key={item.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                  <span className="truncate text-[var(--text-primary)]">{item.label}</span>
+                  <span
+                    className={`font-mono text-[10px] uppercase font-bold shrink-0 ${
+                      item.status === 'synced'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {item.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-display font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span>{isBn ? 'ঐচ্ছিক অফলাইন PIN ক্যাশ' : 'Optional Offline PIN Cache'}</span>
+            </h2>
+            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+              {offlinePinMeta ? 'Active' : 'Not Set'}
+            </span>
+          </div>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Store a salted SHA-256 hash of a 4–8 digit PIN in IndexedDB for quick local unlock verification on this device.
+          </p>
+          <form onSubmit={handleSavePinCache} className="flex flex-wrap gap-2">
+            <input
+              type="password"
+              inputMode="numeric"
+              minLength={4}
+              maxLength={8}
+              value={newPin}
+              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
+              placeholder={offlinePinMeta ? 'Update 4–8 digit PIN' : 'Set 4–8 digit PIN'}
+              className="flex-1 min-w-[160px] px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-mono text-[var(--text-primary)]"
+            />
+            <button
+              type="submit"
+              disabled={newPin.length < 4}
+              className="px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-semibold disabled:opacity-50"
+            >
+              {offlinePinMeta ? 'Update PIN' : 'Enable PIN'}
+            </button>
+            {offlinePinMeta && (
+              <button
+                type="button"
+                onClick={() => void handleClearPinCache()}
+                className="px-3.5 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-semibold"
+              >
+                Clear
+              </button>
+            )}
+          </form>
+          {pinStatusMsg && (
+            <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium">
+              {pinStatusMsg}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Daily Task Schedules */}
       <ErrorBoundary fallbackTitle="Schedule Calendar Error">
         <DailyScheduleCalendarPanel data={data} />
       </ErrorBoundary>
+
+      {/* Guided Tour Modal */}
+      {tourOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Workspace Guided Tour"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-[11px] font-mono font-semibold text-[var(--brand-interactive)] uppercase">
+                  Guided Tour · Step {tourStep + 1} of {tourSteps.length}
+                </div>
+                <h3 className="text-lg font-display font-bold text-[var(--text-primary)]">
+                  {tourSteps[tourStep].title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTourOpen(false)}
+                aria-label="Close Guided Tour"
+                className="p-1.5 rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              {tourSteps[tourStep].body}
+            </p>
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                disabled={tourStep === 0}
+                onClick={() => setTourStep((s) => Math.max(0, s - 1))}
+                className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40"
+              >
+                Back
+              </button>
+              <div className="flex items-center gap-1.5">
+                {tourSteps.map((_, idx) => (
+                  <span
+                    key={idx}
+                    className={`w-2 h-2 rounded-full ${
+                      idx === tourStep ? 'bg-[var(--brand-interactive)]' : 'bg-[var(--border-subtle)]'
+                    }`}
+                  />
+                ))}
+              </div>
+              {tourStep < tourSteps.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() => setTourStep((s) => Math.min(tourSteps.length - 1, s + 1))}
+                  className="px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-semibold"
+                >
+                  Next Step
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setTourOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                >
+                  Finish Tour
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

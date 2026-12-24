@@ -20,7 +20,9 @@ export type CommandMonitorModule =
   | 'CMS Actions'
   | 'Requests & Approvals'
   | 'Antigravity & Policy Engine'
-  | 'Users & RBAC';
+  | 'Users & RBAC'
+  | 'Growth Queue'
+  | 'Zero-Trust Mail Bridge';
 
 export type CommandMonitorStatus = 'Pending' | 'Approved' | 'Rejected' | 'Failed';
 

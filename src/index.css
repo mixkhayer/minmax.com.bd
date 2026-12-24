@@ -192,8 +192,16 @@
   .mm-sync-arrive-rejected,
   .mm-radar-ring-1,
   .mm-radar-ring-2,
-  .mm-radar-badge-glow {
+  .mm-radar-badge-glow,
+  .mm-pending-badge-pulse,
+  .mm-pending-dot-pulse,
+  .mm-wa-ring-1,
+  .mm-wa-ring-2,
+  .mm-wa-float-btn,
+  .mm-wa-icon-nudge,
+  .mm-approval-badge-hover:hover {
     animation: none !important;
+    transform: none !important;
   }
 }
 
@@ -234,6 +242,170 @@
 
 .mm-radar-badge-glow {
   animation: mm-radar-badge-glow 2.4s ease-in-out infinite;
+}
+
+/* Smooth amber pulse animation for pending approval status badges */
+@keyframes mm-pending-badge-pulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.42), 0 0 6px 0 rgba(245, 158, 11, 0.14);
+  }
+  50% {
+    opacity: 0.86;
+    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0), 0 0 12px 1px rgba(245, 158, 11, 0.24);
+  }
+}
+
+@keyframes mm-pending-dot-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.45);
+    opacity: 0.4;
+  }
+}
+
+.mm-pending-badge-pulse {
+  animation: mm-pending-badge-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  will-change: opacity, box-shadow;
+}
+
+.mm-pending-dot-pulse {
+  animation: mm-pending-dot-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  will-change: transform, opacity;
+}
+
+/* Smooth hover pulsing transitions for all approval status badges */
+@keyframes mm-status-hover-pulse-amber {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.48), 0 0 10px 0 rgba(245, 158, 11, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0), 0 0 16px 2px rgba(245, 158, 11, 0.3);
+  }
+}
+
+@keyframes mm-status-hover-pulse-emerald {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45), 0 0 8px 0 rgba(16, 185, 129, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0), 0 0 14px 2px rgba(16, 185, 129, 0.26);
+  }
+}
+
+@keyframes mm-status-hover-pulse-rose {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.45), 0 0 8px 0 rgba(244, 63, 94, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(244, 63, 94, 0), 0 0 14px 2px rgba(244, 63, 94, 0.26);
+  }
+}
+
+@keyframes mm-status-hover-pulse-slate {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(148, 163, 184, 0.38);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(148, 163, 184, 0);
+  }
+}
+
+.mm-approval-badge-hover {
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.mm-approval-badge-hover:hover {
+  transform: scale(1.05);
+}
+
+.mm-approval-badge-amber:hover {
+  animation: mm-status-hover-pulse-amber 1.35s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.mm-approval-badge-emerald:hover {
+  animation: mm-status-hover-pulse-emerald 1.35s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.mm-approval-badge-rose:hover {
+  animation: mm-status-hover-pulse-rose 1.35s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.mm-approval-badge-slate:hover {
+  animation: mm-status-hover-pulse-slate 1.35s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Attention animation for floating WhatsApp contact button */
+@keyframes mm-wa-ring-expand {
+  0% {
+    transform: scale(1);
+    opacity: 0.58;
+  }
+  75% {
+    transform: scale(1.95);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.95);
+    opacity: 0;
+  }
+}
+
+@keyframes mm-wa-btn-glow {
+  0%, 100% {
+    transform: translateY(0);
+    box-shadow: 0 10px 24px -4px rgba(21, 128, 61, 0.45), 0 0 0 0 rgba(34, 197, 94, 0.35);
+  }
+  50% {
+    transform: translateY(-3px);
+    box-shadow: 0 14px 28px -4px rgba(21, 128, 61, 0.55), 0 0 0 5px rgba(34, 197, 94, 0);
+  }
+}
+
+@keyframes mm-wa-icon-nudge {
+  0%, 72%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  78% {
+    transform: rotate(-14deg) scale(1.08);
+  }
+  84% {
+    transform: rotate(12deg) scale(1.08);
+  }
+  90% {
+    transform: rotate(-7deg) scale(1.03);
+  }
+  95% {
+    transform: rotate(4deg) scale(1);
+  }
+}
+
+.mm-wa-ring-1 {
+  animation: mm-wa-ring-expand 2.6s cubic-bezier(0.2, 0.75, 0.35, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.mm-wa-ring-2 {
+  animation: mm-wa-ring-expand 2.6s cubic-bezier(0.2, 0.75, 0.35, 1) 1.3s infinite;
+  will-change: transform, opacity;
+}
+
+.mm-wa-float-btn {
+  animation: mm-wa-btn-glow 3s ease-in-out infinite;
+  will-change: transform, box-shadow;
+}
+
+.mm-wa-icon-nudge {
+  animation: mm-wa-icon-nudge 4.5s ease-in-out infinite;
+  transform-origin: center;
+  will-change: transform;
 }
 
 /* Real-Time Biometric Sync Log: Smooth Fade-In + Pulse Glow Highlights */
@@ -488,60 +660,3 @@
     display: none !important;
   }
 }
-
-/* Official Google Sign-In Material Button Styling */
-.gsi-material-button {
-  -moz-user-select: none;
-  -webkit-user-select: none;
-  -ms-user-select: none;
-  background-color: #ffffff;
-  border: 1px solid #747775;
-  border-radius: 4px;
-  box-sizing: border-box;
-  color: #1f1f1f;
-  cursor: pointer;
-  font-family: 'Roboto', var(--font-sans);
-  font-size: 13px;
-  height: 38px;
-  letter-spacing: 0.25px;
-  outline: none;
-  overflow: hidden;
-  padding: 0 12px;
-  position: relative;
-  text-align: center;
-  transition: background-color 0.218s, border-color 0.218s, box-shadow 0.218s;
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
-.gsi-material-button:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-
-.gsi-material-button:hover:not(:disabled) {
-  box-shadow: 0 1px 2px 0 rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
-}
-
-.gsi-material-button .gsi-material-button-content-wrapper {
-  align-items: center;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  height: 100%;
-  justify-content: center;
-  position: relative;
-  width: 100%;
-  gap: 10px;
-}
-
-.gsi-material-button .gsi-material-button-icon {
-  height: 18px;
-  min-width: 18px;
-  width: 18px;
-}
-
-.gsi-material-button .gsi-material-button-contents {
-  font-weight: 500;
-}
-

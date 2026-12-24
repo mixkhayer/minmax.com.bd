@@ -297,119 +297,136 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
-        <div>
+      <div className="flex flex-col gap-4 border-b border-[var(--border-subtle)] pb-4">
+        <div className="min-w-0 space-y-1">
           <div className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--brand-interactive)]">
-            <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+            <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{formConfig.recipientEmail || 'hr@minmaxbd.net'}</span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)] mt-0.5">
-            HR Performance Analytics, CV Intake &amp; Recruitment
+          <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)] leading-tight [text-wrap:balance]">
+            {language === 'bn'
+              ? 'মানবসম্পদ বিশ্লেষণ, সিভি গ্রহণ ও নিয়োগ'
+              : 'HR Performance Analytics, CV Intake & Recruitment'}
           </h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Monitor employee KPIs &amp; task completion trends, review candidate CVs, customize /career form boxes, and manage job openings.
+          <p className="text-xs text-[var(--text-secondary)] max-w-3xl leading-relaxed">
+            {language === 'bn'
+              ? 'কর্মীদের কেপিআই ও কাজের অগ্রগতি দেখুন, হাজিরা ও বায়োমেট্রিক যাচাই করুন, প্রার্থীর সিভি পর্যালোচনা করুন এবং নিয়োগ ও বেতন নীতি পরিচালনা করুন।'
+              : 'Monitor employee KPIs and task completion trends, manage HQ and Factory biometric attendance, review candidate CVs, customize /career form boxes, and manage open jobs.'}
           </p>
         </div>
 
-        {/* Single-row Desktop Tab Bar */}
-        <div className="inline-flex flex-wrap xl:flex-nowrap items-center gap-1 p-1 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-xs shrink-0">
+        {/* Full-width aligned single-row tab bar */}
+        <nav
+          aria-label="HR & Applicants sections"
+          className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-xs w-full"
+        >
           <button
             type="button"
             onClick={() => setTab('attendance')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
               tab === 'attendance'
                 ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-sm'
-                : 'text-[var(--text-secondary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Fingerprint className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>
-              {language === 'bn' ? 'হাজিরা ও বায়োমেট্রিক' : 'Attendance & Biometric'} ({(data.attendanceRecords || []).length})
+            <Fingerprint className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{language === 'bn' ? 'হাজিরা ও বায়োমেট্রিক' : 'Attendance & Biometric'}</span>
+            <span className="font-mono text-[11px] tabular-nums opacity-75">
+              ({(data.attendanceRecords || []).length})
             </span>
           </button>
           <button
             type="button"
             onClick={() => setTab('performance')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
               tab === 'performance'
                 ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-sm'
-                : 'text-[var(--text-secondary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Performance &amp; KPIs</span>
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{language === 'bn' ? 'পারফরম্যান্স ও কেপিআই' : 'Performance & KPIs'}</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('applicants')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
               tab === 'applicants'
                 ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-sm'
-                : 'text-[var(--text-secondary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Users className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Applicants ({data.jobApplicants.length})</span>
+            <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{language === 'bn' ? 'আবেদনকারী' : 'Applicants'}</span>
+            <span className="font-mono text-[11px] tabular-nums opacity-75">
+              ({data.jobApplicants.length})
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setTab('form-builder')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
               tab === 'form-builder'
                 ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-sm'
-                : 'text-[var(--text-secondary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Careers Form Builder</span>
+            <Settings2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{language === 'bn' ? 'ক্যারিয়ার ফর্ম বিল্ডার' : 'Form Builder'}</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('jobs')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
               tab === 'jobs'
                 ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-sm'
-                : 'text-[var(--text-secondary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Briefcase className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Open Jobs ({data.jobOpenings.length})</span>
+            <Briefcase className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{language === 'bn' ? 'খোলা পদ' : 'Open Jobs'}</span>
+            <span className="font-mono text-[11px] tabular-nums opacity-75">
+              ({data.jobOpenings.length})
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setTab('payroll-policy')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
               tab === 'payroll-policy'
                 ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-sm'
-                : 'text-[var(--text-secondary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Payroll Policies &amp; Benefits ({(data.payrollPolicies || []).length})</span>
+            <Sliders className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{language === 'bn' ? 'বেতন ও সুবিধা নীতি' : 'Payroll Policies'}</span>
+            <span className="font-mono text-[11px] tabular-nums opacity-75">
+              ({(data.payrollPolicies || []).length})
+            </span>
           </button>
-        </div>
+        </nav>
       </div>
 
       {/* Recruitment Summary KPIs (shown on recruitment/form tabs so Performance & Attendance stay clean) */}
       {tab !== 'performance' && tab !== 'attendance' && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+          <div className="min-w-0 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             <div className="text-[var(--text-secondary)]">Total Applications</div>
             <div className="text-xl font-mono font-bold tabular-nums mt-1">{data.jobApplicants.length}</div>
           </div>
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+          <div className="min-w-0 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             <div className="text-[var(--text-secondary)]">Shortlisted / Interview</div>
             <div className="text-xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
               {data.jobApplicants.filter((a) => a.status === 'shortlisted' || a.status === 'interview').length}
             </div>
           </div>
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+          <div className="min-w-0 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             <div className="text-[var(--text-secondary)]">Uploaded CVs &amp; Docs</div>
             <div className="text-xl font-mono font-bold tabular-nums text-[var(--brand-interactive)] mt-1">
               {totalAttachments}
             </div>
           </div>
-          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+          <div className="min-w-0 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             <div className="text-[var(--text-secondary)]">Custom Boxes / Upload Slots</div>
             <div className="text-xl font-mono font-bold tabular-nums mt-1">
               {formConfig.customFields.filter((f) => f.enabled).length} / {formConfig.documentSlots.filter((d) => d.enabled).length}
@@ -562,9 +579,9 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-4 py-2 rounded text-xs font-semibold text-white bg-[var(--brand-primary)] hover:opacity-90"
+                    className="px-4 py-2 rounded text-xs font-semibold text-white bg-[var(--brand-primary)] hover:opacity-90 whitespace-nowrap shrink-0"
                   >
-                    {saving ? 'Saving Policy...' : 'Save &amp; Activate Payroll Policy'}
+                    {saving ? 'Saving Policy...' : 'Save & Activate Payroll Policy'}
                   </button>
                 </div>
               </form>
@@ -578,13 +595,13 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
               <table className="w-full text-left text-xs">
                 <thead className="bg-[var(--surface-canvas)] text-[var(--text-secondary)] uppercase tracking-wider text-[10px] border-b border-[var(--border-subtle)]">
                   <tr>
-                    <th className="py-2.5 px-3">Policy Name</th>
-                    <th className="py-2.5 px-3">Type</th>
-                    <th className="py-2.5 px-3">Target Unit</th>
-                    <th className="py-2.5 px-3">Formula &amp; Value</th>
-                    <th className="py-2.5 px-3">Frequency</th>
-                    <th className="py-2.5 px-3">Effective Date</th>
-                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Policy Name</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Type</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Target Unit</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Formula &amp; Value</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Frequency</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Effective Date</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -598,15 +615,15 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                     (data.payrollPolicies || []).map((p) => (
                       <tr key={p.id} className="hover:bg-[var(--surface-elevated)]">
                         <td className="py-2.5 px-3 font-semibold text-[var(--text-primary)]">{p.name}</td>
-                        <td className="py-2.5 px-3 uppercase font-mono text-[11px] text-[var(--brand-interactive)]">{p.type}</td>
-                        <td className="py-2.5 px-3">{p.targetUnit}</td>
-                        <td className="py-2.5 px-3 font-mono">
+                        <td className="py-2.5 px-3 uppercase font-mono text-[11px] text-[var(--brand-interactive)] whitespace-nowrap">{p.type}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">{p.targetUnit}</td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">
                           {p.calculationType === 'fixed_bdt' ? `BDT ${p.amountOrRate.toLocaleString()}` : `${p.amountOrRate}% (${p.calculationType})`}
                         </td>
-                        <td className="py-2.5 px-3 capitalize">{p.frequency}</td>
-                        <td className="py-2.5 px-3 font-mono">{p.effectiveDate}</td>
-                        <td className="py-2.5 px-3">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${p.active ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-[var(--surface-elevated)]0/10 text-[var(--text-secondary)]'}`}>
+                        <td className="py-2.5 px-3 capitalize whitespace-nowrap">{p.frequency}</td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">{p.effectiveDate}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${p.active ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-[var(--surface-elevated)] text-[var(--text-secondary)]'}`}>
                             {p.active ? 'Active' : 'Inactive'}
                           </span>
                         </td>
@@ -751,13 +768,13 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                               key={att.id}
                               href={att.dataUrl}
                               download={att.fileName}
-                              className="inline-flex items-center gap-2 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:border-[var(--brand-primary)] transition-colors"
+                              className="inline-flex items-center gap-2 max-w-full min-w-0 px-3 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:border-[var(--brand-primary)] transition-colors"
                             >
-                              <FileText className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
-                              <span className="font-medium">{att.label}:</span>
-                              <span className="font-mono text-[11px]">{att.fileName}</span>
-                              <span className="text-[10px] text-[var(--text-secondary)]">({formatBytes(att.sizeBytes)})</span>
-                              <Download className="w-3 h-3 text-[var(--text-secondary)]" aria-hidden="true" />
+                              <FileText className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                              <span className="font-medium whitespace-nowrap shrink-0">{att.label}:</span>
+                              <span className="font-mono text-[11px] truncate min-w-0">{att.fileName}</span>
+                              <span className="text-[10px] text-[var(--text-secondary)] whitespace-nowrap shrink-0">({formatBytes(att.sizeBytes)})</span>
+                              <Download className="w-3 h-3 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
                             </a>
                           ))}
                         </div>
@@ -869,7 +886,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
 
           {/* Dynamic Form Boxes Builder */}
           <section className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
               <h2 className="text-sm font-display font-bold">
                 Application Form Boxes ({formConfig.customFields.length})
               </h2>
@@ -880,7 +897,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
               {formConfig.customFields.map((field, index) => (
                 <div
                   key={field.id}
-                  className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 grid grid-cols-1 md:grid-cols-12 gap-2 items-center"
+                  className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-2.5 items-center"
                 >
                   <input
                     disabled={!canEditHr}
@@ -891,7 +908,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                       );
                       setFormConfig({ ...formConfig, customFields: next });
                     }}
-                    className="md:col-span-4 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-medium"
+                    className="sm:col-span-1 xl:col-span-4 min-w-0 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-medium"
                   />
                   <select
                     disabled={!canEditHr}
@@ -902,7 +919,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                       );
                       setFormConfig({ ...formConfig, customFields: next });
                     }}
-                    className="md:col-span-2 px-2 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                    className="sm:col-span-1 xl:col-span-2 min-w-0 px-2 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   >
                     <option value="text">Text</option>
                     <option value="textarea">Multi-line</option>
@@ -921,10 +938,10 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                       );
                       setFormConfig({ ...formConfig, customFields: next });
                     }}
-                    className="md:col-span-3 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                    className="sm:col-span-2 xl:col-span-3 min-w-0 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
-                  <div className="md:col-span-3 flex items-center justify-end gap-3">
-                    <label className="inline-flex items-center gap-1">
+                  <div className="sm:col-span-2 xl:col-span-3 flex flex-wrap items-center justify-start xl:justify-end gap-3">
+                    <label className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
                       <input
                         type="checkbox"
                         disabled={!canEditHr}
@@ -938,7 +955,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                       />
                       <span>Required</span>
                     </label>
-                    <label className="inline-flex items-center gap-1">
+                    <label className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
                       <input
                         type="checkbox"
                         disabled={!canEditHr}
@@ -962,7 +979,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                           })
                         }
                         aria-label={`Remove ${field.labelEn}`}
-                        className="p-1 rounded text-rose-600 hover:bg-rose-500/10"
+                        className="p-1 rounded text-rose-600 hover:bg-rose-500/10 shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -977,18 +994,18 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                 <div className="font-semibold text-zinc-800 dark:text-zinc-200">
                   + Add New Custom Form Box
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-2.5 items-center">
                   <input
                     placeholder="Box Label (e.g., AutoCAD Experience or Preferred Shift)"
                     value={newFieldLabel}
                     onChange={(e) => setNewFieldLabel(e.target.value)}
-                    className="md:col-span-4 px-2.5 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                    className="sm:col-span-1 xl:col-span-4 min-w-0 px-2.5 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                   <select
                     aria-label="New field type"
                     value={newFieldType}
                     onChange={(e) => setNewFieldType(e.target.value as CareerFieldType)}
-                    className="md:col-span-2 px-2 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                    className="sm:col-span-1 xl:col-span-2 min-w-0 px-2 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   >
                     <option value="text">Text</option>
                     <option value="textarea">Multi-line</option>
@@ -1009,10 +1026,10 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                         ? setNewFieldOptions(e.target.value)
                         : setNewFieldPlaceholder(e.target.value)
                     }
-                    className="md:col-span-3 px-2.5 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                    className="sm:col-span-2 xl:col-span-3 min-w-0 px-2.5 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
-                  <div className="md:col-span-3 flex items-center justify-end gap-2">
-                    <label className="inline-flex items-center gap-1">
+                  <div className="sm:col-span-2 xl:col-span-3 flex flex-wrap items-center justify-start xl:justify-end gap-2.5">
+                    <label className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
                       <input
                         type="checkbox"
                         checked={newFieldRequired}
@@ -1023,9 +1040,9 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                     <button
                       type="button"
                       onClick={handleAddCustomField}
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold"
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold whitespace-nowrap shrink-0"
                     >
-                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>Add Box</span>
                     </button>
                   </div>
@@ -1047,7 +1064,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
               {formConfig.documentSlots.map((slot, index) => (
                 <div
                   key={slot.id}
-                  className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 grid grid-cols-1 md:grid-cols-12 gap-2 items-center"
+                  className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-2.5 items-center"
                 >
                   <input
                     disabled={!canEditHr}
@@ -1058,7 +1075,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                       );
                       setFormConfig({ ...formConfig, documentSlots: next });
                     }}
-                    className="md:col-span-4 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-medium"
+                    className="sm:col-span-1 xl:col-span-4 min-w-0 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-medium"
                   />
                   <input
                     disabled={!canEditHr}
@@ -1070,10 +1087,10 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                       );
                       setFormConfig({ ...formConfig, documentSlots: next });
                     }}
-                    className="md:col-span-5 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                    className="sm:col-span-1 xl:col-span-5 min-w-0 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
-                  <div className="md:col-span-3 flex items-center justify-end gap-3">
-                    <label className="inline-flex items-center gap-1">
+                  <div className="sm:col-span-2 xl:col-span-3 flex flex-wrap items-center justify-start xl:justify-end gap-3">
+                    <label className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
                       <input
                         type="checkbox"
                         disabled={!canEditHr}
@@ -1087,7 +1104,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                       />
                       <span>Required</span>
                     </label>
-                    <label className="inline-flex items-center gap-1">
+                    <label className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
                       <input
                         type="checkbox"
                         disabled={!canEditHr}
@@ -1111,7 +1128,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                           })
                         }
                         aria-label={`Remove slot ${slot.labelEn}`}
-                        className="p-1 rounded text-rose-600 hover:bg-rose-500/10"
+                        className="p-1 rounded text-rose-600 hover:bg-rose-500/10 shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1126,21 +1143,21 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                 <div className="font-semibold text-zinc-800 dark:text-zinc-200">
                   + Add Additional Document Upload Option
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-2.5 items-center">
                   <input
                     placeholder="Upload Box Title (e.g., NID / Passport Scan)"
                     value={newSlotLabel}
                     onChange={(e) => setNewSlotLabel(e.target.value)}
-                    className="md:col-span-4 px-2.5 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                    className="sm:col-span-1 xl:col-span-4 min-w-0 px-2.5 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
                   <input
                     placeholder="Instructions for candidate"
                     value={newSlotDesc}
                     onChange={(e) => setNewSlotDesc(e.target.value)}
-                    className="md:col-span-5 px-2.5 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                    className="sm:col-span-1 xl:col-span-5 min-w-0 px-2.5 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
                   />
-                  <div className="md:col-span-3 flex items-center justify-end gap-2">
-                    <label className="inline-flex items-center gap-1">
+                  <div className="sm:col-span-2 xl:col-span-3 flex flex-wrap items-center justify-start xl:justify-end gap-2.5">
+                    <label className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
                       <input
                         type="checkbox"
                         checked={newSlotRequired}
@@ -1151,9 +1168,9 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                     <button
                       type="button"
                       onClick={handleAddDocSlot}
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold"
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold whitespace-nowrap shrink-0"
                     >
-                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>Add Slot</span>
                     </button>
                   </div>
@@ -1186,16 +1203,16 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                 key={job.id}
                 className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
                     <div className="font-display font-bold text-sm">{job.titleEn}</div>
                     <div className="text-[var(--text-secondary)]">
                       {job.location} · {job.employmentType} · Exp: {job.experienceRequired}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <span
-                      className={`font-mono text-[11px] ${
+                      className={`font-mono text-[11px] whitespace-nowrap ${
                         job.publishedToWeb ? 'text-emerald-600' : 'text-amber-600'
                       }`}
                     >
@@ -1208,7 +1225,7 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
                           setEditingJob(job);
                           setRequirementsText((job.requirements || []).join('\n'));
                         }}
-                        className="px-2.5 py-1 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
+                        className="px-2.5 py-1 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] whitespace-nowrap shrink-0"
                       >
                         Edit
                       </button>

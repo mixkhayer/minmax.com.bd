@@ -36,6 +36,8 @@ import {
   Maximize2,
   Minimize2,
   KeyRound,
+  Mail,
+  Sparkles,
 } from 'lucide-react';
 import { PasswordInput } from './components/PasswordInput';
 import {
@@ -165,6 +167,12 @@ const UsersRbacView = lazy(() =>
 const CctvMonitorView = lazy(() =>
   import('./components/cctv/CctvMonitorView').then((m) => ({ default: m.CctvMonitorView }))
 );
+const GrowthQueueView = lazy(() =>
+  import('./components/GrowthQueueView').then((m) => ({ default: m.GrowthQueueView }))
+);
+const MailBridgeView = lazy(() =>
+  import('./components/MailBridgeView').then((m) => ({ default: m.MailBridgeView }))
+);
 
 const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', icon: Home },
@@ -177,6 +185,8 @@ const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: 
   { id: 'audit-log', icon: ShieldCheck },
   { id: 'users-rbac', icon: UserCog },
   { id: 'notifications', icon: Bell },
+  { id: 'growth-queue', icon: Sparkles },
+  { id: 'mail-bridge', icon: Mail },
   { id: 'settings', icon: Settings },
 ];
 
@@ -196,6 +206,84 @@ const SUITE_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: s
   { id: 'reports', icon: BarChart3 },
   { id: 'integrations', icon: Radio },
   ...(ENABLE_COMMAND_MONITOR ? [{ id: 'command-monitor' as ModuleId, icon: Terminal }] : []),
+];
+
+const ERP_OFFICE_GROUPS: Array<{
+  id: string;
+  labelEn: string;
+  labelBn: string;
+  items: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }>;
+}> = [
+  {
+    id: 'desk',
+    labelEn: 'My Desk & Comms',
+    labelBn: 'আমার ডেস্ক ও যোগাযোগ',
+    items: [
+      { id: 'home', icon: Home },
+      { id: 'requests', icon: ClipboardList },
+      { id: 'notifications', icon: Bell },
+      { id: 'meetings', icon: Calendar },
+      { id: 'chat', icon: MessageSquare },
+      { id: 'growth-queue', icon: Sparkles },
+      { id: 'mail-bridge', icon: Mail },
+    ],
+  },
+  {
+    id: 'people',
+    labelEn: 'People & HR',
+    labelBn: 'মানবসম্পদ ও টিম',
+    items: [
+      { id: 'hr', icon: Building2 },
+      { id: 'employees', icon: Users },
+      { id: 'org-chart', icon: Network },
+      { id: 'location-tracker', icon: MapPin },
+    ],
+  },
+  {
+    id: 'commercial',
+    labelEn: 'Commercial & Brand',
+    labelBn: 'বিক্রয়, সিআরএম ও ব্র্যান্ড',
+    items: [
+      { id: 'sales', icon: TrendingUp },
+      { id: 'website-cms', icon: Globe },
+      { id: 'brand-kit', icon: Palette },
+      { id: 'brand-test', icon: ShieldCheck },
+    ],
+  },
+  {
+    id: 'finance-supply',
+    labelEn: 'Finance, Store & Admin',
+    labelBn: 'অর্থ, গুদাম ও প্রশাসন',
+    items: [
+      { id: 'finance', icon: Wallet },
+      { id: 'supply-chain', icon: Package },
+      { id: 'admin', icon: FileText },
+      { id: 'documents', icon: FileText },
+    ],
+  },
+  {
+    id: 'plant',
+    labelEn: 'Plant, QC & Security',
+    labelBn: 'কারখানা, মান ও নিরাপত্তা',
+    items: [
+      { id: 'production', icon: Factory },
+      { id: 'quality', icon: CheckSquare },
+      { id: 'cctv-monitor', icon: Cctv },
+    ],
+  },
+  {
+    id: 'systems',
+    labelEn: 'Reports, IT & Audit',
+    labelBn: 'রিপোর্ট, আইটি ও অডিট',
+    items: [
+      { id: 'reports', icon: BarChart3 },
+      { id: 'users-rbac', icon: UserCog },
+      { id: 'audit-log', icon: ShieldCheck },
+      { id: 'integrations', icon: Radio },
+      ...(ENABLE_COMMAND_MONITOR ? [{ id: 'command-monitor' as ModuleId, icon: Terminal }] : []),
+      { id: 'settings', icon: Settings },
+    ],
+  },
 ];
 
 function parseRouteFromPath(pathname: string): { isApp: boolean; moduleId: ModuleId; publicPath: string } {
@@ -478,6 +566,11 @@ export default function App() {
           dimUnit={dimUnit}
           weightUnit={weightUnit}
           onNavigate={navigatePublic}
+          onChangeCurrency={setCurrency}
+          onToggleUnits={() => {
+            setDimUnit((u) => (u === 'mm' ? 'in' : 'mm'));
+            setWeightUnit((u) => (u === 'kg' ? 'lb' : 'kg'));
+          }}
         />
       );
     } else if (publicPath === '/products' || isProductDetail) {
@@ -501,6 +594,11 @@ export default function App() {
           dimUnit={dimUnit}
           weightUnit={weightUnit}
           onNavigate={navigatePublic}
+          onChangeCurrency={setCurrency}
+          onToggleUnits={() => {
+            setDimUnit((u) => (u === 'mm' ? 'in' : 'mm'));
+            setWeightUnit((u) => (u === 'kg' ? 'lb' : 'kg'));
+          }}
         />
       );
     } else if (publicPath === '/layout-planner') {
@@ -726,12 +824,20 @@ export default function App() {
             sidebarCollapsed ? 'lg:w-20' : 'lg:w-64'
           } lg:flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] shrink-0 transition-all no-print print:hidden lg:sticky lg:top-0 lg:h-screen`}
         >
-          <div className="h-16 px-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+          <div
+            className={`border-b border-[var(--border-subtle)] ${
+              sidebarCollapsed
+                ? 'py-2.5 px-2 flex flex-col items-center justify-center gap-2'
+                : 'h-16 px-3 flex items-center justify-between gap-2'
+            }`}
+          >
             <button
               type="button"
               onClick={() => navigateApp('home')}
               aria-label="MinMax Family – ERP Home"
-              className="flex items-center py-1 min-w-0 flex-1 overflow-hidden"
+              className={`flex items-center py-1 rounded-md focus-visible:outline-2 focus-visible:outline-[var(--brand-primary)] ${
+                sidebarCollapsed ? 'justify-center w-full' : 'min-w-0 flex-1 overflow-hidden'
+              }`}
             >
               {sidebarCollapsed ? (
                 <BrandLogo
@@ -740,7 +846,7 @@ export default function App() {
                   darkSrc={bootstrap.brandKit.logoFullDarkUrl}
                   alt="MinMax Family – ERP Home"
                   showBrandText={false}
-                  imgClassName="h-5 w-auto max-w-[46px]"
+                  imgClassName="h-5 w-auto max-w-[52px]"
                 />
               ) : (
                 <BrandLogo
@@ -750,131 +856,99 @@ export default function App() {
                   alt="MinMax Family – ERP Home"
                   brandText="MinMax Family"
                   className="gap-2 min-w-0 max-w-full"
-                  imgClassName="h-7 w-auto"
-                  brandTextClassName="text-[13px]"
+                  imgClassName="h-7 w-auto shrink-0"
+                  brandTextClassName="text-[13px] truncate"
                 />
               )}
             </button>
-            <div className="flex items-center gap-0.5 shrink-0">
+            <div className={`flex items-center shrink-0 ${sidebarCollapsed ? 'justify-center' : 'gap-0.5'}`}>
               {!sidebarCollapsed && (
                 <button
                   type="button"
                   title="Open Public Website"
                   aria-label="Open Public Website"
                   onClick={() => navigatePublic('/')}
-                  className="p-1.5 rounded hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--brand-interactive)] transition-colors"
+                  className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--brand-interactive)] transition-colors"
                 >
-                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 </button>
               )}
               <button
                 type="button"
                 aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                 onClick={() => setSidebarCollapsed((c) => !c)}
-                className="p-1.5 rounded hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)]"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] transition-colors"
               >
-                {sidebarCollapsed ? <PanelLeftOpen className="w-3.5 h-3.5" /> : <PanelLeftClose className="w-3.5 h-3.5" />}
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <PanelLeftClose className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
               </button>
             </div>
           </div>
 
-          <nav aria-label="ERP Modules" className="flex-1 overflow-y-auto no-scrollbar p-3 space-y-5">
-            <div>
-              {!sidebarCollapsed && (
-                <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-slate-400">
-                  {copy.common.phase1Foundation}
+          <nav aria-label="ERP Modules" className="flex-1 overflow-y-auto no-scrollbar p-3 space-y-4">
+            {ERP_OFFICE_GROUPS.map((group) => {
+              const accessibleItems = group.items.filter((item) =>
+                canAccessModule(bootstrap.viewer as any, item.id)
+              );
+              if (accessibleItems.length === 0) return null;
+              return (
+                <div key={group.id}>
+                  {!sidebarCollapsed && (
+                    <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-slate-400">
+                      {language === 'bn' ? group.labelBn : group.labelEn}
+                    </div>
+                  )}
+                  <div className="space-y-0.5">
+                    {accessibleItems.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeModule === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          title={copy.modules[item.id]}
+                          aria-label={copy.modules[item.id]}
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => navigateApp(item.id)}
+                          className={`h-9 w-full flex items-center ${
+                            sidebarCollapsed ? 'justify-center px-0' : 'justify-between gap-2 px-3'
+                          } rounded-md text-xs font-medium transition-colors ${
+                            active
+                              ? 'text-white'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#181C26]'
+                          }`}
+                          style={active ? { backgroundColor: 'var(--brand-primary)' } : undefined}
+                        >
+                          {sidebarCollapsed ? (
+                            <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <span className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              <span className="truncate leading-none">{copy.modules[item.id]}</span>
+                            </span>
+                          )}
+                          {!sidebarCollapsed && item.id === 'notifications' && unreadCount > 0 && (
+                            <span className="font-mono text-[11px] tabular-nums leading-none shrink-0">
+                              {unreadCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              )}
-              <div className="space-y-0.5">
-                {PHASE1_NAV.filter((item) => canAccessModule(bootstrap.viewer as any, item.id)).map((item) => {
-                  const Icon = item.icon;
-                  const active = activeModule === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      title={copy.modules[item.id]}
-                      onClick={() => navigateApp(item.id)}
-                      className={`w-full flex items-center ${
-                        sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-2.5'
-                      } py-2 rounded-md text-xs font-medium transition-colors ${
-                        active
-                          ? 'text-white'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#181C26]'
-                      }`}
-                      style={active ? { backgroundColor: 'var(--brand-primary)' } : undefined}
-                    >
-                      <span className="flex items-center gap-2.5 truncate">
-                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        {!sidebarCollapsed && <span className="truncate">{copy.modules[item.id]}</span>}
-                      </span>
-                      {!sidebarCollapsed && item.id === 'notifications' && unreadCount > 0 && (
-                        <span className="font-mono text-[11px] tabular-nums">{unreadCount}</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              {!sidebarCollapsed && (
-                <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-slate-400">
-                  {copy.common.comingPhase}
-                </div>
-              )}
-              <div className="space-y-0.5">
-                {SUITE_NAV.filter((item) => canAccessModule(bootstrap.viewer as any, item.id)).map((item) => {
-                  const Icon = item.icon;
-                  const active = activeModule === item.id;
-                  const isLiveModule =
-                    item.id === 'sales' ||
-                    item.id === 'website-cms' ||
-                    item.id === 'finance' ||
-                    item.id === 'quality' ||
-                    item.id === 'supply-chain' ||
-                    item.id === 'production' ||
-                    item.id === 'admin' ||
-                    item.id === 'documents' ||
-                    item.id === 'hr' ||
-                    item.id === 'meetings' ||
-                    item.id === 'cctv-monitor' ||
-                    item.id === 'chat' ||
-                    item.id === 'reports' ||
-                    item.id === 'integrations' ||
-                    item.id === 'command-monitor';
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      title={copy.modules[item.id]}
-                      onClick={() => navigateApp(item.id)}
-                      className={`w-full flex items-center ${
-                        sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-2.5'
-                      } gap-2 py-2 rounded-md text-xs font-medium transition-colors ${
-                        active
-                          ? 'text-white'
-                          : isLiveModule
-                          ? 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#181C26]'
-                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#181C26]/70'
-                      }`}
-                      style={active ? { backgroundColor: 'var(--brand-primary)' } : undefined}
-                    >
-                      <span className="flex items-center gap-2.5 truncate">
-                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        {!sidebarCollapsed && <span className="truncate">{copy.modules[item.id]}</span>}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+              );
+            })}
           </nav>
 
           {/* Active User Footer */}
           <div className="p-3 border-t border-[var(--border-subtle)] space-y-2">
             {!sidebarCollapsed && (
-              <div className="text-xs">
+              <div className="px-1 text-xs min-w-0">
                 <div className="font-semibold truncate">
                   {language === 'bn' ? bootstrap.viewer.nameBn : bootstrap.viewer.nameEn}
                 </div>
@@ -888,14 +962,17 @@ export default function App() {
             <button
               type="button"
               title={copy.common.signOut}
+              aria-label={copy.common.signOut}
               onClick={async () => {
                 await storageService.logout();
                 setBootstrap(null);
               }}
-              className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]"
+              className={`h-9 w-full inline-flex items-center justify-center gap-2 ${
+                sidebarCollapsed ? 'px-0' : 'px-3'
+              } text-xs font-medium rounded-md border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] transition-colors`}
             >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              {!sidebarCollapsed && <span>{copy.common.signOut}</span>}
+              <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+              {!sidebarCollapsed && <span className="truncate leading-none">{copy.common.signOut}</span>}
             </button>
           </div>
         </aside>
@@ -950,7 +1027,7 @@ export default function App() {
               </select>
 
               {bootstrap.roleCapabilities.canViewConsolidatedGroup && (
-                <label className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] cursor-pointer">
+                <label className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] cursor-pointer whitespace-nowrap shrink-0">
                   <input
                     type="checkbox"
                     checked={consolidatedMode}
@@ -1376,6 +1453,14 @@ export default function App() {
             {activeModule === 'integrations' && (
               <AntigravityBridgeView data={bootstrap} language={language} onUpdate={handleBootstrapUpdated} />
             )}
+
+            {activeModule === 'growth-queue' && (
+              <GrowthQueueView language={language} />
+            )}
+
+            {activeModule === 'mail-bridge' && (
+              <MailBridgeView language={language} onBootstrapUpdated={handleBootstrapUpdated} />
+            )}
             </Suspense>
           </main>
         </div>
@@ -1393,9 +1478,14 @@ export default function App() {
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden bg-black/60 flex">
+        <div
+          className="fixed inset-0 z-50 lg:hidden bg-black/60 flex"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileMenuOpen(false);
+          }}
+        >
           <div className="w-72 bg-[var(--surface-sidebar)] h-full flex flex-col p-4 space-y-4 overflow-y-auto no-scrollbar">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
               <BrandLogo
                 variant="auto"
                 lightSrc={bootstrap.brandKit.logoFullLightUrl}
@@ -1403,29 +1493,70 @@ export default function App() {
                 alt="MinMax Rack Industry Ltd."
                 imgClassName="h-9 w-auto"
               />
-              <button type="button" aria-label="Close navigation menu" onClick={() => setMobileMenuOpen(false)}>
-                <X className="w-4 h-4" />
+              <button
+                type="button"
+                aria-label="Close navigation menu"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-8 h-8 inline-flex items-center justify-center rounded-md hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)] shrink-0"
+              >
+                <X className="w-4 h-4 shrink-0" aria-hidden="true" />
               </button>
             </div>
-            <div className="space-y-1">
-              {[...PHASE1_NAV, ...SUITE_NAV]
-                .filter((item) => canAccessModule(bootstrap.viewer as any, item.id))
-                .map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => navigateApp(item.id)}
-                    className={`w-full text-left px-3 py-2 rounded text-xs font-medium ${
-                      activeModule === item.id
-                        ? 'text-white'
-                        : 'text-slate-700 dark:text-slate-300'
-                    }`}
-                    style={activeModule === item.id ? { backgroundColor: 'var(--brand-primary)' } : undefined}
-                  >
-                    {copy.modules[item.id]}
-                  </button>
-                ))}
-            </div>
+            <nav aria-label="ERP Mobile Modules" className="space-y-4 flex-1">
+              {ERP_OFFICE_GROUPS.map((group) => {
+                const accessibleItems = group.items.filter((item) =>
+                  canAccessModule(bootstrap.viewer as any, item.id)
+                );
+                if (accessibleItems.length === 0) return null;
+                return (
+                  <div key={group.id} className="space-y-1">
+                    <div className="px-3 pb-0.5 text-[11px] font-semibold tracking-wide text-slate-400">
+                      {language === 'bn' ? group.labelBn : group.labelEn}
+                    </div>
+                    {accessibleItems.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeModule === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => navigateApp(item.id)}
+                          className={`h-9 w-full flex items-center justify-between gap-2 px-3 rounded-md text-xs font-medium transition-colors ${
+                            active
+                              ? 'text-white'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#181C26]'
+                          }`}
+                          style={active ? { backgroundColor: 'var(--brand-primary)' } : undefined}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span className="truncate leading-none">{copy.modules[item.id]}</span>
+                          </span>
+                          {item.id === 'notifications' && unreadCount > 0 && (
+                            <span className="font-mono text-[11px] tabular-nums leading-none shrink-0">
+                              {unreadCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </nav>
+            <button
+              type="button"
+              onClick={async () => {
+                setMobileMenuOpen(false);
+                await storageService.logout();
+                setBootstrap(null);
+              }}
+              className="h-9 w-full inline-flex items-center justify-center gap-2 px-3 text-xs font-medium rounded-md border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] transition-colors shrink-0"
+            >
+              <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate leading-none">{copy.common.signOut}</span>
+            </button>
           </div>
         </div>
       )}

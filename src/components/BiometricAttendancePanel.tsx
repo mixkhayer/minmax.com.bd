@@ -429,31 +429,31 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
 
       {/* HQ & Factory Biometric Machine Network Header */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
+        <div className="flex flex-col gap-4">
+          <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--brand-interactive)] mb-1">
-              <Fingerprint className="w-4 h-4" />
-              {isBn ? 'বায়োমেট্রিক হাজিরা ও বেতন নীতি' : 'Biometric Attendance & Payroll Governance'}
+              <Fingerprint className="w-4 h-4 shrink-0" />
+              <span>{isBn ? 'বায়োমেট্রিক হাজিরা ও বেতন নীতি' : 'Biometric Attendance & Payroll Governance'}</span>
             </div>
-            <h2 className="text-lg font-display font-bold text-[var(--text-primary)]">
+            <h2 className="text-lg font-display font-bold text-[var(--text-primary)] leading-snug">
               {isBn
                 ? 'HQ ও Factory — ফিঙ্গারপ্রিন্ট ও ফেস স্ক্যান সিস্টেম'
                 : 'HQ & Factory Fingerprint + Face Scan Machines'}
             </h2>
-            <p className="text-xs text-[var(--text-secondary)] mt-1 max-w-2xl">
+            <p className="text-xs text-[var(--text-secondary)] mt-1 max-w-3xl leading-relaxed">
               {isBn
                 ? 'দেরিতে আসার জন্য কর্তৃপক্ষ কারণ জানতে চাইলে কর্মী উত্তর দেবেন। উত্তর সন্তোষজনক হলে Approve (৳০), Warning দিলে বেতন থেকে কোনো টাকা কাটা যাবে না (৳০), আর Decline হলে বেতন থেকে কর্তন হবে।'
                 : 'Authorized reviewers query late entries, staff submit reasons, then choose Approve (৳0 cut), Warning (STRICTLY ৳0 salary deduction), or Decline (auto salary deduction + KPI impact).'}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             {isAuthorized && (
               <button
                 type="button"
                 onClick={() => setShowPairingWizard(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition shadow-sm"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition shadow-sm whitespace-nowrap shrink-0"
               >
-                <Radio className="w-4 h-4" />
+                <Radio className="w-3.5 h-3.5 shrink-0" />
                 {isBn ? 'পেয়ারিং উইজার্ড' : 'Pairing Wizard'}
               </button>
             )}
@@ -464,9 +464,9 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                   setSimulatorTargetDevice(devices[0] || null);
                   setShowSimulatorModal(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-amber-950 bg-amber-400 hover:bg-amber-300 transition shadow-sm"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-amber-950 bg-amber-400 hover:bg-amber-300 transition shadow-sm whitespace-nowrap shrink-0"
               >
-                <FlaskConical className="w-4 h-4" />
+                <FlaskConical className="w-3.5 h-3.5 shrink-0" />
                 {isBn ? 'স্ক্যান সিমুলেটর' : 'Scan Simulator'}
               </button>
             )}
@@ -478,9 +478,9 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                   setConnectInitialTab('device');
                   setShowConnectModal(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-sky-600 hover:bg-sky-500 transition shadow-sm"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-white bg-sky-600 hover:bg-sky-500 transition shadow-sm whitespace-nowrap shrink-0"
               >
-                <Plug className="w-4 h-4" />
+                <Plug className="w-3.5 h-3.5 shrink-0" />
                 {isBn ? 'মেশিন কানেক্ট করুন' : 'Connect Machine'}
               </button>
             )}
@@ -491,9 +491,9 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                   setBreakdownEmpId(null);
                   setShowBreakdownModal(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition shadow-sm"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition shadow-sm whitespace-nowrap shrink-0"
               >
-                <BarChart3 className="w-4 h-4" />
+                <BarChart3 className="w-3.5 h-3.5 shrink-0" />
                 {isBn ? 'KPI ও বেতন কর্তন বিশ্লেষণ' : 'KPI & Salary Breakdown'}
               </button>
             )}
@@ -503,9 +503,9 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                 setPunchEmpId(viewer.id);
                 setShowPunchModal(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] transition shadow-sm"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-white bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] transition shadow-sm whitespace-nowrap shrink-0"
             >
-              <PlusCircle className="w-4 h-4" />
+              <PlusCircle className="w-3.5 h-3.5 shrink-0" />
               {isBn ? 'ফিঙ্গার / ফেস পাঞ্চ এন্ট্রি' : 'Log Finger / Face Punch'}
             </button>
             {isAuthorized && (
@@ -515,9 +515,9 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                   setPolicyDraft(policy);
                   setShowPolicyModal(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-card)] text-[var(--text-primary)] transition"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-card)] text-[var(--text-primary)] transition whitespace-nowrap shrink-0"
               >
-                <Settings2 className="w-4 h-4" />
+                <Settings2 className="w-3.5 h-3.5 shrink-0" />
                 {isBn ? 'শিফট ও কর্তন নীতি' : 'Shift & Deduction Rules'}
               </button>
             )}
@@ -525,29 +525,29 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
         </div>
 
         {/* Sub-view Switcher: Attendance Overview vs Real-Time Sync Log */}
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-xs">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-xs max-w-full overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setSubView('overview')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
               subView === 'overview'
                 ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-sm'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Fingerprint className="w-3.5 h-3.5" />
+            <Fingerprint className="w-3.5 h-3.5 shrink-0" />
             {isBn ? 'হাজিরা, কারণ ও সিদ্ধান্ত' : 'Attendance & Decisions'}
           </button>
           <button
             type="button"
             onClick={() => setSubView('sync-log')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
               subView === 'sync-log'
                 ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-sm'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Activity className="w-3.5 h-3.5 text-emerald-500" />
+            <Activity className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
             {isBn ? 'রিয়েল-টাইম সিঙ্ক লগ (Live)' : 'Real-Time Sync Log'}
           </button>
         </div>
@@ -565,7 +565,7 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                 className="p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 flex flex-col justify-between gap-3"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <div
                       className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
                         isFactory
@@ -575,19 +575,21 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                     >
                       {isFactory ? <Factory className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
                     </div>
-                    <div>
-                      <p className="text-xs font-bold text-[var(--text-primary)]">{dev.name}</p>
-                      <p className="text-[11px] font-mono text-[var(--text-secondary)]">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[var(--text-primary)] truncate">{dev.name}</p>
+                      <p className="text-[11px] font-mono text-[var(--text-secondary)] truncate">
                         {dev.code} · {dev.location}
                       </p>
                     </div>
                   </div>
-                  <TerminalPingBadge
-                    state={resolveTerminalHealth(dev).state}
-                    lastHeartbeatAt={dev.lastSyncAt || null}
-                    isBn={isBn}
-                    compact
-                  />
+                  <div className="shrink-0">
+                    <TerminalPingBadge
+                      state={resolveTerminalHealth(dev).state}
+                      lastHeartbeatAt={dev.lastSyncAt || null}
+                      isBn={isBn}
+                      compact
+                    />
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -632,9 +634,9 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                         setConnectInitialTab('device');
                         setShowConnectModal(true);
                       }}
-                      className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-primary)] transition"
+                      className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-primary)] transition whitespace-nowrap"
                     >
-                      <Settings2 className="w-3 h-3" />
+                      <Settings2 className="w-3 h-3 shrink-0" />
                       {isBn ? 'সেটআপ' : 'Configure'}
                     </button>
                     <button
@@ -644,9 +646,9 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                         setConnectInitialTab('test');
                         setShowConnectModal(true);
                       }}
-                      className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition"
+                      className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition whitespace-nowrap"
                     >
-                      <Activity className="w-3 h-3" />
+                      <Activity className="w-3 h-3 shrink-0" />
                       {isBn ? 'টেস্ট পিং' : 'Test Ping'}
                     </button>
                   </div>
@@ -738,12 +740,12 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                 : 'Policy Rule: Approve = ৳0 · Warning = STRICTLY ৳0 (no money deducted) · Decline = Salary deducted.'}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
             <select
               aria-label="Filter by HQ or Factory"
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value as 'ALL' | BiometricLocation)}
-              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)]"
+              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)] whitespace-nowrap"
             >
               <option value="ALL">{isBn ? 'সকল লোকেশন (HQ + Factory)' : 'All Locations (HQ + Factory)'}</option>
               <option value="HQ">Uttara HQ</option>
@@ -765,9 +767,9 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                         : `Exported ${fileName} (${rowCount} attendance records).`
                     );
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
                   CSV
                 </button>
                 <button
@@ -784,9 +786,9 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
                         : `Exported ${fileName} (${rowCount} records, ${pageCount} page(s)).`
                     );
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
-                  <FileText className="w-3.5 h-3.5" />
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
                   PDF
                 </button>
               </>
@@ -811,7 +813,7 @@ export const BiometricAttendancePanel: React.FC<BiometricAttendancePanelProps> =
               key={key}
               type="button"
               onClick={() => setFilter(key)}
-              className={`px-3 py-1.5 rounded-lg font-semibold border transition ${
+              className={`px-3 py-1.5 rounded-lg font-semibold border transition whitespace-nowrap shrink-0 ${
                 filter === key
                   ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white'
                   : 'bg-[var(--surface-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

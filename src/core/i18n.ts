@@ -42,6 +42,8 @@ export const TRANSLATIONS = {
       'command-monitor': 'Command Monitor',
       'users-rbac': 'Users & RBAC',
       'cctv-monitor': 'CCTV Live Bridge',
+      'growth-queue': 'AI Growth Queue',
+      'mail-bridge': 'Zero-Trust Mail Bridge',
     } satisfies Record<ModuleId, string>,
     roles: {
       MD: 'Managing Director',
@@ -130,6 +132,8 @@ export const TRANSLATIONS = {
       'command-monitor': 'কমান্ড মনিটর',
       'users-rbac': 'ব্যবহারকারী ও আরবিএসি',
       'cctv-monitor': 'সিসিটিভি লাইভ ব্রিজ',
+      'growth-queue': 'এআই গ্রোথ কিউ',
+      'mail-bridge': 'জিরো-ট্রাস্ট মেইল ব্রিজ',
     } satisfies Record<ModuleId, string>,
     roles: {
       MD: 'ব্যবস্থাপনা পরিচালক',

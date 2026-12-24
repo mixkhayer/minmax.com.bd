@@ -65,7 +65,7 @@ export const ScrollUpDownControl: React.FC<ScrollUpDownControlProps> = ({ routeK
       onClick={handleClick}
       aria-label={isUp ? 'Scroll to top' : 'Scroll to bottom'}
       title={isUp ? 'Scroll to top' : 'Scroll to bottom'}
-      className="fixed right-4 bottom-20 md:bottom-6 z-40 h-11 w-11 rounded-full border border-slate-300/80 dark:border-slate-700 bg-white/95 dark:bg-[#181C26]/95 text-slate-800 dark:text-slate-100 shadow-lg hover:bg-[var(--brand-primary)] hover:text-white hover:border-[var(--brand-primary)] transition-all duration-150 flex items-center justify-center no-print"
+      className="fixed right-4 bottom-20 md:bottom-6 z-40 h-11 w-11 rounded-full border border-slate-300/80 dark:border-slate-700 bg-white/95 dark:bg-[#181C26]/95 text-slate-800 dark:text-slate-100 shadow-lg hover:bg-[var(--brand-primary)] hover:text-white hover:border-[var(--brand-primary)] transition-all duration-150 flex items-center justify-center no-print print:hidden"
     >
       {isUp ? (
         <ArrowUp className="w-5 h-5" aria-hidden="true" />

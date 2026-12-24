@@ -13,6 +13,11 @@ import { Language } from '../core/types';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import { BrandLogo } from './BrandLogo';
 import { PasswordInput } from './PasswordInput';
+import {
+  clearOfflinePinSession,
+  getOfflinePinSessionMeta,
+  verifyOfflinePin,
+} from '../lib/offlineAuthCache';
 
 interface ErpLoginProps {
   language: Language;
@@ -51,8 +56,23 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pinNotice, setPinNotice] = useState<string | null>(null);
+  const [loginMode, setLoginMode] = useState<'password' | 'pin'>('password');
+  const [offlineMeta, setOfflineMeta] = useState<{
+    email: string;
+    displayName: string;
+    role: string;
+    updatedAtIso: string;
+  } | null>(null);
+  const [offlinePin, setOfflinePin] = useState('');
 
   useEffect(() => {
+    void getOfflinePinSessionMeta().then((meta) => {
+      if (meta) {
+        setOfflineMeta(meta);
+        setEmail((prev) => prev || meta.email);
+      }
+    });
     storageService
       .getBootstrapStatus()
       .then((res) => {
@@ -70,6 +90,35 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
       .catch(() => setNeedsBootstrap(false))
       .finally(() => setChecking(false));
   }, []);
+
+  async function handleVerifyOfflinePin(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setPinNotice(null);
+    setLoading(true);
+    try {
+      const check = await verifyOfflinePin(offlinePin);
+      if (!check.valid || !check.email) {
+        setError('Invalid offline PIN. Please try again or use your password.');
+        return;
+      }
+      setEmail(check.email);
+      setOfflinePin('');
+      setLoginMode('password');
+      setPinNotice(
+        `Offline PIN verified for ${check.displayName || check.email}. Enter your password below to establish a verified server session.`
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleForgetOfflinePin() {
+    await clearOfflinePinSession();
+    setOfflineMeta(null);
+    setLoginMode('password');
+    setPinNotice('Offline PIN cache cleared from this device.');
+  }
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
@@ -398,6 +447,12 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
               </p>
             </div>
 
+            {pinNotice && (
+              <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs">
+                {pinNotice}
+              </div>
+            )}
+
             {error && (
               <div
                 role="alert"
@@ -407,69 +462,144 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSignIn} className="space-y-4">
-              <label className="block space-y-1.5 text-xs">
-                <span className="font-medium text-[var(--text-secondary)]">
-                  {isBn ? 'অফিশিয়াল ইমেইল' : 'Corporate Email'}
-                </span>
-                <input
-                  id="erp-email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@minmaxrack.com"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)]"
-                />
-              </label>
+            {offlineMeta && (
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMode('password');
+                    setError(null);
+                  }}
+                  className={`py-2 rounded-lg font-semibold transition ${
+                    loginMode === 'password'
+                      ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Password Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMode('pin');
+                    setError(null);
+                  }}
+                  className={`py-2 rounded-lg font-semibold transition ${
+                    loginMode === 'pin'
+                      ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Offline PIN
+                </button>
+              </div>
+            )}
 
-              <label className="block space-y-1.5 text-xs">
-                <span className="font-medium text-[var(--text-secondary)]">
-                  {isBn ? 'পাসওয়ার্ড' : 'Password'}
-                </span>
-                <PasswordInput
-                  id="erp-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)]"
-                />
-              </label>
-
-              {mfaRequired && (
+            {loginMode === 'pin' && offlineMeta ? (
+              <form onSubmit={handleVerifyOfflinePin} className="space-y-4">
+                <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs space-y-0.5">
+                  <div className="font-semibold text-[var(--text-primary)]">{offlineMeta.displayName}</div>
+                  <div className="font-mono text-[11px] text-[var(--text-secondary)]">{offlineMeta.email}</div>
+                </div>
                 <label className="block space-y-1.5 text-xs">
-                  <span className="font-medium text-[var(--brand-bright)]">
-                    Authenticator Code (6 digits)
+                  <span className="font-medium text-[var(--text-secondary)]">
+                    Quick-Unlock PIN (4–8 digits)
                   </span>
                   <input
-                    id="erp-mfa"
-                    type="text"
+                    id="erp-offline-pin"
+                    type="password"
                     inputMode="numeric"
-                    maxLength={6}
+                    maxLength={8}
                     required
-                    value={mfaCode}
-                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
-                    placeholder="000000"
-                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[var(--brand-primary)] bg-[var(--surface-canvas)] text-[var(--text-primary)] font-mono tracking-widest"
+                    value={offlinePin}
+                    onChange={(e) => setOfflinePin(e.target.value.replace(/\D/g, ''))}
+                    placeholder="••••"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)] font-mono tracking-widest"
                   />
                 </label>
-              )}
+                <button
+                  type="submit"
+                  disabled={loading || offlinePin.length < 4}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold rounded-xl text-white transition hover:opacity-95 disabled:opacity-60"
+                  style={{ backgroundColor: 'var(--brand-primary)' }}
+                >
+                  <Lock className="w-4 h-4" aria-hidden="true" />
+                  <span>{loading ? 'Verifying PIN...' : 'Verify Local PIN'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleForgetOfflinePin()}
+                  className="w-full text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  Remove cached offline PIN from this device
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleSignIn} className="space-y-4">
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-medium text-[var(--text-secondary)]">
+                    {isBn ? 'অফিশিয়াল ইমেইল বা ইউজারনেম' : 'Corporate Email or Username'}
+                  </span>
+                  <input
+                    id="erp-email"
+                    type="text"
+                    autoComplete="username"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@minmaxrack.com"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)]"
+                  />
+                </label>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold rounded-xl text-white transition hover:opacity-95 disabled:opacity-60"
-                style={{ backgroundColor: 'var(--brand-primary)' }}
-              >
-                <KeyRound className="w-4 h-4" aria-hidden="true" />
-                <span>{loading ? (isBn ? 'যাচাই হচ্ছে...' : 'Verifying...') : isBn ? 'প্রবেশ করুন' : 'Sign In Securely'}</span>
-              </button>
-            </form>
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-medium text-[var(--text-secondary)]">
+                    {isBn ? 'পাসওয়ার্ড' : 'Password'}
+                  </span>
+                  <PasswordInput
+                    id="erp-password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)]"
+                  />
+                </label>
+
+                {mfaRequired && (
+                  <label className="block space-y-1.5 text-xs">
+                    <span className="font-medium text-[var(--brand-bright)]">
+                      Authenticator Code (6 digits)
+                    </span>
+                    <input
+                      id="erp-mfa"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="000000"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[var(--brand-primary)] bg-[var(--surface-canvas)] text-[var(--text-primary)] font-mono tracking-widest"
+                    />
+                  </label>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold rounded-xl text-white transition hover:opacity-95 disabled:opacity-60"
+                  style={{ backgroundColor: 'var(--brand-primary)' }}
+                >
+                  <KeyRound className="w-4 h-4" aria-hidden="true" />
+                  <span>{loading ? (isBn ? 'যাচাই হচ্ছে...' : 'Verifying...') : isBn ? 'প্রবেশ করুন' : 'Sign In Securely'}</span>
+                </button>
+              </form>
+            )}
 
             <p className="text-[11px] text-[var(--text-secondary)] pt-3 border-t border-[var(--border-subtle)]">
               {isBn
-                ? 'অ্যাক্সেস শুধুমাত্র আমন্ত্রণের মাধ্যমে দেওয়া হয়। নতুন অ্যাকাউন্টের জন্য এমডি-র সাথে যোগাযোগ করুন।'
-                : 'Invite-only workspace. Contact the Managing Director for account provisioning.'}
+                ? 'অ্যাক্সেস শুধুমাত্র অভ্যন্তরীণ ইমেইল ও পাসওয়ার্ডের মাধ্যমে দেওয়া হয়।'
+                : 'Strictly local internal authentication. No external social sign-in providers are enabled.'}
             </p>
           </div>
         )}

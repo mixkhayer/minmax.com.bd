@@ -21,12 +21,9 @@ import { ErpBootstrapPayload } from '../services/storageService';
 import { logCommandFlow } from '../core/commandMonitor';
 import {
   FIREBASE_DATABASE_ID,
-  FIREBASE_OAUTH_CLIENT_ID,
   FIREBASE_PROJECT_ID,
   getWorkspaceSessionMeta,
-  googleSignIn,
   initWorkspaceAuth,
-  revokeGoogleWorkspaceAccess,
 } from '../lib/firebase';
 import {
   computeScopeStatus,
@@ -163,9 +160,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [err, setErr] = useState<string | null>(null);
   const [googleUser, setGoogleUser] = useState<User | null>(null);
   const [sessionMeta, setSessionMeta] = useState(() => getWorkspaceSessionMeta());
-  const [signingIn, setSigningIn] = useState(false);
   const [pendingRevoke, setPendingRevoke] = useState<PendingRevokeAction | null>(null);
-  const [reissueScopesSuggestion, setReissueScopesSuggestion] = useState<string[] | null>(null);
 
   const [targetOutputTons, setTargetOutputTons] = useState(150);
   const [maxScrapRatePct, setMaxScrapRatePct] = useState(2.5);
@@ -242,66 +237,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   }
 
-  async function handleOAuthConnect(options?: {
-    forceAccountSelect?: boolean;
-    incrementalScopes?: readonly string[];
-    includeGrantedScopes?: boolean;
-    reauthorizeServiceKey?: WorkspaceServiceKey;
-    label?: string;
-  }) {
-    setSigningIn(true);
-    setMsg(null);
-    setErr(null);
-    setReissueScopesSuggestion(null);
-    try {
-      const res = await googleSignIn(options);
-      setGoogleUser(res.user);
-      setSessionMeta(getWorkspaceSessionMeta());
-      setMsg(
-        options?.label
-          ? `Re-authorized ${options.label} scopes for ${res.user.email} (${res.grantedScopes.length} active scope(s)).`
-          : `Connected Google Workspace OAuth session as ${res.user.email} (${res.grantedScopes.length} scope(s)).`
-      );
-    } catch (error) {
-      setErr((error as Error).message);
-    } finally {
-      setSigningIn(false);
-    }
-  }
-
   async function executeConfirmedRevoke() {
     if (!pendingRevoke) return;
-    const action = pendingRevoke;
     setPendingRevoke(null);
-    setSigningIn(true);
-    setMsg(null);
-    setErr(null);
-    try {
-      const result = await revokeGoogleWorkspaceAccess(
-        action.serviceKey
-          ? { serviceKey: action.serviceKey, scopesToRemove: action.scopes }
-          : undefined
-      );
-      setSessionMeta(getWorkspaceSessionMeta());
-      if (!action.serviceKey) {
-        setGoogleUser(null);
-        setReissueScopesSuggestion(null);
-        setMsg(
-          result.revokedAtGoogle
-            ? 'Revoked Google OAuth token at oauth2.googleapis.com/revoke and signed out.'
-            : 'Cleared Google Workspace OAuth session and signed out.'
-        );
-      } else {
-        setReissueScopesSuggestion(result.remainingScopes);
-        setMsg(
-          `Revoked access for ${action.label}. Token invalidated cleanly; you can re-issue a token for your remaining APIs or re-authorize ${action.label} anytime.`
-        );
-      }
-    } catch (error) {
-      setErr((error as Error).message);
-    } finally {
-      setSigningIn(false);
-    }
+    setMsg('External Google Sign-In is already disabled under local Zero-Trust authentication policy.');
   }
 
   const scopeReport = computeScopeStatus(
@@ -389,22 +328,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {msg && (
         <div className="p-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs flex flex-wrap items-center justify-between gap-2">
           <span>{msg}</span>
-          {reissueScopesSuggestion && reissueScopesSuggestion.length > 0 && (
-            <button
-              type="button"
-              disabled={signingIn}
-              onClick={() =>
-                handleOAuthConnect({
-                  incrementalScopes: reissueScopesSuggestion,
-                  includeGrantedScopes: false,
-                  label: `${reissueScopesSuggestion.length} remaining`,
-                })
-              }
-              className="px-2.5 py-1 rounded bg-[var(--brand-primary)] text-white font-semibold"
-            >
-              Re-issue Token for Remaining APIs ({reissueScopesSuggestion.length})
-            </button>
-          )}
         </div>
       )}
       {err && (
@@ -653,12 +576,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded border border-[var(--border-subtle)] space-y-1">
-                <div className="text-[var(--text-secondary)]">Google Cloud Project &amp; OAuth Client</div>
+                <div className="text-[var(--text-secondary)]">Authentication Mode</div>
                 <div className="font-mono font-semibold text-[var(--text-primary)]">
-                  {FIREBASE_PROJECT_ID}
+                  Strictly Local Zero-Trust ERP
                 </div>
                 <div className="font-mono text-[11px] text-[var(--text-secondary)] truncate">
-                  Client ID: {FIREBASE_OAUTH_CLIENT_ID || 'Configured via Firebase Auth'}
+                  Project: {FIREBASE_PROJECT_ID} · Google Sign-In disabled
                 </div>
               </div>
 
@@ -676,40 +599,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="p-3 rounded border border-emerald-500/30 bg-emerald-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div className="space-y-0.5">
                 <div className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
-                  <span>
-                    {googleUser
-                      ? `Workspace OAuth Signed In: ${googleUser.email}`
-                      : 'Self-Serve Google OAuth 2.0 Session: Not Connected'}
-                  </span>
+                  <KeyRound className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <span>Internal Zero-Trust Authentication Active</span>
                 </div>
                 <div className="text-[11px] text-[var(--text-secondary)]">
-                  {sessionMeta.tokenPresent
-                    ? `${activeServicesCount}/12 Workspace API services ready · In-memory session token active`
-                    : 'Private credentials (`GEMINI_API_KEY`, OAuth secrets) live strictly in server environment variables (`.env`), never in browser storage.'}
+                  Strictly local Email/Username + Password + MFA with optional offline PIN cache in IndexedDB. External Google Sign-In is disabled.
                 </div>
               </div>
-              <div className="flex flex-wrap gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={signingIn}
-                  onClick={() => handleOAuthConnect({ forceAccountSelect: false })}
-                  className="px-3 py-1.5 rounded bg-[var(--brand-primary)] text-white font-semibold"
-                >
-                  {signingIn ? 'Connecting...' : sessionMeta.tokenPresent ? 'Refresh Token' : 'Connect Google Account'}
-                </button>
-                <button
-                  type="button"
-                  disabled={signingIn}
-                  onClick={() => handleOAuthConnect({ forceAccountSelect: true })}
-                  className="px-3 py-1.5 rounded border border-[var(--border-subtle)] font-medium"
-                >
-                  Switch Account
-                </button>
-              </div>
+              <span className="px-3 py-1 rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                Passwordless Mail via Zero-Trust Bridge
+              </span>
             </div>
           </div>
 
@@ -783,63 +685,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="flex items-center gap-2">
                   <KeyRound className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
                   <h2 className="text-sm font-display font-bold text-[var(--text-primary)]">
-                    Authorized Google API Scopes &amp; OAuth Transparency
+                    Internal Zero-Trust Authentication Policy
                   </h2>
                 </div>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  {googleUser
-                    ? `Signed in as ${googleUser.email} · ${activeServicesCount}/12 Workspace APIs ready${
-                        sessionMeta.tokenPresent && expiryMinutes !== null
-                          ? ` · Expires in ~${expiryMinutes}m`
-                          : ' · Session token inactive or revoked'
-                      }`
-                    : 'Authenticate with Google to view your live granted OAuth 2.0 scopes and manage individual API permissions for Gmail, Drive, Calendar, and integrated services.'}
+                  External Google Sign-In has been removed across frontend and backend. Staff authenticate strictly with local Email/Username + Password + MFA.
+                  {googleUser ? ` (Legacy session detected: ${googleUser.email})` : ''}
                 </p>
               </div>
 
               <div className="flex flex-wrap gap-2 text-xs shrink-0">
-                <button
-                  type="button"
-                  disabled={signingIn}
-                  onClick={() => handleOAuthConnect({ forceAccountSelect: !googleUser })}
-                  className={
-                    googleUser
-                      ? 'inline-flex items-center gap-1.5 px-3 py-2 rounded bg-[var(--brand-primary)] text-white font-semibold'
-                      : 'inline-flex items-center gap-2 px-3 py-2 rounded border border-zinc-300 dark:border-zinc-600 bg-[var(--surface-elevated)] text-[var(--text-primary)] font-semibold hover:bg-[var(--surface-elevated)]'
-                  }
-                >
-                  {googleUser ? (
-                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                  ) : (
-                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
-                      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
-                      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
-                      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
-                      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
-                    </svg>
-                  )}
-                  <span>
-                    {signingIn
-                      ? 'Authorizing...'
-                      : googleUser
-                      ? 'Authorize All Scopes'
-                      : 'Sign in with Google'}
-                  </span>
-                </button>
-                {(googleUser || sessionMeta.tokenPresent) && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold">
+                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Local Auth Enforced ({activeServicesCount}/12 external)</span>
+                </span>
+                {sessionMeta.tokenPresent && expiryMinutes !== null && (
                   <button
                     type="button"
-                    disabled={signingIn}
                     onClick={() =>
                       setPendingRevoke({
-                        label: 'All Google Workspace APIs',
+                        label: 'Legacy Session Token',
                         scopes: sessionMeta.grantedScopes,
                       })
                     }
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-red-500/50 text-red-600 dark:text-red-400 font-semibold hover:bg-red-500/10"
                   >
                     <ShieldOff className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Revoke All Access</span>
+                    <span>Clear ({expiryMinutes}m)</span>
                   </button>
                 )}
               </div>
@@ -848,11 +720,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {/* Granted Scope List */}
             <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
               <div className="text-xs font-semibold text-[var(--text-secondary)]">
-                Currently Authorized Google API Scopes ({sessionMeta.grantedScopes.length})
+                External Google API Scopes ({sessionMeta.grantedScopes.length})
               </div>
               {sessionMeta.grantedScopes.length === 0 ? (
                 <div className="p-4 rounded border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
-                  0 active Google API scopes authorized in memory for this session. Click &ldquo;Sign in with Google&rdquo; above or click &ldquo;Re-authorize&rdquo; on any individual service card below (Gmail, Drive, Calendar, etc.) to grant least-privilege access.
+                  0 active Google API scopes. Google Sign-In is disabled; use the Zero-Trust Mail Bridge for passwordless Microsoft Graph, Apple Sign-In, or server relay email integration.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto no-scrollbar pr-1">
@@ -937,7 +809,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 effectiveStatus === 'expired' ||
                                 effectiveStatus === 'reissue_needed'
                               ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                              : 'bg-[var(--surface-elevated)]0/15 text-[var(--text-secondary)]'
+                              : 'bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
                           }`}
                         >
                           {effectiveStatus === 'reissue_needed'
@@ -977,45 +849,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
 
                     {!isEnterpriseOnly && (
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-100 dark:border-[var(--border-subtle)]/80">
-                        <button
-                          type="button"
-                          disabled={signingIn}
-                          onClick={() =>
-                            handleOAuthConnect({
-                              incrementalScopes: svc.requiredScopes,
-                              includeGrantedScopes: true,
-                              reauthorizeServiceKey: svc.key,
-                              label: svc.label,
-                            })
-                          }
-                          aria-label={`Re-authorize ${svc.label}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[var(--brand-primary)] text-white font-semibold disabled:opacity-50"
-                        >
-                          <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                          <span>Re-authorize</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={
-                            signingIn ||
-                            (!sessionMeta.tokenPresent &&
-                              !sessionMeta.grantedScopes.some((s) => svc.requiredScopes.includes(s)))
-                          }
-                          onClick={() =>
-                            setPendingRevoke({
-                              serviceKey: svc.key,
-                              label: svc.label,
-                              scopes: svc.requiredScopes,
-                            })
-                          }
-                          aria-label={`Revoke ${svc.label}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-red-500/40 text-red-600 dark:text-red-400 font-semibold hover:bg-red-500/10 disabled:opacity-40"
-                        >
-                          <ShieldAlert className="w-3 h-3" aria-hidden="true" />
-                          <span>Revoke</span>
-                        </button>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-[var(--border-subtle)]/80">
+                        <span className="text-[11px] text-[var(--text-secondary)]">
+                          Disabled (local ERP auth only)
+                        </span>
                       </div>
                     )}
                   </div>

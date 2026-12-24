@@ -18,7 +18,7 @@ export interface NewRequestInput {
   amount: number;
   currency: CurrencyCode;
   amountBdt: number;
-  priority: 'normal' | 'high' | 'urgent';
+  priority: 'low' | 'normal' | 'high' | 'urgent';
   attachmentNames: string[];
   nowIso?: string;
 }

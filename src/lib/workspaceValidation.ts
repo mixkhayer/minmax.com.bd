@@ -967,7 +967,7 @@ export interface DailyScheduleItem {
   subtitle: string;
   timeOrDeadline: string;
   statusLabel: string;
-  priority: 'urgent' | 'high' | 'normal';
+  priority: 'urgent' | 'high' | 'normal' | 'low';
   googleTaskId?: string;
   completed?: boolean;
 }
@@ -1033,7 +1033,7 @@ export function buildErpDailyTaskItems(input: {
     requestNumber: string;
     title: string;
     status: string;
-    priority: 'normal' | 'high' | 'urgent';
+    priority: 'low' | 'normal' | 'high' | 'urgent';
     steps: Array<{ status: string; slaDeadline: string; roleLabel: string }>;
   }>;
   quoteTrackers: Array<{

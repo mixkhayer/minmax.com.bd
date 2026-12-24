@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Factory,
   FileDown,
+  Package,
   Plus,
   QrCode,
   ScanLine,
@@ -29,6 +30,9 @@ import { getBarcodeSoundTriggerCount, playBarcodeSuccessSound } from '../lib/aud
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import { QrCodeDisplay, QrLabelModal, QrScannerModal } from './QrCodeTools';
 import { BatchQrPdfModal } from './BatchQrPdfModal';
+import { PalletQrBatchExportModal } from './PalletQrBatchExportModal';
+import { buildPalletLabels } from '../core/palletQrExport';
+import { generateAndDownloadPalletQrPdf } from '../lib/palletQrPdfExporter';
 import { ProductionAnalyticsPanel } from './ProductionAnalyticsPanel';
 
 interface ProductionQrViewProps {
@@ -56,7 +60,48 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
   const [labelOrder, setLabelOrder] = useState<ProductionWorkOrder | null>(null);
   const [batchPdfOpen, setBatchPdfOpen] = useState(false);
   const [batchPdfOrder, setBatchPdfOrder] = useState<ProductionWorkOrder | null>(null);
+  const [palletExportOpen, setPalletExportOpen] = useState(false);
+  const [selectedPalletOrderIds, setSelectedPalletOrderIds] = useState<string[]>([]);
+  const [bulkPdfDownloading, setBulkPdfDownloading] = useState(false);
   const [showNewForm, setShowNewForm] = useState(false);
+
+  function togglePalletOrderSelection(orderId: string) {
+    setSelectedPalletOrderIds((prev) =>
+      prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId]
+    );
+  }
+
+  async function handleDirectBulkPalletPdf() {
+    const selectedOrders = orders.filter((o) => selectedPalletOrderIds.includes(o.id));
+    if (!selectedOrders.length) return;
+    setBulkPdfDownloading(true);
+    setFeedback(null);
+    try {
+      const labels = buildPalletLabels({
+        orders: selectedOrders,
+        unitsPerPallet: 25,
+        palletPrefix: 'PLT',
+        rackZone: 'Gazipur Dispatch Yard',
+      });
+      const result = await generateAndDownloadPalletQrPdf({
+        labels,
+        formatId: 'thermal_4x6',
+        orderCount: selectedOrders.length,
+        showCutGuides: true,
+      });
+      setFeedback({
+        type: 'ok',
+        text: `Downloaded bulk pallet PDF ${result.fileName} (${result.labelCount} labels across ${result.pageCount} page${result.pageCount === 1 ? '' : 's'}).`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: (err as Error).message || 'Could not generate bulk pallet PDF.',
+      });
+    } finally {
+      setBulkPdfDownloading(false);
+    }
+  }
 
   // Scanned Work Order Panel
   const [activeOrder, setActiveOrder] = useState<ProductionWorkOrder | null>(null);
@@ -290,6 +335,17 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
           >
             <FileDown className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
             <span>Batch QR Sticker PDF</span>
+          </button>
+          <button
+            type="button"
+            data-testid="production-pallet-batch-export-btn"
+            onClick={() => setPalletExportOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--brand-primary)]/40 bg-[var(--brand-tint)] text-[var(--brand-interactive)] hover:opacity-90 font-semibold whitespace-nowrap shrink-0"
+          >
+            <Package className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>
+              Pallet Labels Export{selectedPalletOrderIds.length > 0 ? ` (${selectedPalletOrderIds.length})` : ''}
+            </span>
           </button>
           {!isReadOnly && (
             <button
@@ -596,15 +652,74 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
         </div>
       </div>
 
+      {/* Bulk Selection Toolbar */}
+      <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              const visibleIds = filteredOrders.map((o) => o.id);
+              const allVisibleSelected =
+                visibleIds.length > 0 && visibleIds.every((id) => selectedPalletOrderIds.includes(id));
+              setSelectedPalletOrderIds(allVisibleSelected ? [] : visibleIds);
+            }}
+            className="font-semibold text-[var(--brand-interactive)] hover:underline whitespace-nowrap"
+          >
+            {filteredOrders.length > 0 && filteredOrders.every((o) => selectedPalletOrderIds.includes(o.id))
+              ? 'Deselect Visible'
+              : `Select All Visible (${filteredOrders.length})`}
+          </button>
+          <span className="text-[var(--text-secondary)] tabular-nums">
+            {selectedPalletOrderIds.length > 0
+              ? `${selectedPalletOrderIds.length} work order${selectedPalletOrderIds.length === 1 ? '' : 's'} selected for pallet QR labels`
+              : 'Select work orders below to download a combined pallet QR PDF'}
+          </span>
+        </div>
+        {selectedPalletOrderIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedPalletOrderIds([])}
+              className="px-2.5 py-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              data-testid="production-bulk-pdf-download-btn"
+              disabled={bulkPdfDownloading}
+              onClick={handleDirectBulkPalletPdf}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-white font-semibold whitespace-nowrap disabled:opacity-60"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
+            >
+              <FileDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{bulkPdfDownloading ? 'Generating PDF...' : `Download Bulk PDF (${selectedPalletOrderIds.length})`}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPalletExportOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-white font-semibold whitespace-nowrap"
+              style={{ backgroundColor: 'var(--brand-accent)' }}
+            >
+              <Package className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Customize &amp; Export</span>
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Work Orders Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {filteredOrders.map((order) => {
           const pct = calculateOrderCompletionPct(order);
           const payloadStr = buildQrPayloadString('production', order.qrCodeId, order.workOrderNo);
+          const isPalletSelected = selectedPalletOrderIds.includes(order.id);
           return (
             <article
               key={order.id}
-              className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-3 text-xs"
+              className={`p-4 rounded-2xl border bg-[var(--surface-card)] space-y-3 text-xs transition-colors ${
+                isPalletSelected ? 'border-[var(--brand-primary)]' : 'border-[var(--border-subtle)]'
+              }`}
             >
               <div className="flex items-start gap-3">
                 <button
@@ -617,10 +732,19 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
                 </button>
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono font-bold text-[var(--brand-interactive)]">
-                      {order.workOrderNo} · {order.qrCodeId}
-                    </span>
-                    <span className="px-2 py-0.5 rounded border border-[var(--brand-primary)]/40 bg-[var(--brand-tint)] text-[var(--brand-interactive)] font-semibold">
+                    <label className="inline-flex items-center gap-2 cursor-pointer min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isPalletSelected}
+                        onChange={() => togglePalletOrderSelection(order.id)}
+                        aria-label={`Select ${order.workOrderNo} for bulk pallet QR export`}
+                        className="shrink-0"
+                      />
+                      <span className="font-mono font-bold text-[var(--brand-interactive)] truncate">
+                        {order.workOrderNo} · {order.qrCodeId}
+                      </span>
+                    </label>
+                    <span className="px-2 py-0.5 rounded border border-[var(--brand-primary)]/40 bg-[var(--brand-tint)] text-[var(--brand-interactive)] font-semibold shrink-0">
                       {order.stage}
                     </span>
                   </div>
@@ -761,6 +885,12 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
         orders={orders}
         rackComponents={Array.isArray(data.rackComponents) ? data.rackComponents : []}
         initialOrder={batchPdfOrder}
+      />
+      <PalletQrBatchExportModal
+        open={palletExportOpen}
+        onClose={() => setPalletExportOpen(false)}
+        orders={orders}
+        initialSelectedIds={selectedPalletOrderIds}
       />
     </div>
   );

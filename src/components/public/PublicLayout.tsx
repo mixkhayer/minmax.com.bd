@@ -4,12 +4,10 @@ import {
   ChevronDown,
   ExternalLink,
   Globe,
-  Languages,
   Menu,
   MessageCircle,
   Moon,
   Phone,
-  Ruler,
   ShieldCheck,
   Sun,
   X,
@@ -28,7 +26,6 @@ import { formatWhatsAppTarget } from '../../lib/scrollHelper';
 import { resolveFooterControl, resolveHeaderControl } from '../../core/cmsWorkflow';
 import { BrandLogo } from '../BrandLogo';
 import { ScrollUpDownControl } from '../ScrollUpDownControl';
-import { SocialBrandLinks } from '../SocialBrandLinks';
 import {
   IsoCertKey,
   IsoCertificateViewerModal,
@@ -62,16 +59,16 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   siteData,
   currentPath,
   language,
-  currency,
+  currency: _currency,
   theme,
-  dimUnit,
-  weightUnit,
+  dimUnit: _dimUnit,
+  weightUnit: _weightUnit,
   onNavigate,
   onEnterErp,
-  onToggleLanguage,
-  onChangeCurrency,
+  onToggleLanguage: _onToggleLanguage,
+  onChangeCurrency: _onChangeCurrency,
   onToggleTheme,
-  onToggleUnits,
+  onToggleUnits: _onToggleUnits,
   children,
 }) => {
   const copy = t(language);
@@ -571,83 +568,15 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
         )}
       </header>
 
-      {/* Secondary Engineering Utility Bar */}
-      <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)]/85 text-xs text-[var(--text-secondary)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
-          {headerCfg.showTopTrustStrip !== false ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                data-testid="public-header-trust-badge"
-                className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                {language === 'bn' ? headerCfg.trustStripBadgeBn : headerCfg.trustStripBadgeEn}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{companyProfile.yearsExperience} Years</span>
-              <span aria-hidden="true">·</span>
-              <span>{companyProfile.completedProjects} Projects</span>
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
-              <span className="hidden sm:inline font-mono">{waTarget.displayNumber}</span>
-            </div>
-          ) : (
-            <div className="font-mono text-[11px] text-slate-500">
-              {companyProfile.brandName} · {waTarget.displayNumber}
-            </div>
-          )}
-
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Select display currency"
-              value={currency}
-              onChange={(e) => onChangeCurrency(e.target.value as CurrencyCode)}
-              className="px-2 py-1 rounded border border-[var(--border-subtle)] bg-white dark:bg-[#12151C] text-slate-800 dark:text-slate-200 font-mono text-xs"
-            >
-              <option value="BDT">BDT (৳)</option>
-              <option value="USD">USD ($)</option>
-              <option value="EUR">EUR (€)</option>
-              <option value="AED">AED (د.إ)</option>
-            </select>
-
-            <button
-              type="button"
-              onClick={onToggleUnits}
-              title="Switch engineering units (mm/kg vs in/lb)"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] bg-white dark:bg-[#12151C] text-slate-800 dark:text-slate-200 font-mono"
-            >
-              <Ruler className="w-3 h-3" aria-hidden="true" />
-              <span>{dimUnit}/{weightUnit}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleLanguage}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] bg-white dark:bg-[#12151C] text-slate-800 dark:text-slate-200"
-            >
-              <Languages className="w-3 h-3" aria-hidden="true" />
-              <span>{language === 'en' ? 'বাংলা' : 'EN'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label="Toggle color theme"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] bg-white dark:bg-[#12151C] text-slate-800 dark:text-slate-200"
-            >
-              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            </button>
-          </div>
-        </div>
-      </div>
-
       {/* Main Content */}
       <main id="main-content" className="flex-1">{children}</main>
 
-      {/* Footer on logo-matched clean surface */}
-      <footer className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] py-12 pb-24 md:pb-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 md:grid-cols-12 gap-8 text-xs text-slate-600 dark:text-slate-400">
-          <div className={`${footerCfg.showConcernsColumn !== false ? 'md:col-span-4' : 'md:col-span-5'} space-y-3`}>
-            <div className="py-1.5">
+      {/* Unique, Clean Architectural Footer */}
+      <footer className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] pt-14 pb-24 md:pb-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
+          {/* Top Editorial Brand & CTA Band */}
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-9 border-b border-[var(--border-subtle)]">
+            <div className="space-y-3 max-w-xl">
               <BrandLogo
                 variant="auto"
                 lightSrc={brandKit.logoFullLightUrl}
@@ -656,224 +585,154 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 brandText="MinMax Family"
                 imgClassName="h-9 w-auto"
               />
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                {language === 'bn' ? footerCfg.brandSummaryBn : footerCfg.brandSummaryEn}
+              </p>
             </div>
-            <p className="leading-relaxed">
-              {language === 'bn' ? footerCfg.brandSummaryBn : footerCfg.brandSummaryEn}
-            </p>
-            <div className="space-y-1 font-mono text-[11px] text-[var(--text-secondary)]">
-              <div>HQ: {companyProfile.hqAddress}</div>
-              {footerCfg.showPlantAddress !== false && <div>Plant: {companyProfile.factoryAddress}</div>}
-              <div>
-                WhatsApp: {waTarget.displayNumber} · {companyProfile.emails.info}
-              </div>
-            </div>
-            <div className="pt-2 space-y-1.5">
-              <div className="text-[11px] font-semibold text-[var(--text-primary)]">
-                {language === 'bn' ? 'অফিসিয়াল চ্যানেলসমূহ' : 'Official Channels'}
-              </div>
-              <SocialBrandLinks
-                linkedinUrl={companyProfile.socialUrls?.linkedin}
-                youtubeUrl={companyProfile.socialUrls?.youtube}
-                language={language}
-                variant="footer"
-              />
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => go('/consultation')}
+                className="px-4 py-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-canvas)] hover:bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-primary)] transition-colors whitespace-nowrap"
+              >
+                {language === 'bn' ? 'কনসাল্টেশন বুক করুন' : 'Book Consultation'}
+              </button>
+              <button
+                type="button"
+                onClick={() => go('/contact')}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-md text-xs font-semibold text-white hover:opacity-95 transition-opacity whitespace-nowrap"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <span>{language === 'bn' ? 'কোটেশন চান' : 'Request Quote'}</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              </button>
             </div>
           </div>
 
-          <div className={`${footerCfg.showConcernsColumn !== false ? 'md:col-span-2' : 'md:col-span-3'} space-y-2`}>
-            <div className="font-semibold text-slate-900 dark:text-slate-100">Systems &amp; Tools</div>
-            <ul className="space-y-1.5">
-              <li>
-                <a
-                  href="/solutions"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/solutions');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  Storage Solutions
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/engineering"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/engineering');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  Engineering &amp; Design
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/configurator"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/configurator');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  Rack Configurator
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/layout-planner"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/layout-planner');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  Warehouse Layout &amp; ROI
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/brochures"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/brochures');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  Download Brochure
-                </a>
-              </li>
-            </ul>
-          </div>
-
-          <div className={`${footerCfg.showConcernsColumn !== false ? 'md:col-span-3' : 'md:col-span-4'} space-y-2`}>
-            <div className="font-semibold text-slate-900 dark:text-slate-100">Company &amp; Support</div>
-            <ul className="space-y-1.5">
-              <li>
-                <a
-                  href="/company"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/company');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  Our Company &amp; Leadership
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/process"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/process');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  Manufacturing Process &amp; QC
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/case-studies"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/case-studies');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  Case Studies &amp; Projects
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/news"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/news');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  News, Updates &amp; Insights
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/consultation"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/consultation');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  Book a Consultation
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/complaints"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/complaints');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  Customer Complaints &amp; SLA
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/career"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go('/career');
-                  }}
-                  className="hover:text-[var(--brand-interactive)]"
-                >
-                  Careers ({companyProfile.emails.hr})
-                </a>
-              </li>
-            </ul>
-          </div>
-
-          {footerCfg.showConcernsColumn !== false && (
-            <div className="md:col-span-3 space-y-2">
-              <div className="font-semibold text-slate-900 dark:text-slate-100">MinMax Family Concerns</div>
-              <ul className="space-y-1.5">
-                {siteData.companies.map((c) => (
-                  <li key={c.id} className="flex items-center gap-1.5">
-                    <Globe className="w-3 h-3 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+          {/* Clean Hairline Directory Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-10 text-xs">
+            <div className="lg:col-span-3 space-y-3">
+              <h3 className="text-[12px] font-display font-bold text-[var(--text-primary)]">
+                {language === 'bn' ? 'সিস্টেম ও টুলস' : 'Systems & Tools'}
+              </h3>
+              <ul className="space-y-2 text-[var(--text-secondary)]">
+                {[
+                  { path: '/solutions', label: 'Storage Solutions' },
+                  { path: '/engineering', label: 'Engineering & Design' },
+                  { path: '/configurator', label: 'Rack Configurator' },
+                  { path: '/layout-planner', label: 'Layout & ROI Planner' },
+                  { path: '/brochures', label: 'Download Brochure' },
+                ].map((link) => (
+                  <li key={link.path}>
                     <a
-                      href="/concern"
+                      href={link.path}
                       onClick={(e) => {
                         e.preventDefault();
-                        go('/concern');
+                        go(link.path);
                       }}
-                      className="hover:text-[var(--brand-interactive)]"
+                      className="hover:text-[var(--brand-interactive)] transition-colors"
                     >
-                      {c.nameEn}
+                      {link.label}
                     </a>
                   </li>
                 ))}
-                <li className="pt-2">
-                  <a
-                    href="/dealer-inquiry"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      go('/dealer-inquiry');
-                    }}
-                    className="text-[var(--brand-interactive)] font-medium hover:underline"
-                  >
-                    Dealer / Export Inquiry
-                  </a>
-                </li>
               </ul>
             </div>
-          )}
-        </div>
 
-        {/* Prominent ISO 14001:2015 & ISO 45001:2018 Compliance Badges */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-8">
+            <div className="lg:col-span-3 space-y-3">
+              <h3 className="text-[12px] font-display font-bold text-[var(--text-primary)]">
+                {language === 'bn' ? 'প্রতিষ্ঠান ও সহায়তা' : 'Company & Support'}
+              </h3>
+              <ul className="space-y-2 text-[var(--text-secondary)]">
+                {[
+                  { path: '/company', label: 'Our Company & Leadership' },
+                  { path: '/process', label: 'Manufacturing Process & QC' },
+                  { path: '/case-studies', label: 'Case Studies & Projects' },
+                  { path: '/complaints', label: 'Consumer Care & SLA' },
+                  { path: '/career', label: 'Careers' },
+                ].map((link) => (
+                  <li key={link.path}>
+                    <a
+                      href={link.path}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        go(link.path);
+                      }}
+                      className="hover:text-[var(--brand-interactive)] transition-colors"
+                    >
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {footerCfg.showConcernsColumn !== false && (
+              <div className="lg:col-span-3 space-y-3">
+                <h3 className="text-[12px] font-display font-bold text-[var(--text-primary)]">
+                  {language === 'bn' ? 'মিনম্যাক্স ফ্যামিলি' : 'MinMax Family'}
+                </h3>
+                <ul className="space-y-2 text-[var(--text-secondary)]">
+                  {siteData.companies.map((c) => (
+                    <li key={c.id}>
+                      <a
+                        href="/concern"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          go('/concern');
+                        }}
+                        className="inline-flex items-center gap-2 hover:text-[var(--brand-interactive)] transition-colors"
+                      >
+                        <Globe className="w-3 h-3 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                        <span>{c.nameEn}</span>
+                      </a>
+                    </li>
+                  ))}
+                  <li className="pt-1">
+                    <a
+                      href="/dealer-inquiry"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        go('/dealer-inquiry');
+                      }}
+                      className="inline-flex items-center gap-1 text-[var(--brand-interactive)] font-semibold hover:underline"
+                    >
+                      <span>Dealer &amp; Export Inquiry</span>
+                      <ArrowRight className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    </a>
+                  </li>
+                </ul>
+              </div>
+            )}
+
+            <div className={`${footerCfg.showConcernsColumn !== false ? 'lg:col-span-3' : 'lg:col-span-6'} space-y-3`}>
+              <h3 className="text-[12px] font-display font-bold text-[var(--text-primary)]">
+                {language === 'bn' ? 'কার্যালয় ও কারখানা' : 'Offices & Manufacturing'}
+              </h3>
+              <div className="space-y-3 text-[var(--text-secondary)] leading-relaxed">
+                <div>
+                  <div className="font-medium text-[var(--text-primary)]">Uttara Corporate HQ</div>
+                  <div>{companyProfile.hqAddress}</div>
+                </div>
+                {footerCfg.showPlantAddress !== false && (
+                  <div>
+                    <div className="font-medium text-[var(--text-primary)]">Gazipur Steel Plant</div>
+                    <div>{companyProfile.factoryAddress}</div>
+                  </div>
+                )}
+                <div>
+                  <a
+                    href={`mailto:${companyProfile.emails.info}`}
+                    className="font-mono text-[11px] text-[var(--brand-interactive)] hover:underline"
+                  >
+                    {companyProfile.emails.info}
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ISO Compliance Badges */}
           <IsoFooterComplianceBadges
             language={language}
             onSelect={(std) => {
@@ -881,42 +740,61 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
               setIsoModalOpen(true);
             }}
           />
-        </div>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-6 pt-6 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-          <div data-testid="public-footer-copyright">{footerCfg.copyrightText}</div>
-          <div className="flex flex-wrap items-center gap-4">
-            {(() => {
-              const rawLegalNote = (language === 'bn' ? footerCfg.legalNoteBn : footerCfg.legalNoteEn)?.trim() || '';
-              const duplicatesPrivacy = /^(privacy\s*policy|গোপনীয়তা\s*নীতি)$/i.test(rawLegalNote);
-              return rawLegalNote && !duplicatesPrivacy ? <span>{rawLegalNote}</span> : null;
-            })()}
-            <a
-              href="/privacy-policy"
-              onClick={(e) => {
-                e.preventDefault();
-                go('/privacy-policy');
-              }}
-              className="hover:text-slate-900 dark:hover:text-slate-200"
-            >
-              Privacy Policy
-            </a>
-            <a
-              href="/terms"
-              onClick={(e) => {
-                e.preventDefault();
-                go('/terms');
-              }}
-              className="hover:text-[var(--text-primary)] transition-colors"
-            >
-              Terms &amp; Engineering Disclaimer
-            </a>
-            <SocialBrandLinks
-              linkedinUrl={companyProfile.socialUrls?.linkedin}
-              youtubeUrl={companyProfile.socialUrls?.youtube}
-              language={language}
-              variant="compact"
-            />
+          {/* Bottom Legal & Clean Display Preferences Row */}
+          <div className="pt-6 border-t border-[var(--border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs text-[var(--text-secondary)]">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-5">
+              <span data-testid="public-footer-copyright">{footerCfg.copyrightText}</span>
+              <div className="flex flex-wrap items-center gap-4">
+                <a
+                  href="/privacy-policy"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    go('/privacy-policy');
+                  }}
+                  className="hover:text-[var(--text-primary)] transition-colors"
+                >
+                  Privacy Policy
+                </a>
+                <a
+                  href="/terms"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    go('/terms');
+                  }}
+                  className="hover:text-[var(--text-primary)] transition-colors"
+                >
+                  Terms &amp; Disclaimer
+                </a>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 self-start lg:self-auto shrink-0">
+              <div
+                data-testid="footer-certified-label"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] whitespace-nowrap"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                <span>Certified</span>
+                <span className="text-[var(--text-secondary)] font-normal hidden sm:inline">
+                  · ISO 9001:2015 · 14001:2015 · 45001:2018
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label="Toggle color theme"
+                title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="h-8 w-8 inline-flex items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition-colors shrink-0"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                )}
+              </button>
+            </div>
           </div>
         </div>
       </footer>
@@ -933,7 +811,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       {/* Public Website Floating WhatsApp Widget (Middle Right) */}
       <div
         data-testid="floating-whatsapp-widget"
-        className="fixed right-1.5 sm:right-4 top-1/2 -translate-y-1/2 z-40 flex flex-col items-end gap-2 no-print"
+        className="fixed right-1.5 sm:right-4 top-1/2 -translate-y-1/2 z-40 flex flex-col items-end gap-2 no-print print:hidden"
       >
         {whatsappOpen && (
           <div
@@ -985,24 +863,43 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
           </div>
         )}
 
-        <button
-          type="button"
-          data-testid="floating-whatsapp-btn"
-          aria-expanded={whatsappOpen}
-          aria-label={`WhatsApp Chat or Call ${waTarget.displayNumber}`}
-          title={`WhatsApp ${waTarget.displayNumber}`}
-          onClick={() => setWhatsappOpen((prev) => !prev)}
-          className="h-10 w-10 sm:h-12 sm:w-12 rounded-full bg-[#15803D] hover:bg-[#166534] text-white shadow-xl border border-emerald-400/40 flex items-center justify-center transition-transform duration-150 hover:scale-105"
-        >
-          <MessageCircle className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
-        </button>
+        <div className="relative flex items-center justify-center">
+          {!whatsappOpen && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full border-2 border-emerald-400/75 bg-emerald-500/20 mm-wa-ring-1"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full border border-emerald-400/60 bg-emerald-500/10 mm-wa-ring-2"
+              />
+            </>
+          )}
+          <button
+            type="button"
+            data-testid="floating-whatsapp-btn"
+            aria-expanded={whatsappOpen}
+            aria-label={`WhatsApp Chat or Call ${waTarget.displayNumber}`}
+            title={`WhatsApp ${waTarget.displayNumber}`}
+            onClick={() => setWhatsappOpen((prev) => !prev)}
+            className={`relative z-10 h-10 w-10 sm:h-12 sm:w-12 rounded-full bg-[#15803D] hover:bg-[#166534] text-white shadow-xl border border-emerald-400/50 flex items-center justify-center transition-transform duration-150 hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
+              whatsappOpen ? '' : 'mm-wa-float-btn'
+            }`}
+          >
+            <MessageCircle
+              className={`w-5 h-5 sm:w-6 sm:h-6 ${whatsappOpen ? '' : 'mm-wa-icon-nudge'}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
       </div>
 
       {/* Right-Side Scroll Up / Down Control */}
       <ScrollUpDownControl routeKey={currentPath} />
 
       {/* Mobile Sticky Bottom Thumb-Friendly CTA Bar */}
-      <div className="fixed bottom-0 inset-x-0 z-40 md:hidden border-t border-[var(--border-subtle)] bg-white/95 dark:bg-[#12151C]/95 backdrop-blur-sm px-3 py-2 grid grid-cols-3 gap-2 text-xs font-semibold">
+      <div className="fixed bottom-0 inset-x-0 z-40 md:hidden print:hidden border-t border-[var(--border-subtle)] bg-white/95 dark:bg-[#12151C]/95 backdrop-blur-sm px-3 py-2 grid grid-cols-3 gap-2 text-xs font-semibold">
         <a
           href={waTarget.telUrl}
           className="inline-flex items-center justify-center gap-1.5 py-2 rounded border border-[var(--border-subtle)] text-slate-900 dark:text-slate-100"
@@ -1034,7 +931,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
         <div
           role="region"
           aria-label="Cookie Consent"
-          className="fixed bottom-[60px] md:bottom-6 right-3 sm:right-4 md:right-20 left-3 sm:left-4 md:left-auto md:max-w-md z-40 rounded-lg border border-[var(--border-subtle)] bg-white dark:bg-[#181C26] shadow-2xl p-3.5 sm:p-4 text-xs space-y-2.5"
+          className="fixed bottom-[60px] md:bottom-6 right-3 sm:right-4 md:right-20 left-3 sm:left-4 md:left-auto md:max-w-md z-40 print:hidden rounded-lg border border-[var(--border-subtle)] bg-white dark:bg-[#181C26] shadow-2xl p-3.5 sm:p-4 text-xs space-y-2.5"
         >
           <div className="font-semibold text-slate-900 dark:text-slate-100">
             Privacy &amp; Cookie Preference
@@ -1171,17 +1068,37 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                onEnterErp();
-              }}
-              className="w-full py-2.5 rounded text-white text-xs font-semibold"
-              style={{ backgroundColor: 'var(--brand-primary)' }}
-            >
-              {copy.publicNav.erpPortal}
-            </button>
+            <div className="space-y-2.5 pt-3 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                  <span>Certified</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  className="h-8 inline-flex items-center justify-center gap-1 px-2.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)]"
+                >
+                  {theme === 'dark' ? (
+                    <Sun className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Moon className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onEnterErp();
+                }}
+                className="w-full py-2.5 rounded text-white text-xs font-semibold"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                {copy.publicNav.erpPortal}
+              </button>
+            </div>
           </div>
         </div>
       )}
