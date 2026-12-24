@@ -10,6 +10,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import { DimensionUnit, Language, ProductItem, PublicSitePayload, WeightUnit } from '../../core/types';
+import { resolveProductPhotoUrl } from '../../core/productMedia';
 
 interface PublicCatalogProps {
   siteData: PublicSitePayload;
@@ -147,12 +148,18 @@ export const PublicCatalog: React.FC<PublicCatalogProps> = ({
                 </div>
               </div>
 
-              {selectedProduct.imageUrl ? (
-                <img
-                  src={selectedProduct.imageUrl}
-                  alt={selectedProduct.imageAlt}
-                  className="w-full h-72 object-cover rounded mt-3"
-                />
+              {resolveProductPhotoUrl(selectedProduct.slug, selectedProduct.imageUrl) ? (
+                <div className="aspect-[4/3] w-full overflow-hidden rounded-2xl mt-3 bg-zinc-100 dark:bg-zinc-900">
+                  <img
+                    src={resolveProductPhotoUrl(selectedProduct.slug, selectedProduct.imageUrl) as string}
+                    alt={selectedProduct.imageAlt}
+                    width={1200}
+                    height={896}
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover object-center"
+                  />
+                </div>
               ) : (
                 <div className="mt-3 rounded bg-zinc-50 dark:bg-zinc-900/70 p-4">
                   <svg
@@ -465,15 +472,26 @@ export const PublicCatalog: React.FC<PublicCatalogProps> = ({
 
       {/* Product Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredProducts.map((prod) => (
+        {filteredProducts.map((prod) => {
+          const cardImageUrl = resolveProductPhotoUrl(prod.slug, prod.imageUrl);
+          return (
           <article
             key={prod.id}
-            className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] overflow-hidden flex flex-col justify-between"
+            className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] overflow-hidden flex flex-col justify-between transition-all duration-300 hover:shadow-md hover:border-[var(--brand-interactive)]/50"
           >
             <div>
-              <div className="aspect-[16/9] bg-zinc-100 dark:bg-zinc-900 flex items-center justify-center overflow-hidden">
-                {prod.imageUrl ? (
-                  <img src={prod.imageUrl} alt={prod.imageAlt} width={640} height={360} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+              <div className="aspect-[4/3] bg-zinc-100 dark:bg-zinc-900 flex items-center justify-center overflow-hidden border-b border-zinc-200 dark:border-zinc-800">
+                {cardImageUrl ? (
+                  <img
+                    src={cardImageUrl}
+                    alt={prod.imageAlt}
+                    width={1200}
+                    height={896}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover object-center"
+                  />
                 ) : (
                   <div className="text-center p-4 text-xs text-zinc-500 space-y-1">
                     <Layers className="w-6 h-6 mx-auto text-zinc-400" aria-hidden="true" />
@@ -517,7 +535,8 @@ export const PublicCatalog: React.FC<PublicCatalogProps> = ({
               </button>
             </div>
           </article>
-        ))}
+          );
+        })}
       </div>
 
       {/* Which Rack is Right for Me? Selector Widget */}

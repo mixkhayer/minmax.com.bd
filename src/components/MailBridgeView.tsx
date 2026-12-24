@@ -1,31 +1,53 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   CheckCircle2,
+  Clock,
   Copy,
+  CornerUpLeft,
+  Download,
+  Eye,
   FileText,
   KeyRound,
   Mail,
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
+  TrendingUp,
+  Upload,
   X,
 } from 'lucide-react';
 import { Language } from '../core/types';
 import {
+  applyTemplateUsageIncrement,
+  buildCannedTemplateExportBundle,
+  buildDefaultTemplatePreviewValues,
   CANNED_TEMPLATE_CATEGORY_LABELS,
   CannedEmailTemplate,
   CannedTemplateCategory,
+  computeCannedTemplateStats,
   extractTemplateVariables,
+  filterAndSortCannedTemplates,
+  formatRelativeUsageTime,
+  interpolateTemplateText,
   MailBridgeProvider,
   MAX_CANNED_TEMPLATES,
+  parseAndValidateCannedTemplateImportJson,
+  renderTemplatePreviewSegments,
   sanitizePlainSignatureText,
   sanitizeSignatureHtml,
+  TemplateSortKey,
+  TemplateUsageAction,
 } from '../core/mailBridge';
+import { buildQuickReplyContent, sanitizePlainText } from '../core/offlineAuth';
+import { enqueueMutation } from '../lib/offlineAuthCache';
 import {
   ErpBootstrapPayload,
   MailBridgeMePayload,
@@ -83,6 +105,7 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
   const [templates, setTemplates] = useState<CannedEmailTemplate[]>([]);
   const [templateFilter, setTemplateFilter] = useState<'all' | CannedTemplateCategory>('all');
   const [templateSearch, setTemplateSearch] = useState('');
+  const [templateSort, setTemplateSort] = useState<TemplateSortKey>('recent');
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [tplName, setTplName] = useState('');
   const [tplCategory, setTplCategory] = useState<CannedTemplateCategory>('sales_rfq');
@@ -90,6 +113,41 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
   const [tplBody, setTplBody] = useState('');
   const [tplSaving, setTplSaving] = useState(false);
   const [copiedTplId, setCopiedTplId] = useState<string | null>(null);
+
+  // Active Quick-Reply Compose View state
+  const [composeTo, setComposeTo] = useState('');
+  const [composeSubject, setComposeSubject] = useState('');
+  const [composeBody, setComposeBody] = useState('');
+  const [composeIncludeSig, setComposeIncludeSig] = useState(true);
+  const [composeSourceName, setComposeSourceName] = useState<string | null>(null);
+  const [composeSubmitting, setComposeSubmitting] = useState(false);
+  const composeCardRef = useRef<HTMLDivElement | null>(null);
+
+  // Rich Live Template Preview Modal state
+  const [previewTemplate, setPreviewTemplate] = useState<CannedEmailTemplate | null>(null);
+  const [previewVars, setPreviewVars] = useState<Record<string, string>>({});
+  const [previewHighlightVars, setPreviewHighlightVars] = useState(true);
+  const [previewIncludeSig, setPreviewIncludeSig] = useState(true);
+  const [previewCopied, setPreviewCopied] = useState(false);
+
+  // JSON Export / Import Modal state
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importRawJson, setImportRawJson] = useState('');
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [importing, setImporting] = useState(false);
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!previewTemplate && !importModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewTemplate(null);
+        setImportModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewTemplate, importModalOpen]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -179,26 +237,112 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
     }
   };
 
+  const trackTemplateUse = useCallback((tplId: string, action: TemplateUsageAction) => {
+    const nowIso = new Date().toISOString();
+    setTemplates((prev) =>
+      prev.map((t) => (t.id === tplId ? applyTemplateUsageIncrement(t, action, nowIso) : t)),
+    );
+    storageService
+      .recordMailBridgeTemplateUse(tplId, action)
+      .then((res) => {
+        setTemplates((prev) =>
+          prev.map((t) => (t.id === res.template.id ? res.template : t)),
+        );
+      })
+      .catch(() => {
+        // Optimistic count remains visible for this session if offline
+      });
+  }, []);
+
   const handleCopyTemplate = (tpl: CannedEmailTemplate) => {
     const content = `Subject: ${tpl.subject}\n\n${tpl.body}`;
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(content).then(() => {
         setCopiedTplId(tpl.id);
+        trackTemplateUse(tpl.id, 'copy');
         setTimeout(() => setCopiedTplId(null), 1800);
       }).catch(() => {});
     }
   };
 
-  const filteredTemplates = templates.filter((tpl) => {
-    const matchesCat = templateFilter === 'all' || tpl.category === templateFilter;
-    const q = templateSearch.trim().toLowerCase();
-    const matchesQuery =
-      !q ||
-      tpl.name.toLowerCase().includes(q) ||
-      tpl.subject.toLowerCase().includes(q) ||
-      tpl.body.toLowerCase().includes(q);
-    return matchesCat && matchesQuery;
-  });
+  const templateStats = useMemo(() => computeCannedTemplateStats(templates), [templates]);
+
+  const filteredTemplates = useMemo(
+    () =>
+      filterAndSortCannedTemplates(templates, {
+        category: templateFilter,
+        query: templateSearch,
+        sortBy: templateSort,
+      }),
+    [templates, templateFilter, templateSearch, templateSort],
+  );
+
+  const hasTemplateFilters = templateFilter !== 'all' || templateSearch.trim().length > 0;
+
+  const importPreview = useMemo(() => {
+    if (!importRawJson.trim()) return null;
+    return parseAndValidateCannedTemplateImportJson(importRawJson);
+  }, [importRawJson]);
+
+  const handleExportTemplatesJson = () => {
+    if (templates.length === 0) return;
+    const bundle = buildCannedTemplateExportBundle(templates);
+    const json = JSON.stringify(bundle, null, 2);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const datePart = new Date().toISOString().slice(0, 10);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `minmax-mail-templates-${datePart}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setNotice(`Exported ${templates.length} canned template${templates.length === 1 ? '' : 's'} to JSON.`);
+  };
+
+  const handleImportFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 512_000) {
+      setError('Selected JSON file exceeds the 512 KB limit.');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setImportRawJson(String(reader.result || ''));
+      setError(null);
+    };
+    reader.onerror = () => setError('Unable to read the selected JSON file.');
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleConfirmImportTemplates = async () => {
+    if (!importPreview || !importPreview.ok) return;
+    setImporting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await storageService.importMailBridgeTemplates({
+        rawJson: importRawJson,
+        mode: importMode,
+      });
+      setTemplates(res.templates);
+      setImportModalOpen(false);
+      setImportRawJson('');
+      setNotice(
+        `JSON import complete (${res.mode}): ${res.importedCount} added, ${res.updatedCount} updated${
+          res.skippedCount > 0 ? `, ${res.skippedCount} skipped (limit)` : ''
+        }.`,
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Unable to import canned email templates.');
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const detectedDraftVars = extractTemplateVariables(`${tplSubject}\n${tplBody}`);
 
@@ -301,6 +445,124 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
           .replace(/<[^>]+>/g, '')
           .trim()
       : sanitizePlainSignatureText(signatureText);
+
+  const handleOpenTemplatePreview = (tpl: CannedEmailTemplate) => {
+    const vars = Array.from(
+      new Set([
+        ...tpl.variables,
+        ...extractTemplateVariables(`${tpl.subject}\n${tpl.body}`),
+      ]),
+    );
+    setPreviewVars(buildDefaultTemplatePreviewValues(vars));
+    setPreviewIncludeSig(composeIncludeSig);
+    setPreviewCopied(false);
+    setPreviewTemplate(tpl);
+  };
+
+  const handleInsertResolvedPreview = () => {
+    if (!previewTemplate) return;
+    const resolvedSubject = interpolateTemplateText(previewTemplate.subject, previewVars);
+    const resolvedBody = interpolateTemplateText(previewTemplate.body, previewVars);
+    const built = buildQuickReplyContent({
+      templateSubject: resolvedSubject,
+      templateBody: resolvedBody,
+      includeSignature: previewIncludeSig,
+      signatureText: safeSignaturePreviewLines,
+    });
+    setComposeSubject(built.subject);
+    setComposeBody(built.body);
+    setComposeIncludeSig(previewIncludeSig);
+    setComposeSourceName(previewTemplate.name);
+    trackTemplateUse(previewTemplate.id, 'preview_insert');
+    setNotice(`Inserted formatted "${previewTemplate.name}" into active compose view.`);
+    setPreviewTemplate(null);
+    setTimeout(() => {
+      composeCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 40);
+  };
+
+  const handleCopyResolvedPreview = async () => {
+    if (!previewTemplate) return;
+    const resolvedSubject = interpolateTemplateText(previewTemplate.subject, previewVars);
+    const resolvedBody = interpolateTemplateText(previewTemplate.body, previewVars);
+    const built = buildQuickReplyContent({
+      templateSubject: resolvedSubject,
+      templateBody: resolvedBody,
+      includeSignature: previewIncludeSig,
+      signatureText: safeSignaturePreviewLines,
+    });
+    const text = `Subject: ${built.subject}\n\n${built.body}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setPreviewCopied(true);
+      trackTemplateUse(previewTemplate.id, 'copy');
+      setTimeout(() => setPreviewCopied(false), 1800);
+    } catch {
+      setError('Clipboard copy unavailable in this browser context.');
+    }
+  };
+
+  const handleQuickReplyInsert = (tpl: CannedEmailTemplate) => {
+    const built = buildQuickReplyContent({
+      templateSubject: tpl.subject,
+      templateBody: tpl.body,
+      includeSignature: composeIncludeSig,
+      signatureText: safeSignaturePreviewLines,
+    });
+    setComposeSubject(built.subject);
+    setComposeBody(built.body);
+    setComposeSourceName(tpl.name);
+    trackTemplateUse(tpl.id, 'quick_reply');
+    setNotice(`Inserted "${tpl.name}" into active compose view.`);
+    setTimeout(() => {
+      composeCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 40);
+  };
+
+  const handleQueueComposeDraft = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const to = sanitizePlainText(composeTo, 180);
+    const subject = sanitizePlainText(composeSubject, 200);
+    const body = sanitizePlainText(composeBody, 3800);
+    if (!subject || !body) {
+      setError('Enter both a subject and message body before queuing a reply draft.');
+      return;
+    }
+    setComposeSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const mutation = await enqueueMutation({
+        kind: 'mail_draft',
+        label: `Reply Draft: ${subject}`,
+        payload: {
+          to,
+          subject,
+          body,
+          fromEmail: officialEmail || payload?.account?.officialEmail || '',
+          templateName: composeSourceName || undefined,
+        },
+      });
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        const res = await storageService.replayOfflineMutation(mutation);
+        if (res.status === 'SYNCED') {
+          setNotice(`Reply draft "${subject}" logged securely to the Mail Bridge audit trail.`);
+        } else {
+          setNotice(`Saved Offline (Pending Sync) — "${subject}" will sync automatically on reconnect.`);
+        }
+      } else {
+        setNotice(`Saved Offline (Pending Sync) — "${subject}" queued for auto-sync.`);
+      }
+      setComposeTo('');
+      setComposeSubject('');
+      setComposeBody('');
+      setComposeSourceName(null);
+    } catch (err) {
+      setError((err as Error).message || 'Could not queue reply draft.');
+    } finally {
+      setComposeSubmitting(false);
+    }
+  };
 
   const pendingDrafts = (payload?.draftTasks || []).filter(
     (d) => d.status === 'draft_pending_confirmation'
@@ -736,9 +998,33 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
               <code className="font-mono">{'{{quote_no}}'}</code>. Strictly scoped to your mailbox owner profile.
             </p>
           </div>
-          <span className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
-            {templates.length} / {MAX_CANNED_TEMPLATES} Saved
-          </span>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums mr-1">
+              {templates.length} / {MAX_CANNED_TEMPLATES} Saved
+            </span>
+            <button
+              type="button"
+              data-testid="export-templates-json-btn"
+              disabled={templates.length === 0}
+              onClick={handleExportTemplatesJson}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-interactive)] hover:bg-[var(--surface-card)] transition disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
+              <span>Export JSON</span>
+            </button>
+            <button
+              type="button"
+              data-testid="import-templates-json-btn"
+              onClick={() => {
+                setError(null);
+                setImportModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--brand-interactive)]/40 bg-[var(--brand-interactive)]/10 text-xs font-semibold text-[var(--brand-interactive)] hover:bg-[var(--brand-interactive)]/20 transition cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Import JSON</span>
+            </button>
+          </div>
         </div>
 
         <form
@@ -839,45 +1125,149 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
           </div>
         </form>
 
-        {/* Filter & Search Bar */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setTemplateFilter('all')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                templateFilter === 'all'
-                  ? 'border-[var(--brand-interactive)] bg-[var(--brand-interactive)] text-white'
-                  : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
-              }`}
-            >
-              All ({templates.length})
-            </button>
-            {(Object.keys(CANNED_TEMPLATE_CATEGORY_LABELS) as CannedTemplateCategory[]).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setTemplateFilter(cat)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                  templateFilter === cat
-                    ? 'border-[var(--brand-interactive)] bg-[var(--brand-interactive)] text-white'
-                    : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'
-                }`}
+        {/* Template Usage Statistics Summary Strip */}
+        <div
+          data-testid="template-usage-summary"
+          className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+        >
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                Total Insertions
+              </div>
+              <div className="text-xl font-bold text-[var(--text-primary)] tabular-nums mt-0.5">
+                {templateStats.totalInsertions}
+              </div>
+            </div>
+            <span className="w-9 h-9 rounded-xl bg-[var(--brand-interactive)]/10 text-[var(--brand-interactive)] flex items-center justify-center shrink-0">
+              <CornerUpLeft className="w-4 h-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-3 flex items-center justify-between gap-3 min-w-0">
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                Most Used Template
+              </div>
+              <div className="text-sm font-bold text-[var(--text-primary)] truncate mt-1">
+                {templateStats.mostUsedTemplateName
+                  ? `${templateStats.mostUsedTemplateName} (${templateStats.maxUsageCount})`
+                  : 'No insertions yet'}
+              </div>
+            </div>
+            <span className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <TrendingUp className="w-4 h-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                Clipboard Copies
+              </div>
+              <div className="text-xl font-bold text-[var(--text-primary)] tabular-nums mt-0.5">
+                {templateStats.totalCopies}
+              </div>
+            </div>
+            <span className="w-9 h-9 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+              <Copy className="w-4 h-4" aria-hidden="true" />
+            </span>
+          </div>
+        </div>
+
+        {/* Quick-Search Filter Bar */}
+        <div
+          data-testid="template-quick-search-bar"
+          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3.5 space-y-3"
+        >
+          <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+            <div className="relative flex-1 min-w-0">
+              <Search
+                className="w-4 h-4 text-[var(--text-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="Quick search canned email templates"
+                data-testid="template-search-input"
+                value={templateSearch}
+                onChange={(e) => setTemplateSearch(e.target.value)}
+                placeholder="Quick search by keyword, category, subject, body, or {{variable}}…"
+                className="w-full pl-9 pr-8 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-interactive)]"
+              />
+              {templateSearch && (
+                <button
+                  type="button"
+                  aria-label="Clear search query"
+                  onClick={() => setTemplateSearch('')}
+                  className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <label className="sr-only" htmlFor="template-sort-select">
+                Sort templates
+              </label>
+              <select
+                id="template-sort-select"
+                aria-label="Sort templates"
+                data-testid="template-sort-select"
+                value={templateSort}
+                onChange={(e) => setTemplateSort(e.target.value as TemplateSortKey)}
+                className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-medium text-[var(--text-primary)]"
               >
-                {CANNED_TEMPLATE_CATEGORY_LABELS[cat]}
-              </button>
-            ))}
+                <option value="recent">Sort: Most Recent</option>
+                <option value="most_used">Sort: Most Used</option>
+                <option value="name">Sort: Name (A–Z)</option>
+              </select>
+
+              {hasTemplateFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTemplateFilter('all');
+                    setTemplateSearch('');
+                  }}
+                  className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="relative md:w-64">
-            <Search className="w-3.5 h-3.5 text-[var(--text-secondary)] absolute left-3 top-2.5" aria-hidden="true" />
-            <input
-              type="text"
-              value={templateSearch}
-              onChange={(e) => setTemplateSearch(e.target.value)}
-              placeholder="Search templates…"
-              className="w-full pl-8 pr-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs text-[var(--text-primary)]"
-            />
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTemplateFilter('all')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition tabular-nums cursor-pointer ${
+                  templateFilter === 'all'
+                    ? 'border-[var(--brand-interactive)] bg-[var(--brand-interactive)] text-white'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                All ({templates.length})
+              </button>
+              {(Object.keys(CANNED_TEMPLATE_CATEGORY_LABELS) as CannedTemplateCategory[]).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setTemplateFilter(cat)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition tabular-nums cursor-pointer ${
+                    templateFilter === cat
+                      ? 'border-[var(--brand-interactive)] bg-[var(--brand-interactive)] text-white'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {CANNED_TEMPLATE_CATEGORY_LABELS[cat]} ({templateStats.categoryCounts[cat] || 0})
+                </button>
+              ))}
+            </div>
+            <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
+              Showing {filteredTemplates.length} of {templates.length}
+            </span>
           </div>
         </div>
 
@@ -885,85 +1275,698 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
           <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-secondary)]">
             {templates.length === 0
               ? 'No canned email templates saved yet. Create your first reusable response above.'
-              : 'No templates match your current filter or search.'}
+              : 'No templates match your current keyword or category filter.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredTemplates.map((tpl) => (
-              <div
-                key={tpl.id}
-                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-4 flex flex-col justify-between gap-3"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-[var(--text-primary)] truncate">
-                        {tpl.name}
+            {filteredTemplates.map((tpl) => {
+              const usageCount = Math.max(0, Number(tpl.usageCount) || 0);
+              const quickReplyCount = Math.max(0, Number(tpl.quickReplyCount) || 0);
+              const previewInsertCount = Math.max(0, Number(tpl.previewInsertCount) || 0);
+              const copyCount = Math.max(0, Number(tpl.copyCount) || 0);
+              const isTopUsed =
+                usageCount > 0 && templateStats.mostUsedTemplateId === tpl.id;
+              const freqPct =
+                templateStats.maxUsageCount > 0
+                  ? Math.round((usageCount / templateStats.maxUsageCount) * 100)
+                  : 0;
+
+              return (
+                <div
+                  key={tpl.id}
+                  data-testid={`template-card-${tpl.id}`}
+                  className="group relative rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-4 flex flex-col justify-between gap-3 transition-all duration-300 ease-out hover:scale-[1.02] hover:border-[var(--brand-interactive)] hover:ring-1 hover:ring-[var(--brand-interactive)]/30 hover:bg-[var(--surface-card)] hover:shadow-lg will-change-transform"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="text-sm font-bold text-[var(--text-primary)] group-hover:text-[var(--brand-interactive)] transition-colors duration-200 truncate">
+                            {tpl.name}
+                          </div>
+                          {isTopUsed && (
+                            <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400 shrink-0">
+                              Top Used
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-medium text-[var(--brand-interactive)]">
+                          {CANNED_TEMPLATE_CATEGORY_LABELS[tpl.category]}
+                        </div>
                       </div>
-                      <div className="text-[11px] font-medium text-[var(--brand-interactive)]">
-                        {CANNED_TEMPLATE_CATEGORY_LABELS[tpl.category]}
+                      <span className="text-[10px] font-mono text-[var(--text-secondary)] tabular-nums shrink-0">
+                        {new Date(tpl.updatedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                      Subject: {tpl.subject}
+                    </div>
+                    <pre className="whitespace-pre-wrap font-sans text-xs text-[var(--text-secondary)] bg-[var(--surface-card)] border border-[var(--border-subtle)] group-hover:border-[var(--brand-interactive)]/30 rounded-xl p-3 line-clamp-4 transition-colors duration-200">
+                      {tpl.body}
+                    </pre>
+                    {tpl.variables.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {tpl.variables.map((v) => (
+                          <span
+                            key={v}
+                            className="px-2 py-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] font-mono text-[10px] text-[var(--text-secondary)]"
+                          >
+                            {`{{${v}}}`}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Usage Statistics & Insertion Frequency Strip */}
+                    <div
+                      data-testid={`template-stats-${tpl.id}`}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/80 px-3 py-2 space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)] tabular-nums">
+                          <BarChart3 className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                          <span>
+                            {usageCount} {usageCount === 1 ? 'insertion' : 'insertions'}
+                          </span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[var(--text-secondary)] tabular-nums">
+                          <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>{formatRelativeUsageTime(tpl.lastUsedAt)}</span>
+                        </span>
+                      </div>
+                      <div
+                        className="h-1.5 w-full rounded-full bg-[var(--surface-elevated)] overflow-hidden"
+                        aria-hidden="true"
+                      >
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            isTopUsed ? 'bg-emerald-500' : 'bg-[var(--brand-interactive)]'
+                          }`}
+                          style={{ width: `${freqPct}%` }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] font-mono text-[var(--text-secondary)] tabular-nums">
+                        <span>Quick Reply: {quickReplyCount}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Preview: {previewInsertCount}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Copies: {copyCount}</span>
                       </div>
                     </div>
-                    <span className="text-[10px] font-mono text-[var(--text-secondary)] tabular-nums shrink-0">
-                      {new Date(tpl.updatedAt).toLocaleDateString()}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenTemplatePreview(tpl)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--brand-interactive)]/40 bg-[var(--brand-interactive)]/10 text-[var(--brand-interactive)] text-xs font-semibold hover:bg-[var(--brand-interactive)]/20 transition cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Preview</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickReplyInsert(tpl)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--brand-interactive)] text-white text-xs font-semibold hover:opacity-90 transition cursor-pointer"
+                    >
+                      <CornerUpLeft className="w-3.5 h-3.5" />
+                      <span>Quick Reply</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyTemplate(tpl)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-canvas)]"
+                    >
+                      {copiedTplId === tpl.id ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{copiedTplId === tpl.id ? 'Copied' : 'Copy'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleEditTemplate(tpl)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-canvas)]"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === `del-tpl-${tpl.id}`}
+                      onClick={() => void handleDeleteTemplate(tpl.id)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-semibold hover:bg-rose-500/20 disabled:opacity-60"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Active Quick-Reply Compose View */}
+      <div
+        ref={composeCardRef}
+        className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <Mail className="w-4 h-4 text-[var(--brand-interactive)]" />
+              Active Compose View
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Click Quick Reply on any template above to populate subject and message body. Drafts queue offline automatically if disconnected.
+            </p>
+          </div>
+          {composeSourceName && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-[var(--brand-interactive)]/30 bg-[var(--brand-interactive)]/10 text-[11px] font-semibold text-[var(--brand-interactive)] self-start">
+              Template: {composeSourceName}
+            </span>
+          )}
+        </div>
+
+        <form onSubmit={handleQueueComposeDraft} className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)] mb-1">
+                Recipient Email (Optional Draft)
+              </label>
+              <input
+                type="email"
+                value={composeTo}
+                onChange={(e) => setComposeTo(e.target.value)}
+                placeholder="client@company.com"
+                className="w-full px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-sm text-[var(--text-primary)]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)] mb-1">
+                Subject
+              </label>
+              <input
+                type="text"
+                value={composeSubject}
+                onChange={(e) => setComposeSubject(e.target.value)}
+                placeholder="Re: Storage Rack Quotation & Delivery Schedule"
+                className="w-full px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-sm text-[var(--text-primary)]"
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)] mb-1">
+              Message Body
+            </label>
+            <textarea
+              rows={5}
+              value={composeBody}
+              onChange={(e) => setComposeBody(e.target.value)}
+              placeholder="Select a template using Quick Reply or write your response here…"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-sm text-[var(--text-primary)] font-sans"
+              required
+            />
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={composeIncludeSig}
+                onChange={(e) => setComposeIncludeSig(e.target.checked)}
+                className="rounded border-[var(--border-subtle)]"
+              />
+              Append sanitized email signature when inserting template
+            </label>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setComposeTo('');
+                  setComposeSubject('');
+                  setComposeBody('');
+                  setComposeSourceName(null);
+                }}
+                className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                Clear
+              </button>
+              <button
+                type="submit"
+                disabled={composeSubmitting}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-interactive)] text-white text-xs font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{composeSubmitting ? 'Queuing…' : 'Save Draft / Queue Reply'}</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      {/* Rich Live Template Preview Modal */}
+      {previewTemplate && (() => {
+        const previewVarNames = Array.from(
+          new Set([
+            ...previewTemplate.variables,
+            ...extractTemplateVariables(`${previewTemplate.subject}\n${previewTemplate.body}`),
+          ]),
+        );
+        const subjectSegments = renderTemplatePreviewSegments(previewTemplate.subject, previewVars);
+        const bodySegments = renderTemplatePreviewSegments(previewTemplate.body, previewVars);
+        const unresolvedCount = [...subjectSegments, ...bodySegments].filter(
+          (s) => s.kind === 'missing',
+        ).length;
+
+        const renderSegmentsSafe = (segments: ReturnType<typeof renderTemplatePreviewSegments>) =>
+          segments.map((seg, i) => {
+            if (seg.kind === 'text') return <React.Fragment key={i}>{seg.text}</React.Fragment>;
+            if (seg.kind === 'missing') {
+              return (
+                <mark
+                  key={i}
+                  className="px-1.5 py-0.5 mx-0.5 rounded-md bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/40 font-mono text-[11px]"
+                  title={`Unresolved placeholder: ${seg.variable}`}
+                >
+                  {seg.text}
+                </mark>
+              );
+            }
+            if (!previewHighlightVars) {
+              return <React.Fragment key={i}>{seg.text}</React.Fragment>;
+            }
+            return (
+              <mark
+                key={i}
+                className="px-1.5 py-0.5 mx-0.5 rounded-md bg-sky-500/15 text-sky-900 dark:text-sky-200 border border-sky-500/30 font-semibold"
+                title={`Variable: {{${seg.variable}}}`}
+              >
+                {seg.text}
+              </mark>
+            );
+          });
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Live preview for ${previewTemplate.name}`}
+            data-testid="template-preview-modal"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 overflow-y-auto print:hidden"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setPreviewTemplate(null);
+            }}
+          >
+            <div className="w-full max-w-4xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl overflow-hidden my-auto">
+              {/* Modal Header */}
+              <div className="flex items-start justify-between gap-4 px-5 sm:px-6 py-4 border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)]">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[var(--brand-interactive)]">
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Live Template &amp; Variable Preview</span>
+                    <span className="text-[var(--text-secondary)]">·</span>
+                    <span className="text-[var(--text-secondary)]">
+                      {CANNED_TEMPLATE_CATEGORY_LABELS[previewTemplate.category]}
                     </span>
                   </div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                    Subject: {tpl.subject}
+                  <h3 className="text-lg font-bold text-[var(--text-primary)] truncate">
+                    {previewTemplate.name}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewTemplate(null)}
+                  aria-label="Close template preview"
+                  className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body Grid */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-subtle)]">
+                {/* Left Column: Variable Controls */}
+                <div className="lg:col-span-5 p-5 space-y-4 bg-[var(--surface-canvas)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wide text-[var(--text-primary)]">
+                        Template Variables ({previewVarNames.length})
+                      </h4>
+                      <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                        Edit sample values to inspect formatting live.
+                      </p>
+                    </div>
+                    {previewVarNames.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewVars(buildDefaultTemplatePreviewValues(previewVarNames))
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset</span>
+                      </button>
+                    )}
                   </div>
-                  <pre className="whitespace-pre-wrap font-sans text-xs text-[var(--text-secondary)] bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-3 line-clamp-4">
-                    {tpl.body}
-                  </pre>
-                  {tpl.variables.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {tpl.variables.map((v) => (
-                        <span
-                          key={v}
-                          className="px-2 py-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] font-mono text-[10px] text-[var(--text-secondary)]"
-                        >
-                          {`{{${v}}}`}
-                        </span>
-                      ))}
+
+                  {previewVarNames.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-4 text-xs text-[var(--text-secondary)]">
+                      This template has no dynamic <code className="font-mono">{'{{variable}}'}</code> placeholders.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {previewVarNames.map((varName) => {
+                        const isEmpty = !String(previewVars[varName] ?? '').trim();
+                        return (
+                          <label key={varName} className="block space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] font-semibold text-[var(--text-primary)]">
+                                {`{{${varName}}}`}
+                              </span>
+                              <span
+                                className={`text-[10px] font-semibold ${
+                                  isEmpty
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-emerald-600 dark:text-emerald-400'
+                                }`}
+                              >
+                                {isEmpty ? 'Missing value' : 'Formatted'}
+                              </span>
+                            </div>
+                            <input
+                              type="text"
+                              value={previewVars[varName] ?? ''}
+                              onChange={(e) =>
+                                setPreviewVars((prev) => ({
+                                  ...prev,
+                                  [varName]: e.target.value,
+                                }))
+                              }
+                              placeholder={`Enter sample ${varName}…`}
+                              className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-interactive)]"
+                            />
+                          </label>
+                        );
+                      })}
                     </div>
                   )}
+
+                  <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+                    <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={previewHighlightVars}
+                        onChange={(e) => setPreviewHighlightVars(e.target.checked)}
+                      />
+                      Highlight substituted variables in preview
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={previewIncludeSig}
+                        onChange={(e) => setPreviewIncludeSig(e.target.checked)}
+                      />
+                      Append sanitized email signature
+                    </label>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                {/* Right Column: Live Rendered Email Preview */}
+                <div className="lg:col-span-7 p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-[var(--text-primary)]">
+                      Rendered Email Envelope
+                    </h4>
+                    <span
+                      className={`text-[11px] font-semibold tabular-nums ${
+                        unresolvedCount > 0
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {unresolvedCount > 0
+                        ? `${unresolvedCount} unresolved placeholder${unresolvedCount === 1 ? '' : 's'}`
+                        : 'All placeholders resolved'}
+                    </span>
+                  </div>
+
+                  <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] overflow-hidden">
+                    <div className="px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-1.5 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[10px] uppercase text-[var(--text-secondary)] w-14 shrink-0">
+                          From
+                        </span>
+                        <span className="text-[var(--text-primary)] truncate">
+                          {officialEmail || payload?.account?.officialEmail || 'staff@minmaxrack.com'}
+                        </span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <span className="font-mono text-[10px] uppercase text-[var(--text-secondary)] w-14 shrink-0 pt-0.5">
+                          Subject
+                        </span>
+                        <span className="font-semibold text-[var(--text-primary)] leading-relaxed">
+                          {renderSegmentsSafe(subjectSegments)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-4 sm:p-5 space-y-4">
+                      <div className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-[var(--text-primary)]">
+                        {renderSegmentsSafe(bodySegments)}
+                      </div>
+                      {previewIncludeSig && safeSignaturePreviewLines && (
+                        <div className="pt-3 border-t border-dashed border-[var(--border-subtle)] whitespace-pre-wrap font-sans text-xs text-[var(--text-secondary)]">
+                          {`--\n${safeSignaturePreviewLines}`}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Modal Footer Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-4 border-t border-[var(--border-subtle)] bg-[var(--surface-elevated)]">
+                <button
+                  type="button"
+                  onClick={() => setPreviewTemplate(null)}
+                  className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  Close
+                </button>
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => handleCopyTemplate(tpl)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-canvas)]"
+                    onClick={() => void handleCopyResolvedPreview()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-canvas)] cursor-pointer"
                   >
-                    {copiedTplId === tpl.id ? (
+                    {previewCopied ? (
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
-                    <span>{copiedTplId === tpl.id ? 'Copied' : 'Copy'}</span>
+                    <span>{previewCopied ? 'Copied Preview' : 'Copy Formatted'}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleEditTemplate(tpl)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-canvas)]"
+                    onClick={handleInsertResolvedPreview}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-interactive)] text-white text-xs font-semibold hover:opacity-90 transition cursor-pointer"
                   >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyId === `del-tpl-${tpl.id}`}
-                    onClick={() => void handleDeleteTemplate(tpl.id)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-semibold hover:bg-rose-500/20 disabled:opacity-60"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete</span>
+                    <CornerUpLeft className="w-3.5 h-3.5" />
+                    <span>Insert into Compose View</span>
                   </button>
                 </div>
               </div>
-            ))}
+            </div>
           </div>
-        )}
-      </div>
+        );
+      })()}
+
+      {/* JSON Import Modal for Canned Email Response Suites */}
+      {importModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="template-import-modal-title"
+          data-testid="template-import-modal"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setImportModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-2xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="flex items-start justify-between gap-4 px-5 sm:px-6 py-4 border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)]">
+              <div className="space-y-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--brand-interactive)] flex items-center gap-1.5">
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Portable Response Suite · Zero-Trust Validated</span>
+                </div>
+                <h3
+                  id="template-import-modal-title"
+                  className="text-lg font-bold text-[var(--text-primary)]"
+                >
+                  Import Canned Email Templates (JSON)
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close import modal"
+                onClick={() => setImportModalOpen(false)}
+                className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <input
+                    ref={importFileInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={handleImportFileSelected}
+                    className="sr-only"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => importFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-interactive)] cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
+                    <span>Choose .json Backup File</span>
+                  </button>
+                </div>
+
+                <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('merge')}
+                    className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                      importMode === 'merge'
+                        ? 'bg-[var(--brand-interactive)] text-white'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    Merge Suite
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('replace')}
+                    className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                      importMode === 'replace'
+                        ? 'bg-rose-600 text-white'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    Replace Mine
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                  Or Paste JSON Bundle / Array
+                </label>
+                <textarea
+                  rows={6}
+                  data-testid="template-import-textarea"
+                  value={importRawJson}
+                  onChange={(e) => setImportRawJson(e.target.value)}
+                  placeholder={'{\n  "schema": "minmax.mail-bridge.templates.v1",\n  "templates": [\n    { "name": "RFQ Ack", "category": "sales_rfq", "subject": "Re: {{quote_no}}", "body": "Thank you {{client_name}}..." }\n  ]\n}'}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3 text-xs font-mono text-[var(--text-primary)]"
+                />
+              </div>
+
+              {importPreview && !importPreview.ok && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
+                  {importPreview.error}
+                </div>
+              )}
+
+              {importPreview && importPreview.ok && (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                      Ready to import {importPreview.valid.length} valid template
+                      {importPreview.valid.length === 1 ? '' : 's'} ({importMode === 'merge' ? 'merge by name' : 'replace your suite'})
+                    </span>
+                    {importPreview.rejected.length > 0 && (
+                      <span className="font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
+                        {importPreview.rejected.length} skipped
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {importPreview.valid.slice(0, 8).map((item, idx) => (
+                      <span
+                        key={`${item.name}-${idx}`}
+                        className="px-2 py-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[11px] font-medium text-[var(--text-primary)]"
+                      >
+                        {item.name} · {CANNED_TEMPLATE_CATEGORY_LABELS[item.category]}
+                      </span>
+                    ))}
+                    {importPreview.valid.length > 8 && (
+                      <span className="text-[11px] text-[var(--text-secondary)]">
+                        +{importPreview.valid.length - 8} more
+                      </span>
+                    )}
+                  </div>
+                  {importPreview.rejected.length > 0 && (
+                    <div className="text-[11px] text-amber-800 dark:text-amber-300 pt-1 border-t border-amber-500/20">
+                      {importPreview.rejected.slice(0, 3).map((r) => (
+                        <div key={r.index}>
+                          Row {r.index}: {r.error}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                HTML scripts and unsafe markup are stripped automatically. Password-like fields are blocked by Zero-Trust policy. Importing never touches another staff member&apos;s mailbox templates.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-4 border-t border-[var(--border-subtle)] bg-[var(--surface-elevated)]">
+              <button
+                type="button"
+                onClick={() => {
+                  setImportModalOpen(false);
+                  setImportRawJson('');
+                }}
+                className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-import-templates-btn"
+                disabled={!importPreview?.ok || importing}
+                onClick={() => void handleConfirmImportTemplates()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-interactive)] text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {importing
+                    ? 'Importing…'
+                    : importPreview?.ok
+                    ? `Import ${importPreview.valid.length} Template${importPreview.valid.length === 1 ? '' : 's'}`
+                    : 'Import Templates'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

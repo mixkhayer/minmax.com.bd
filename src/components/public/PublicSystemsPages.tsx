@@ -13,6 +13,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { Language, PublicSitePayload } from '../../core/types';
+import { getProductPhotoBySlug, PRODUCT_PHOTO_GALLERY } from '../../core/productMedia';
 import { MinMaxLocationsMap } from './MinMaxLocationsMap';
 
 interface SystemsPageProps {
@@ -83,56 +84,165 @@ export const PublicSystemsPages: React.FC<SystemsPageProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {storageSolutions.map((sol) => (
-            <article
-              key={sol.id}
-              className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] flex flex-col justify-between gap-4"
-            >
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                  <span className="text-[var(--brand-interactive)] font-semibold">{sol.loadRangeLabel}</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                    {sol.spaceGainLabel}
-                  </span>
-                </div>
-                <h2 className="text-xl font-display font-bold">
-                  {language === 'bn' ? sol.titleBn : sol.titleEn}
-                </h2>
-                <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                  {language === 'bn' ? sol.summaryBn : sol.summaryEn}
-                </p>
-                <div className="p-3 rounded border border-[var(--border-subtle)] bg-zinc-50 dark:bg-zinc-900/50 text-xs">
-                  <span className="font-semibold text-zinc-700 dark:text-zinc-200">Ideal For: </span>
-                  <span className="text-zinc-600 dark:text-zinc-400">
-                    {language === 'bn' ? sol.idealForBn : sol.idealForEn}
-                  </span>
-                </div>
-              </div>
+        {storageSolutions.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {storageSolutions.map((sol) => {
+              const matchedPhoto = getProductPhotoBySlug(sol.linkedProductSlug);
+              return (
+                <article
+                  key={sol.id}
+                  className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden flex flex-col justify-between transition-all duration-300 hover:shadow-md hover:border-[var(--brand-interactive)]/50"
+                >
+                  <div>
+                    {matchedPhoto && (
+                      <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-900 border-b border-[var(--border-subtle)]">
+                        <img
+                          src={matchedPhoto.src}
+                          alt={language === 'bn' ? matchedPhoto.altBn : matchedPhoto.altEn}
+                          width={1200}
+                          height={896}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover object-center transition-transform duration-500 hover:scale-[1.02]"
+                        />
+                      </div>
+                    )}
+                    <div className="p-6 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                        <span className="text-[var(--brand-interactive)] font-semibold">{sol.loadRangeLabel}</span>
+                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                          {sol.spaceGainLabel}
+                        </span>
+                      </div>
+                      <h2 className="text-xl font-display font-bold">
+                        {language === 'bn' ? sol.titleBn : sol.titleEn}
+                      </h2>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                        {language === 'bn' ? sol.summaryBn : sol.summaryEn}
+                      </p>
+                      <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-zinc-50 dark:bg-zinc-900/50 text-xs">
+                        <span className="font-semibold text-zinc-700 dark:text-zinc-200">Ideal For: </span>
+                        <span className="text-zinc-600 dark:text-zinc-400">
+                          {language === 'bn' ? sol.idealForBn : sol.idealForEn}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[var(--border-subtle)] text-xs">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onNavigate(sol.linkedProductSlug ? `/products/${sol.linkedProductSlug}` : '/products')
-                  }
-                  className="font-semibold text-[var(--brand-interactive)] hover:underline inline-flex items-center gap-1"
-                >
-                  <span>Inspect Product Specs</span>
-                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-                <span aria-hidden="true" className="text-zinc-400">·</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/consultation')}
-                  className="text-zinc-600 dark:text-zinc-300 hover:underline"
-                >
-                  Book Engineering Review
-                </button>
+                  <div className="px-6 pb-5 flex flex-wrap items-center gap-3 pt-3 border-t border-[var(--border-subtle)] text-xs">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onNavigate(sol.linkedProductSlug ? `/products/${sol.linkedProductSlug}` : '/products')
+                      }
+                      className="font-semibold text-[var(--brand-interactive)] hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>Inspect Product Specs</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <span aria-hidden="true" className="text-zinc-400">·</span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/consultation')}
+                      className="text-zinc-600 dark:text-zinc-300 hover:underline"
+                    >
+                      Book Engineering Review
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 6-System Documentary Product Photography Gallery */}
+        <section
+          aria-labelledby="product-gallery-heading"
+          className={storageSolutions.length > 0 ? 'pt-4 space-y-5' : 'space-y-5'}
+        >
+          <div
+            className={`flex flex-col sm:flex-row sm:items-end justify-between gap-3 ${
+              storageSolutions.length > 0 ? 'border-t border-[var(--border-subtle)] pt-8' : ''
+            }`}
+          >
+            <div className="space-y-1">
+              <div className="text-xs font-mono text-[var(--brand-interactive)]">
+                {language === 'bn' ? 'প্রোডাক্ট ফটোগ্রাফি গ্যালারি' : 'Installed Systems Gallery'}
               </div>
-            </article>
-          ))}
-        </div>
+              <h2 id="product-gallery-heading" className="text-2xl font-display font-bold">
+                {language === 'bn'
+                  ? 'র‍্যাকিং, মেজানাইন ও ওয়্যারহাউস অ্যাক্সেসরিজ'
+                  : 'Racking, Mezzanine & Warehouse Accessories'}
+              </h2>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 max-w-2xl">
+                {language === 'bn'
+                  ? 'সম্পূর্ণ ফ্রেম ও নিরাপদ মার্জিনসহ আমাদের ৬টি মূল ইন্ডাস্ট্রিয়াল স্টোরেজ সিস্টেম।'
+                  : 'Full-frame views of all six core industrial storage systems engineered and powder-coated in-house.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('/products')}
+              className="text-xs font-semibold text-[var(--brand-interactive)] hover:underline whitespace-nowrap"
+            >
+              {language === 'bn' ? 'সব প্রোডাক্ট দেখুন →' : 'Browse Full Catalog →'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {PRODUCT_PHOTO_GALLERY.map((item) => (
+              <article
+                key={item.id}
+                data-testid={`product-gallery-card-${item.id}`}
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden flex flex-col justify-between transition-all duration-300 hover:shadow-md hover:border-[var(--brand-interactive)]/50"
+              >
+                <div>
+                  <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-900 border-b border-[var(--border-subtle)]">
+                    <img
+                      src={item.src}
+                      alt={language === 'bn' ? item.altBn : item.altEn}
+                      width={1200}
+                      height={896}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-center transition-transform duration-500 hover:scale-[1.02]"
+                    />
+                  </div>
+                  <div className="p-5 space-y-1.5">
+                    <div className="text-[11px] font-mono text-[var(--brand-interactive)] font-semibold">
+                      {item.specLabel}
+                    </div>
+                    <h3 className="text-base font-display font-bold">
+                      {language === 'bn' ? item.titleBn : item.titleEn}
+                    </h3>
+                    <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                      {language === 'bn' ? item.captionBn : item.captionEn}
+                    </p>
+                  </div>
+                </div>
+                <div className="px-5 pb-4 pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(item.ctaPath)}
+                    className="font-semibold text-[var(--brand-interactive)] hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>{language === 'bn' ? item.ctaLabelBn : item.ctaLabelEn}</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/consultation')}
+                    className="text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+                  >
+                    {language === 'bn' ? 'পরামর্শ' : 'Consult'}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       </div>
     );
   }

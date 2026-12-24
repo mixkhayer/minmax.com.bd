@@ -445,6 +445,8 @@ export interface ClientShowcaseRecord extends BaseEntity {
   logoSha256: string | null;
   logoContrastWarning: string | null;
   logoVariants?: ClientLogoVariants | null;
+  logoSheet?: string;
+  logoSheetNumber?: number;
   websiteUrl: string;
   country: string;
   industry: string;
@@ -1199,7 +1201,13 @@ export interface ErpDatabaseState {
     body: string;
     variables: string[];
     updatedAt: string;
+    usageCount?: number;
+    quickReplyCount?: number;
+    previewInsertCount?: number;
+    copyCount?: number;
+    lastUsedAt?: string | null;
   }>;
+  processedClientEventIds?: string[];
 }
 
 export interface PublicSitePayload {
@@ -1218,6 +1226,8 @@ export interface PublicSitePayload {
       | 'logoDataUrl'
       | 'logoFormat'
       | 'logoVariants'
+      | 'logoSheet'
+      | 'logoSheetNumber'
       | 'websiteUrl'
       | 'country'
       | 'industry'

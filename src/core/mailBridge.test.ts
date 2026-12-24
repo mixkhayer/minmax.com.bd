@@ -1,12 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyTemplateUsageIncrement,
+  buildCannedTemplateExportBundle,
+  buildDefaultTemplatePreviewValues,
   canAdminMailBridgeTokens,
+  computeCannedTemplateStats,
   extractDraftTaskFromEmail,
   extractTemplateVariables,
+  filterAndSortCannedTemplates,
   findForbiddenPasswordKey,
+  formatRelativeUsageTime,
   getScopesForProvider,
+  interpolateTemplateText,
   isValidOfficialEmail,
+  parseAndValidateCannedTemplateImportJson,
+  renderTemplatePreviewSegments,
   sanitizeCannedTemplateInput,
   sanitizeSignatureHtml,
   toMailBridgeAdminTokenView,
@@ -96,3 +105,169 @@ test('sanitizeCannedTemplateInput strips unsafe markup and extracts placeholder 
     assert.deepEqual(ok.data.variables, ['quote_no', 'client_name']);
   }
 });
+
+test('renderTemplatePreviewSegments and interpolateTemplateText resolve and highlight variables safely', () => {
+  const defaults = buildDefaultTemplatePreviewValues(['client_name', 'quote_no', 'custom_note']);
+  assert.equal(defaults.client_name, 'Pacific Jeans Ltd.');
+  assert.equal(defaults.quote_no, 'RFQ-2026-0418');
+
+  const segments = renderTemplatePreviewSegments(
+    'Dear {{client_name}}, ref {{quote_no}} — {{missing_var}}.',
+    { client_name: 'BSRM Ltd.', quote_no: 'QT-90', missing_var: '' },
+  );
+  assert.deepEqual(
+    segments.map((s) => ({ kind: s.kind, text: s.text })),
+    [
+      { kind: 'text', text: 'Dear ' },
+      { kind: 'resolved', text: 'BSRM Ltd.' },
+      { kind: 'text', text: ', ref ' },
+      { kind: 'resolved', text: 'QT-90' },
+      { kind: 'text', text: ' — ' },
+      { kind: 'missing', text: '{{missing_var}}' },
+      { kind: 'text', text: '.' },
+    ],
+  );
+
+  assert.equal(
+    interpolateTemplateText('Dear {{client_name}}, ref {{quote_no}}.', {
+      client_name: 'BSRM Ltd.',
+      quote_no: 'QT-90',
+    }),
+    'Dear BSRM Ltd., ref QT-90.',
+  );
+});
+
+test('filterAndSortCannedTemplates, applyTemplateUsageIncrement, computeCannedTemplateStats, and formatRelativeUsageTime', () => {
+  const base = [
+    {
+      id: 't1',
+      ownerUserId: 'u1',
+      name: 'RFQ Acknowledgement',
+      category: 'sales_rfq' as const,
+      subject: 'Re: {{quote_no}}',
+      body: 'We received your racking inquiry.',
+      variables: ['quote_no'],
+      updatedAt: '2026-12-20T10:00:00.000Z',
+      usageCount: 2,
+      quickReplyCount: 2,
+      previewInsertCount: 0,
+      copyCount: 1,
+    },
+    {
+      id: 't2',
+      ownerUserId: 'u1',
+      name: 'Dispatch Gate Pass',
+      category: 'dispatch' as const,
+      subject: 'Dispatch Scheduled',
+      body: 'Truck leaves Hotapara plant.',
+      variables: ['delivery_date'],
+      updatedAt: '2026-12-22T10:00:00.000Z',
+      usageCount: 7,
+      quickReplyCount: 4,
+      previewInsertCount: 3,
+      copyCount: 2,
+    },
+  ];
+
+  // Category label keyword search
+  assert.deepEqual(
+    filterAndSortCannedTemplates(base, { category: 'all', query: 'sales / rfq' }).map((t) => t.id),
+    ['t1'],
+  );
+  // Variable search
+  assert.deepEqual(
+    filterAndSortCannedTemplates(base, { category: 'all', query: 'delivery_date' }).map((t) => t.id),
+    ['t2'],
+  );
+  // Sort by most used
+  assert.deepEqual(
+    filterAndSortCannedTemplates(base, { category: 'all', query: '', sortBy: 'most_used' }).map((t) => t.id),
+    ['t2', 't1'],
+  );
+  // Sort alphabetically
+  assert.deepEqual(
+    filterAndSortCannedTemplates(base, { category: 'all', query: '', sortBy: 'name' }).map((t) => t.id),
+    ['t2', 't1'],
+  );
+
+  // Usage increments
+  const afterQuick = applyTemplateUsageIncrement(base[0], 'quick_reply', '2026-12-24T12:00:00.000Z');
+  assert.equal(afterQuick.usageCount, 3);
+  assert.equal(afterQuick.quickReplyCount, 3);
+  const afterPreview = applyTemplateUsageIncrement(afterQuick, 'preview_insert', '2026-12-24T12:05:00.000Z');
+  assert.equal(afterPreview.usageCount, 4);
+  assert.equal(afterPreview.previewInsertCount, 1);
+  const afterCopy = applyTemplateUsageIncrement(afterPreview, 'copy', '2026-12-24T12:06:00.000Z');
+  assert.equal(afterCopy.usageCount, 4);
+  assert.equal(afterCopy.copyCount, 2);
+
+  // Stats summary
+  const stats = computeCannedTemplateStats([afterCopy, base[1]]);
+  assert.equal(stats.totalTemplates, 2);
+  assert.equal(stats.totalInsertions, 11);
+  assert.equal(stats.totalCopies, 4);
+  assert.equal(stats.mostUsedTemplateId, 't2');
+  assert.equal(stats.maxUsageCount, 7);
+  assert.equal(stats.categoryCounts.sales_rfq, 1);
+  assert.equal(stats.categoryCounts.dispatch, 1);
+
+  // Relative time formatting
+  const refNow = Date.parse('2026-12-24T12:10:00.000Z');
+  assert.equal(formatRelativeUsageTime(null, refNow), 'Never used');
+  assert.equal(formatRelativeUsageTime('2026-12-24T12:09:40.000Z', refNow), 'Just now');
+  assert.equal(formatRelativeUsageTime('2026-12-24T12:05:00.000Z', refNow), '5m ago');
+  assert.equal(formatRelativeUsageTime('2026-12-24T09:10:00.000Z', refNow), '3h ago');
+  assert.equal(formatRelativeUsageTime('2026-12-21T12:10:00.000Z', refNow), '3d ago');
+});
+
+test('buildCannedTemplateExportBundle and parseAndValidateCannedTemplateImportJson enforce portability and Zero-Trust checks', () => {
+  const bundle = buildCannedTemplateExportBundle(
+    [
+      {
+        id: 'mct-123',
+        ownerUserId: 'secret-owner',
+        name: 'Site Visit Confirmation',
+        category: 'dispatch',
+        subject: 'Site Visit for {{client_name}}',
+        body: 'Confirmed for {{date}}.',
+        variables: ['client_name', 'date'],
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+    ],
+    '2026-12-24T12:00:00.000Z',
+  );
+  assert.equal(bundle.schema, 'minmax.mail-bridge.templates.v1');
+  assert.equal(bundle.count, 1);
+  assert.equal('ownerUserId' in bundle.templates[0], false);
+  assert.equal('id' in bundle.templates[0], false);
+
+  const imported = parseAndValidateCannedTemplateImportJson(JSON.stringify(bundle));
+  assert.equal(imported.ok, true);
+  if (imported.ok) {
+    assert.equal(imported.valid.length, 1);
+    assert.equal(imported.rejected.length, 0);
+    assert.deepEqual(imported.valid[0].variables, ['client_name', 'date']);
+  }
+
+  // Reject forbidden password keys
+  const blocked = parseAndValidateCannedTemplateImportJson(
+    JSON.stringify([{ name: 'Bad', category: 'general', subject: 'Hi', body: 'Hello world', password: 'secret' }]),
+  );
+  assert.equal(blocked.ok, false);
+
+  // Partial import: sanitizes script tags and reports invalid rows cleanly
+  const partial = parseAndValidateCannedTemplateImportJson(
+    JSON.stringify([
+      { name: 'X', subject: 'S', body: 'too short' },
+      { name: 'Clean Reply', category: 'sales_rfq', subject: 'Re: {{quote_no}}', body: '<script>x()</script>Hello {{client_name}}, attached quote.' },
+    ]),
+  );
+  assert.equal(partial.ok, true);
+  if (partial.ok) {
+    assert.equal(partial.valid.length, 1);
+    assert.equal(partial.rejected.length, 1);
+    assert.equal(/<script/i.test(partial.valid[0].body), false);
+  }
+});
+
+

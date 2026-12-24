@@ -6,6 +6,7 @@ export interface ClientFilterCriteria {
   industry?: string;
   country?: string;
   projectType?: string;
+  sheetNumber?: number | null;
   search?: string;
   featuredOnly?: boolean;
 }
@@ -36,6 +37,7 @@ export function filterPublicClients(
     if (criteria.industry && client.industry !== criteria.industry) return false;
     if (criteria.country && client.country !== criteria.country) return false;
     if (criteria.projectType && client.projectType !== criteria.projectType) return false;
+    if (criteria.sheetNumber && client.logoSheetNumber !== criteria.sheetNumber) return false;
     if (criteria.featuredOnly && !client.featured) return false;
     if (q) {
       const haystack = [
@@ -43,6 +45,7 @@ export function filterPublicClients(
         client.industry,
         client.country,
         client.projectType,
+        client.logoSheet ?? '',
         String(client.firstProjectYear),
         client.testimonial?.quoteEn ?? '',
         client.testimonial?.quoteBn ?? '',

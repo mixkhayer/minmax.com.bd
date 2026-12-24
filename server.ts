@@ -55,6 +55,7 @@ import {
   isPermissionExpired,
   isPermissionExpiringWithinDays,
 } from './src/core/logoPipeline';
+import { buildOfficialClientShowcaseRecords } from './src/core/clientPortfolio';
 import {
   extractDataUrlMimeAndBuffer,
   processClientLogoBuffer,
@@ -107,7 +108,9 @@ import {
   findForbiddenPasswordKey,
   getScopesForProvider,
   isValidOfficialEmail,
+  applyTemplateUsageIncrement,
   maskTokenFingerprint,
+  parseAndValidateCannedTemplateImportJson,
   sanitizeCannedTemplateInput,
   sanitizePlainSignatureText,
   sanitizeSignatureHtml,
@@ -317,6 +320,7 @@ function loadOrSeedDb(): ErpDatabaseState {
           'mailBridgeAccounts',
           'mailBridgeDraftTasks',
           'mailBridgeCannedTemplates',
+          'processedClientEventIds',
         ];
         for (const k of arrayKeys) {
           if (!Array.isArray(parsed[k])) {
@@ -327,6 +331,41 @@ function loadOrSeedDb(): ErpDatabaseState {
         if (!parsed.careerFormConfig) {
           parsed.careerFormConfig = DEFAULT_CAREER_FORM_CONFIG;
           migrated = true;
+        }
+        const onlySampleClients =
+          !Array.isArray(parsed.clients) ||
+          parsed.clients.length === 0 ||
+          parsed.clients.every((c) => Boolean(c.isSampleDemo));
+        if (onlySampleClients) {
+          parsed.clients = buildOfficialClientShowcaseRecords('comp-rack', new Date().toISOString());
+          migrated = true;
+        } else {
+          const isOutdatedSeedLogo = (sha: unknown) => {
+            const s = String(sha || '');
+            return s.startsWith('mm-portfolio-') || s.startsWith('mm-v2-transparent-');
+          };
+          const hasLegacyBoxLogos = parsed.clients.some((c) => isOutdatedSeedLogo(c.logoSha256));
+          if (hasLegacyBoxLogos) {
+            const refreshedById = new Map(
+              buildOfficialClientShowcaseRecords('comp-rack', new Date().toISOString()).map((r) => [r.id, r]),
+            );
+            parsed.clients = parsed.clients.map((c) => {
+              const upgraded = refreshedById.get(c.id);
+              if (upgraded && isOutdatedSeedLogo(c.logoSha256)) {
+                return {
+                  ...c,
+                  logoDataUrl: upgraded.logoDataUrl,
+                  logoFormat: upgraded.logoFormat,
+                  logoWidth: upgraded.logoWidth,
+                  logoHeight: upgraded.logoHeight,
+                  logoSha256: upgraded.logoSha256,
+                  updatedAt: upgraded.updatedAt,
+                };
+              }
+              return c;
+            });
+            migrated = true;
+          }
         }
         if (migrated) saveDb(parsed);
         return parsed;
@@ -487,6 +526,8 @@ function buildPublicPayload(): PublicSitePayload {
       logoDataUrl: c.logoDataUrl,
       logoFormat: c.logoFormat,
       logoVariants: c.logoVariants ?? null,
+      logoSheet: c.logoSheet,
+      logoSheetNumber: c.logoSheetNumber,
       websiteUrl: c.websiteUrl,
       country: c.country,
       industry: c.industry,
@@ -585,22 +626,114 @@ function buildPublicPayload(): PublicSitePayload {
 interface AuthedRequest extends Request {
   viewer?: Employee;
   sessionToken?: string;
+  authViaCookie?: boolean;
+}
+
+const SESSION_COOKIE_NAME = 'minmax_session';
+const SESSION_MAX_AGE_SECONDS = 8 * 3600;
+
+function parseCookieHeader(cookieHeader?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const rawVal = part.slice(idx + 1).trim();
+    try {
+      out[key] = decodeURIComponent(rawVal);
+    } catch {
+      out[key] = rawVal;
+    }
+  }
+  return out;
+}
+
+function setSessionCookie(res: Response, token: string): void {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${SESSION_MAX_AGE_SECONDS}`,
+  );
+}
+
+function clearSessionCookie(res: Response): void {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0`,
+  );
+}
+
+function buildRbacProfile(emp: Employee) {
+  const accessRole = inferAccessRoleFromEmployee(emp);
+  const unit = inferUnitFromAccessRole(accessRole, emp.unit);
+  const roleDef = ROLE_MATRIX[emp.role];
+  const permissions: string[] = [];
+  if (roleDef && !roleDef.isReadOnly) permissions.push('write');
+  if (['MD', 'IT_ADMIN', 'DIRECTOR'].includes(emp.role)) permissions.push('admin');
+  if (['MD', 'IT_ADMIN', 'DIRECTOR', 'INTERNAL_AUDIT'].includes(emp.role)) permissions.push('audit_read');
+  if (['MD', 'DIRECTOR', 'MARKETING_MANAGER', 'SALES_MANAGER'].includes(emp.role)) permissions.push('marketing_review');
+  if (['MD', 'IT_ADMIN', 'DIRECTOR', 'HR_MANAGER', 'FINANCE_MANAGER'].includes(emp.role)) permissions.push('approve_requests');
+  return {
+    userId: emp.id,
+    name: emp.nameEn,
+    email: emp.email,
+    role: emp.role,
+    department: emp.departmentId || unit,
+    permissions,
+  };
+}
+
+function isCookieCsrfValid(req: Request): boolean {
+  const xrw = String(req.headers['x-requested-with'] || '').trim();
+  if (xrw === 'MinMaxERP') return true;
+  const origin = String(req.headers.origin || '').trim();
+  if (!origin) return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
+    const directHost = String(req.headers.host || '').trim().toLowerCase();
+    return Boolean((forwardedHost && originHost === forwardedHost) || (directHost && originHost === directHost));
+  } catch {
+    return false;
+  }
+}
+
+function extractSessionToken(req: Request): { token: string | null; viaCookie: boolean } {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const bearer = header.slice(7).trim();
+    if (bearer) return { token: bearer, viaCookie: false };
+  }
+  const cookies = parseCookieHeader(req.headers.cookie);
+  const cookieToken = cookies[SESSION_COOKIE_NAME];
+  if (cookieToken) {
+    return { token: cookieToken, viaCookie: true };
+  }
+  return { token: null, viaCookie: false };
 }
 
 function authMiddleware(req: AuthedRequest, res: Response, next: NextFunction): void {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) {
+  const { token, viaCookie } = extractSessionToken(req);
+  if (!token) {
     res.status(401).json({ error: 'Authentication required.' });
     return;
   }
-  const token = header.slice(7).trim();
+  if (viaCookie && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())) {
+    if (!isCookieCsrfValid(req)) {
+      res.status(403).json({ error: 'Cross-origin request blocked.', code: 'CSRF_BLOCKED' });
+      return;
+    }
+  }
   const sess = sessions.get(token);
   if (!sess) {
+    if (viaCookie) clearSessionCookie(res);
     res.status(401).json({ error: 'Invalid or expired session token.' });
     return;
   }
   if (new Date(sess.expiresAt).getTime() < Date.now()) {
     sessions.delete(token);
+    saveSessions();
+    if (viaCookie) clearSessionCookie(res);
     res.status(401).json({ error: 'Session expired. Please sign in again.' });
     return;
   }
@@ -608,11 +741,13 @@ function authMiddleware(req: AuthedRequest, res: Response, next: NextFunction): 
   if (!emp || emp.status === 'suspended' || emp.status === 'exited') {
     sessions.delete(token);
     saveSessions();
-    res.status(401).json({ error: 'Account is inactive or no longer exists.' });
+    if (viaCookie) clearSessionCookie(res);
+    res.status(401).json({ error: 'Account is inactive or revoked.' });
     return;
   }
   req.viewer = emp;
   req.sessionToken = token;
+  req.authViaCookie = viaCookie;
   next();
 }
 
@@ -1738,7 +1873,12 @@ async function startServer() {
     });
     saveDb(db);
 
-    res.status(201).json({ session, bootstrap: buildScopedBootstrap(mdEmployee) });
+    setSessionCookie(res, session.token);
+    res.status(201).json({
+      session: { expiresAt: session.expiresAt, employeeId: session.employeeId, issuedAt: session.issuedAt },
+      rbacProfile: buildRbacProfile(mdEmployee),
+      bootstrap: buildScopedBootstrap(mdEmployee),
+    });
   });
 
   app.post('/api/auth/login', (req, res) => {
@@ -1822,7 +1962,12 @@ async function startServer() {
       reason: `Authenticated successfully (${emp.mfaEnabled ? `${emp.mfaMethod} MFA` : 'Password'}).`,
     });
     saveDb(db);
-    res.json({ session, bootstrap: buildScopedBootstrap(emp) });
+    setSessionCookie(res, session.token);
+    res.json({
+      session: { expiresAt: session.expiresAt, employeeId: session.employeeId, issuedAt: session.issuedAt },
+      rbacProfile: buildRbacProfile(emp),
+      bootstrap: buildScopedBootstrap(emp),
+    });
   });
 
   app.post('/api/auth/change-password', authMiddleware, (req: AuthedRequest, res) => {
@@ -2129,14 +2274,159 @@ async function startServer() {
   });
 
   app.post('/api/auth/logout', (req: Request, res) => {
-    const header = req.headers.authorization;
-    if (header && header.startsWith('Bearer ')) {
-      const token = header.slice(7).trim();
-      if (sessions.delete(token)) {
-        saveSessions();
-      }
+    const { token } = extractSessionToken(req);
+    if (token && sessions.delete(token)) {
+      saveSessions();
     }
+    clearSessionCookie(res);
     res.json({ ok: true });
+  });
+
+  app.get('/api/auth/session', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const companyId = String(req.query.companyId || 'comp-rack');
+    const consolidated = req.query.consolidated === 'true';
+    res.json({
+      ok: true,
+      rbacProfile: buildRbacProfile(viewer),
+      bootstrap: buildScopedBootstrap(viewer, companyId, consolidated),
+    });
+  });
+
+  app.post('/api/offline/sync', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const body = (req.body || {}) as {
+      client_event_id?: string;
+      kind?: string;
+      label?: string;
+      payload?: Record<string, unknown>;
+    };
+    const eventId = String(body.client_event_id || '').trim().slice(0, 128);
+    if (!eventId) {
+      res.status(400).json({ status: 'CONFLICT', error: 'client_event_id is required.' });
+      return;
+    }
+
+    if (!Array.isArray(db.processedClientEventIds)) {
+      db.processedClientEventIds = [];
+    }
+    if (db.processedClientEventIds.includes(eventId)) {
+      res.json({ status: 'SYNCED', duplicate: true, client_event_id: eventId });
+      return;
+    }
+
+    const kind = String(body.kind || '').trim();
+    const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
+    const safeLabel = String(body.label || kind || 'Offline Entry').replace(/<[^>]*>/g, '').slice(0, 120);
+    const accessRole = inferAccessRoleFromEmployee(viewer);
+    const unit = inferUnitFromAccessRole(accessRole, viewer.unit);
+
+    try {
+      if (kind === 'request') {
+        if (ROLE_MATRIX[viewer.role].isReadOnly) {
+          res.status(403).json({ status: 'REVOKED', error: 'Read-only role cannot submit approval requests.' });
+          return;
+        }
+        const title = String(payload.title || '').trim();
+        if (!title) {
+          res.status(409).json({ status: 'CONFLICT', error: 'Request title is missing.' });
+          return;
+        }
+        const numericAmount = Number(payload.amount || 0);
+        const curr = (String(payload.currency || 'BDT') as CurrencyCode);
+        const amountBdt = convertToBdt(numericAmount, curr, db.exchangeRates);
+        const priorityRaw = String(payload.priority || 'normal');
+        const priority: 'low' | 'normal' | 'high' | 'urgent' =
+          priorityRaw === 'low' || priorityRaw === 'high' || priorityRaw === 'urgent' ? priorityRaw : 'normal';
+        const created = createApprovalRequest(
+          {
+            type: (payload.type as any) || 'expense',
+            title,
+            description: String(payload.description || ''),
+            requesterId: viewer.id,
+            amount: numericAmount,
+            currency: curr,
+            amountBdt,
+            priority,
+            attachmentNames: Array.isArray(payload.attachmentNames) ? (payload.attachmentNames as string[]) : [],
+          },
+          db.requests,
+          db.approvalRules,
+          db.employees,
+          db.departments,
+        );
+        const newReq = { ...created, companyId: viewer.companyId };
+        db.requests = [newReq, ...db.requests];
+      } else if (kind === 'template') {
+        if (ROLE_MATRIX[viewer.role].isReadOnly) {
+          res.status(403).json({ status: 'REVOKED', error: 'Read-only role cannot save email templates.' });
+          return;
+        }
+        const checked = sanitizeCannedTemplateInput({
+          name: typeof payload.name === 'string' ? payload.name : undefined,
+          category: typeof payload.category === 'string' ? payload.category : undefined,
+          subject: typeof payload.subject === 'string' ? payload.subject : undefined,
+          body: typeof payload.body === 'string' ? payload.body : undefined,
+        });
+        if (!checked.ok) {
+          res.status(409).json({ status: 'CONFLICT', error: checked.error });
+          return;
+        }
+        const all = Array.isArray(db.mailBridgeCannedTemplates) ? db.mailBridgeCannedTemplates : [];
+        db.mailBridgeCannedTemplates = [
+          {
+            id: `mct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            ownerUserId: viewer.id,
+            ...checked.data,
+            updatedAt: new Date().toISOString(),
+          },
+          ...all,
+        ];
+      } else if (kind === 'note' || kind === 'mail_draft') {
+        const noteText = String(payload.note || payload.subject || safeLabel).replace(/<[^>]*>/g, '').slice(0, 400);
+        db.auditLogs = appendAuditLog(db.auditLogs, {
+          actorId: viewer.id,
+          actorName: viewer.nameEn,
+          actorRole: viewer.role,
+          action: 'CREATE',
+          entityType: kind === 'mail_draft' ? 'OfflineMailDraft' : 'OfflineNote',
+          entityId: eventId,
+          summary: `Synced offline ${kind}: ${noteText}`,
+        });
+      } else {
+        res.status(409).json({ status: 'CONFLICT', error: `Unsupported offline entry type: ${kind}` });
+        return;
+      }
+
+      db.processedClientEventIds = [...db.processedClientEventIds.slice(-4999), eventId];
+      appendServerCommandMonitor({
+        command: `Offline Sync (${kind})`,
+        actionTaken: `SYNCED ${eventId}`,
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: accessRole,
+        targetUserId: viewer.id,
+        unit,
+        status: 'Approved',
+        reason: `Idempotently replayed: ${safeLabel}.`,
+      });
+      saveDb(db);
+      res.json({ status: 'SYNCED', duplicate: false, client_event_id: eventId });
+    } catch (err) {
+      appendServerCommandMonitor({
+        command: `Offline Sync Conflict (${kind})`,
+        actionTaken: `CONFLICT ${eventId}`,
+        actorId: viewer.id,
+        actorName: viewer.nameEn,
+        actorRole: accessRole,
+        targetUserId: viewer.id,
+        unit,
+        status: 'Failed',
+        reason: (err as Error).message.slice(0, 180),
+      });
+      saveDb(db);
+      res.status(409).json({ status: 'CONFLICT', error: (err as Error).message });
+    }
   });
 
   app.get('/api/bootstrap', authMiddleware, (req: AuthedRequest, res) => {
@@ -8292,11 +8582,116 @@ async function startServer() {
       id: `mct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ownerUserId: viewer.id,
       ...checked.data,
+      usageCount: 0,
+      quickReplyCount: 0,
+      previewInsertCount: 0,
+      copyCount: 0,
+      lastUsedAt: null,
       updatedAt: nowIso,
     };
     db.mailBridgeCannedTemplates = [created, ...all];
     saveDb(db);
     res.status(201).json({ template: created });
+  });
+
+  app.post('/api/mail-bridge/templates/import', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot import canned email templates.' });
+      return;
+    }
+    const mode = req.body?.mode === 'replace' ? 'replace' : 'merge';
+    const input =
+      typeof req.body?.rawJson === 'string' ? req.body.rawJson : req.body?.templates;
+    const parsed = parseAndValidateCannedTemplateImportJson(input);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+
+    const all = Array.isArray(db.mailBridgeCannedTemplates) ? db.mailBridgeCannedTemplates : [];
+    const others = all.filter((t) => t.ownerUserId !== viewer.id);
+    const mine = all.filter((t) => t.ownerUserId === viewer.id);
+    const nowIso = new Date().toISOString();
+
+    let importedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    let nextMine = mode === 'replace' ? [] : [...mine];
+
+    for (let i = 0; i < parsed.valid.length; i += 1) {
+      const item = parsed.valid[i];
+      const existingIdx = nextMine.findIndex(
+        (t) => t.name.trim().toLowerCase() === item.name.trim().toLowerCase(),
+      );
+      if (existingIdx >= 0) {
+        const existing = nextMine[existingIdx];
+        nextMine[existingIdx] = {
+          ...existing,
+          name: item.name,
+          category: item.category,
+          subject: item.subject,
+          body: item.body,
+          variables: item.variables,
+          updatedAt: nowIso,
+        };
+        updatedCount += 1;
+        continue;
+      }
+      if (nextMine.length >= MAX_CANNED_TEMPLATES) {
+        skippedCount += 1;
+        continue;
+      }
+      nextMine.unshift({
+        id: `mct-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+        ownerUserId: viewer.id,
+        name: item.name,
+        category: item.category,
+        subject: item.subject,
+        body: item.body,
+        variables: item.variables,
+        usageCount: 0,
+        quickReplyCount: 0,
+        previewInsertCount: 0,
+        copyCount: 0,
+        lastUsedAt: null,
+        updatedAt: nowIso,
+      });
+      importedCount += 1;
+    }
+
+    nextMine = nextMine.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    db.mailBridgeCannedTemplates = [...nextMine, ...others];
+    saveDb(db);
+    res.json({
+      templates: nextMine,
+      importedCount,
+      updatedCount,
+      skippedCount,
+      rejected: parsed.rejected,
+      mode,
+    });
+  });
+
+  app.post('/api/mail-bridge/templates/:id/use', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const tplId = String(req.params.id || '').trim();
+    const rawAction = String(req.body?.action || 'quick_reply').trim();
+    if (rawAction !== 'quick_reply' && rawAction !== 'preview_insert' && rawAction !== 'copy') {
+      res.status(400).json({ error: 'Invalid template usage action.' });
+      return;
+    }
+    const all = Array.isArray(db.mailBridgeCannedTemplates) ? db.mailBridgeCannedTemplates : [];
+    const target = all.find((t) => t.id === tplId);
+    if (!target || target.ownerUserId !== viewer.id) {
+      res.status(404).json({ error: 'Template not found for your account.' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const updated = applyTemplateUsageIncrement(target, rawAction, nowIso);
+    db.mailBridgeCannedTemplates = all.map((t) => (t.id === tplId ? updated : t));
+    saveDb(db);
+    res.json({ template: updated });
   });
 
   app.delete('/api/mail-bridge/templates/:id', authMiddleware, (req: AuthedRequest, res) => {

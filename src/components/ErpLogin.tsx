@@ -14,21 +14,29 @@ import { ErpBootstrapPayload, storageService } from '../services/storageService'
 import { BrandLogo } from './BrandLogo';
 import { PasswordInput } from './PasswordInput';
 import {
-  clearOfflinePinSession,
-  getOfflinePinSessionMeta,
-  verifyOfflinePin,
+  clearOfflineVault,
+  getOfflinePinVaultMeta,
+  getOfflineSnapshot,
+  OfflineVaultMeta,
+  unlockOfflineWithPasskey,
+  verifyOfflinePinWithLockout,
 } from '../lib/offlineAuthCache';
+import { OfflineRbacProfile } from '../core/offlineAuth';
 
 interface ErpLoginProps {
   language: Language;
   environment?: string;
+  initialNotice?: string | null;
   onAuthenticated: (payload: ErpBootstrapPayload) => void;
+  onOfflineUnlocked?: (payload: ErpBootstrapPayload, profile: OfflineRbacProfile) => void;
   onBackToWebsite: () => void;
 }
 
 export const ErpLogin: React.FC<ErpLoginProps> = ({
   language,
+  initialNotice,
   onAuthenticated,
+  onOfflineUnlocked,
   onBackToWebsite,
 }) => {
   const isBn = language === 'bn';
@@ -56,40 +64,110 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pinNotice, setPinNotice] = useState<string | null>(null);
+  const [pinNotice, setPinNotice] = useState<string | null>(initialNotice || null);
+  const [isOffline, setIsOffline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
   const [loginMode, setLoginMode] = useState<'password' | 'pin'>('password');
-  const [offlineMeta, setOfflineMeta] = useState<{
-    email: string;
-    displayName: string;
-    role: string;
-    updatedAtIso: string;
-  } | null>(null);
+  const [offlineMeta, setOfflineMeta] = useState<OfflineVaultMeta | null>(null);
   const [offlinePin, setOfflinePin] = useState('');
 
   useEffect(() => {
-    void getOfflinePinSessionMeta().then((meta) => {
+    const syncNetworkState = () => {
+      const offlineNow = !navigator.onLine;
+      setIsOffline(offlineNow);
+      if (offlineNow) {
+        void getOfflinePinVaultMeta().then((meta) => {
+          setOfflineMeta(meta);
+          if (meta) {
+            setEmail((prev) => prev || meta.email);
+            setLoginMode('pin');
+          }
+        });
+      }
+    };
+    window.addEventListener('online', syncNetworkState);
+    window.addEventListener('offline', syncNetworkState);
+    return () => {
+      window.removeEventListener('online', syncNetworkState);
+      window.removeEventListener('offline', syncNetworkState);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (initialNotice) {
+      setPinNotice(initialNotice);
+    }
+  }, [initialNotice]);
+
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      const meta = await getOfflinePinVaultMeta();
+      if (!active) return;
       if (meta) {
         setOfflineMeta(meta);
         setEmail((prev) => prev || meta.email);
       }
-    });
-    storageService
-      .getBootstrapStatus()
-      .then((res) => {
-        setNeedsBootstrap(Boolean(res?.needsBootstrap));
-        if (res?.needsBootstrap) {
-          return storageService
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setIsOffline(true);
+        if (meta) setLoginMode('pin');
+        setChecking(false);
+        return;
+      }
+
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch('/api/auth/bootstrap-status', {
+          credentials: 'same-origin',
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error('status');
+        const data = (await res.json()) as { needsBootstrap?: boolean };
+        if (!active) return;
+        setIsOffline(false);
+        setNeedsBootstrap(Boolean(data?.needsBootstrap));
+        if (data?.needsBootstrap) {
+          storageService
             .getBootstrapMfaSetup('md@minmaxrack.com')
             .then((setup) => {
+              if (!active) return;
               setTotpSecret(setup.secret);
               setOtpauthUri(setup.otpauthUri);
             })
             .catch(() => {});
         }
-      })
-      .catch(() => setNeedsBootstrap(false))
-      .finally(() => setChecking(false));
+      } catch {
+        if (!active) return;
+        // Network timeout or unreachable server triggers Offline Mode automatically
+        setIsOffline(true);
+        if (meta) setLoginMode('pin');
+        setNeedsBootstrap(false);
+      } finally {
+        window.clearTimeout(timer);
+        if (active) setChecking(false);
+      }
+    };
+    void init();
+    return () => {
+      active = false;
+    };
   }, []);
+
+  async function completeOfflineUnlock(profile: OfflineRbacProfile) {
+    const snap = await getOfflineSnapshot<ErpBootstrapPayload>(profile.userId);
+    if (!snap || !snap.payload) {
+      setError('No cached workspace snapshot found on this device. Connect online and sign in once.');
+      return;
+    }
+    if (onOfflineUnlocked) {
+      onOfflineUnlocked(snap.payload, profile);
+    } else {
+      onAuthenticated(snap.payload);
+    }
+  }
 
   async function handleVerifyOfflinePin(e: React.FormEvent) {
     e.preventDefault();
@@ -97,27 +175,51 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
     setPinNotice(null);
     setLoading(true);
     try {
-      const check = await verifyOfflinePin(offlinePin);
-      if (!check.valid || !check.email) {
-        setError('Invalid offline PIN. Please try again or use your password.');
+      const targetEmail = offlineMeta?.email || email;
+      const result = await verifyOfflinePinWithLockout(targetEmail, offlinePin);
+      if (!result.valid) {
+        setOfflinePin('');
+        if (result.lockedOut || result.expired) {
+          setOfflineMeta(null);
+          setLoginMode('password');
+        } else {
+          const refreshed = await getOfflinePinVaultMeta();
+          setOfflineMeta(refreshed);
+        }
+        setError(result.reason);
         return;
       }
-      setEmail(check.email);
       setOfflinePin('');
-      setLoginMode('password');
-      setPinNotice(
-        `Offline PIN verified for ${check.displayName || check.email}. Enter your password below to establish a verified server session.`
-      );
+      await completeOfflineUnlock(result.profile);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleUnlockWithPasskey() {
+    setError(null);
+    setLoading(true);
+    try {
+      const result = await unlockOfflineWithPasskey();
+      if (!result.valid) {
+        if (result.expired || result.lockedOut) {
+          setOfflineMeta(null);
+          setLoginMode('password');
+        }
+        setError(result.reason);
+        return;
+      }
+      await completeOfflineUnlock(result.profile);
     } finally {
       setLoading(false);
     }
   }
 
   async function handleForgetOfflinePin() {
-    await clearOfflinePinSession();
+    await clearOfflineVault();
     setOfflineMeta(null);
     setLoginMode('password');
-    setPinNotice('Offline PIN cache cleared from this device.');
+    setPinNotice('Offline vault and cached PIN cleared from this device.');
   }
 
   async function handleSignIn(e: React.FormEvent) {
@@ -362,7 +464,7 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
                 {mfaMethod === 'TOTP' ? (
                   <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-4 space-y-3 text-xs">
                     <p className="text-[var(--text-secondary)]">
-                      Add this setup key to Google Authenticator, Authy, or Microsoft Authenticator, then enter the 6-digit code below:
+                      Add this setup key to any TOTP authenticator app, then enter the 6-digit code below:
                     </p>
                     <div className="flex items-center gap-2">
                       <code className="flex-1 px-3 py-2 rounded-lg bg-[var(--surface-card)] border border-[var(--border-subtle)] font-mono text-[11px] text-[var(--text-primary)] break-all">
@@ -495,24 +597,52 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
               </div>
             )}
 
+            {isOffline && (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+                <div className="font-semibold">
+                  {offlineMeta
+                    ? 'Offline Mode — Unlock with PIN'
+                    : 'Offline Mode — Online Sign-In Required'}
+                </div>
+                <p className="text-[11px] opacity-90 mt-0.5">
+                  {offlineMeta
+                    ? 'No active network detected. Unlock your last-synced workspace snapshot with your 4–6 digit Offline PIN.'
+                    : 'No valid offline PIN vault is cached on this device. Reconnect to sign in with Email & Password.'}
+                </p>
+              </div>
+            )}
+
             {loginMode === 'pin' && offlineMeta ? (
               <form onSubmit={handleVerifyOfflinePin} className="space-y-4">
-                <div className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs space-y-0.5">
-                  <div className="font-semibold text-[var(--text-primary)]">{offlineMeta.displayName}</div>
+                <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--text-primary)]">{offlineMeta.name}</span>
+                    <span className="text-[10px] font-mono uppercase font-semibold text-[var(--brand-interactive)]">
+                      {offlineMeta.role}
+                    </span>
+                  </div>
                   <div className="font-mono text-[11px] text-[var(--text-secondary)]">{offlineMeta.email}</div>
+                  <div className="text-[11px] text-[var(--text-secondary)] flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-subtle)]">
+                    <span className="tabular-nums">
+                      {offlineMeta.attemptsRemaining} of 5 attempts left
+                    </span>
+                    <span className="tabular-nums">
+                      Valid until {new Date(offlineMeta.expiresAtIso).toLocaleDateString()}
+                    </span>
+                  </div>
                 </div>
                 <label className="block space-y-1.5 text-xs">
                   <span className="font-medium text-[var(--text-secondary)]">
-                    Quick-Unlock PIN (4–8 digits)
+                    Offline PIN (4–6 digits)
                   </span>
                   <input
                     id="erp-offline-pin"
                     type="password"
                     inputMode="numeric"
-                    maxLength={8}
+                    maxLength={6}
                     required
                     value={offlinePin}
-                    onChange={(e) => setOfflinePin(e.target.value.replace(/\D/g, ''))}
+                    onChange={(e) => setOfflinePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     placeholder="••••"
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)] font-mono tracking-widest"
                   />
@@ -520,18 +650,29 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
                 <button
                   type="submit"
                   disabled={loading || offlinePin.length < 4}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold rounded-xl text-white transition hover:opacity-95 disabled:opacity-60"
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold rounded-xl text-white transition hover:opacity-95 disabled:opacity-60 cursor-pointer"
                   style={{ backgroundColor: 'var(--brand-primary)' }}
                 >
                   <Lock className="w-4 h-4" aria-hidden="true" />
-                  <span>{loading ? 'Verifying PIN...' : 'Verify Local PIN'}</span>
+                  <span>{loading ? 'Unlocking...' : 'Unlock Offline Workspace'}</span>
                 </button>
+                {offlineMeta.hasPasskey && (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handleUnlockWithPasskey()}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--text-primary)] hover:bg-[var(--surface-canvas)] disabled:opacity-60 cursor-pointer"
+                  >
+                    <Fingerprint className="w-4 h-4 text-[var(--brand-bright)]" aria-hidden="true" />
+                    <span>Unlock with Device Passkey</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleForgetOfflinePin()}
-                  className="w-full text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  className="w-full text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
-                  Remove cached offline PIN from this device
+                  Clear offline vault &amp; PIN from this device
                 </button>
               </form>
             ) : (

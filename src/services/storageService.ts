@@ -98,6 +98,7 @@ import type {
   MailBridgeAdminTokenView,
   MailBridgeDraftTask,
   MailBridgeProvider,
+  TemplateUsageAction,
 } from '../core/mailBridge';
 
 export interface GrowthOverviewPayload {
@@ -236,21 +237,27 @@ export interface UiPreferences {
   consolidatedMode: boolean;
 }
 
-function getToken(): string | null {
-  try {
-    return window.sessionStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
+let hasActiveCookieSession = false;
+let authRevokedHandler: ((reason: string, httpStatus: number) => void) | null = null;
 
-function setToken(token: string | null): void {
+function clearLegacyTokenStorage(): void {
   try {
-    if (token) window.sessionStorage.setItem(TOKEN_KEY, token);
-    else window.sessionStorage.removeItem(TOKEN_KEY);
+    window.sessionStorage.removeItem(TOKEN_KEY);
+    window.localStorage.removeItem(TOKEN_KEY);
   } catch {
     // ignore
   }
+}
+
+clearLegacyTokenStorage();
+
+function getToken(): string | null {
+  return null;
+}
+
+function setToken(token: string | null): void {
+  hasActiveCookieSession = Boolean(token);
+  clearLegacyTokenStorage();
 }
 
 function syncCompanyContextFromPrefs(): { companyId: string; consolidated: boolean } {
@@ -274,14 +281,12 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
     'Content-Type': 'application/json',
     'X-Company-Id': ctx.companyId,
     'X-Consolidated-Mode': String(ctx.consolidated),
+    'X-Requested-With': 'MinMaxERP',
     ...(options.headers as Record<string, string> | undefined),
   };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
   let res: Response;
   try {
-    res = await fetch(url, { ...options, headers });
+    res = await fetch(url, { ...options, headers, credentials: 'same-origin' });
   } catch (err) {
     if ((err as { name?: string })?.name === 'AbortError') {
       throw new StructuredActionError('Operation was cancelled before completion.', 'ABORTED', 0, true);
@@ -303,8 +308,19 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
     }
   }
   if (!res.ok) {
-    if (res.status === 401) {
-      setToken(null);
+    if (
+      res.status === 401 &&
+      !url.startsWith('/api/auth/login') &&
+      !url.startsWith('/api/auth/bootstrap-') &&
+      !url.startsWith('/api/public/')
+    ) {
+      hasActiveCookieSession = false;
+      clearLegacyTokenStorage();
+      const revokeMsg =
+        parsed && typeof parsed.error === 'string' && parsed.error
+          ? parsed.error
+          : 'Session expired or revoked.';
+      authRevokedHandler?.(revokeMsg, res.status);
     }
     const errMsg = sanitizeReasonString(
       parsed && typeof parsed.error === 'string' && parsed.error
@@ -391,8 +407,12 @@ export const storageService = {
     }
   },
 
+  setAuthRevokedListener(cb: ((reason: string, httpStatus: number) => void) | null): void {
+    authRevokedHandler = cb;
+  },
+
   hasSession(): boolean {
-    return Boolean(getToken());
+    return hasActiveCookieSession;
   },
 
   getSessionToken(): string | null {
@@ -534,21 +554,122 @@ export const storageService = {
     totpCode?: string;
     passkeyProof?: string;
   }): Promise<ErpBootstrapPayload> {
-    const res = await apiFetch<{ session: { token: string }; bootstrap: ErpBootstrapPayload }>(
-      '/api/auth/bootstrap-md',
-      { method: 'POST', body: JSON.stringify(payload) }
-    );
-    setToken(res.session.token);
+    const res = await apiFetch<{
+      session: { expiresAt: string; employeeId: string; issuedAt: string };
+      bootstrap: ErpBootstrapPayload;
+    }>('/api/auth/bootstrap-md', { method: 'POST', body: JSON.stringify(payload) });
+    hasActiveCookieSession = true;
+    clearLegacyTokenStorage();
     return res.bootstrap;
   },
 
   async login(email: string, password: string, mfaCode?: string): Promise<ErpBootstrapPayload> {
-    const res = await apiFetch<{ session: { token: string }; bootstrap: ErpBootstrapPayload }>(
-      '/api/auth/login',
-      { method: 'POST', body: JSON.stringify({ email, password, ...(mfaCode ? { mfaCode } : {}) }) }
-    );
-    setToken(res.session.token);
+    const res = await apiFetch<{
+      session: { expiresAt: string; employeeId: string; issuedAt: string };
+      bootstrap: ErpBootstrapPayload;
+    }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, ...(mfaCode ? { mfaCode } : {}) }),
+    });
+    hasActiveCookieSession = true;
+    clearLegacyTokenStorage();
     return res.bootstrap;
+  },
+
+  async checkSession(
+    companyId = 'comp-rack',
+    consolidated = false,
+    timeoutMs = 6000,
+  ): Promise<
+    | { status: 'ok'; bootstrap: ErpBootstrapPayload; rbacProfile: any }
+    | { status: 'revoked'; httpStatus: number; reason: string }
+    | { status: 'offline' }
+  > {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const q = new URLSearchParams({ companyId, consolidated: String(consolidated) }).toString();
+      const res = await fetch(`/api/auth/session?${q}`, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: {
+          'X-Requested-With': 'MinMaxERP',
+          'X-Company-Id': companyId,
+          'X-Consolidated-Mode': String(consolidated),
+        },
+        signal: controller.signal,
+      });
+      if (res.status === 401 || res.status === 403) {
+        hasActiveCookieSession = false;
+        clearLegacyTokenStorage();
+        let reason = 'Session expired or revoked.';
+        try {
+          const data = (await res.json()) as { error?: string };
+          if (data?.error) reason = data.error;
+        } catch {
+          // ignore
+        }
+        return { status: 'revoked', httpStatus: res.status, reason };
+      }
+      if (!res.ok) {
+        return { status: 'offline' };
+      }
+      const data = (await res.json()) as {
+        ok: boolean;
+        bootstrap: ErpBootstrapPayload;
+        rbacProfile: any;
+      };
+      hasActiveCookieSession = true;
+      return { status: 'ok', bootstrap: data.bootstrap, rbacProfile: data.rbacProfile };
+    } catch {
+      return { status: 'offline' };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  },
+
+  async replayOfflineMutation(item: {
+    client_event_id: string;
+    kind: string;
+    label: string;
+    payload: Record<string, unknown>;
+  }): Promise<{ httpStatus: number; status: 'SYNCED' | 'CONFLICT' | 'REVOKED' | 'PENDING_SYNC'; duplicate?: boolean; error?: string }> {
+    try {
+      const res = await fetch('/api/offline/sync', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'MinMaxERP',
+        },
+        body: JSON.stringify({
+          client_event_id: item.client_event_id,
+          kind: item.kind,
+          label: item.label,
+          payload: item.payload,
+        }),
+      });
+      let data: { status?: string; duplicate?: boolean; error?: string } = {};
+      try {
+        data = (await res.json()) as typeof data;
+      } catch {
+        data = {};
+      }
+      if (res.status === 401 || res.status === 403) {
+        hasActiveCookieSession = false;
+        clearLegacyTokenStorage();
+        return { httpStatus: res.status, status: 'REVOKED', error: data.error || 'Account revoked or session expired.' };
+      }
+      if (res.ok) {
+        return { httpStatus: res.status, status: 'SYNCED', duplicate: Boolean(data.duplicate) };
+      }
+      if (res.status === 400 || res.status === 404 || res.status === 409 || res.status === 422) {
+        return { httpStatus: res.status, status: 'CONFLICT', error: data.error || `Rejected (${res.status}).` };
+      }
+      return { httpStatus: res.status, status: 'PENDING_SYNC', error: data.error || 'Temporary server error.' };
+    } catch {
+      return { httpStatus: 0, status: 'PENDING_SYNC', error: 'Network unavailable.' };
+    }
   },
 
   async changePassword(currentPassword: string, newPassword: string): Promise<ErpBootstrapPayload> {
@@ -601,15 +722,15 @@ export const storageService = {
   },
 
   async logout(): Promise<void> {
-    const token = getToken();
-    setToken(null);
-    if (!token) return;
+    hasActiveCookieSession = false;
+    clearLegacyTokenStorage();
     try {
       await fetch('/api/auth/logout', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          'X-Requested-With': 'MinMaxERP',
         },
       });
     } catch {
@@ -2192,6 +2313,32 @@ export const storageService = {
     return apiFetch('/api/mail-bridge/templates', {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  },
+  async importMailBridgeTemplates(payload: {
+    rawJson?: string;
+    templates?: unknown[];
+    mode: 'merge' | 'replace';
+  }): Promise<{
+    templates: CannedEmailTemplate[];
+    importedCount: number;
+    updatedCount: number;
+    skippedCount: number;
+    rejected: Array<{ index: number; error: string }>;
+    mode: 'merge' | 'replace';
+  }> {
+    return apiFetch('/api/mail-bridge/templates/import', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async recordMailBridgeTemplateUse(
+    id: string,
+    action: TemplateUsageAction,
+  ): Promise<{ template: CannedEmailTemplate }> {
+    return apiFetch(`/api/mail-bridge/templates/${encodeURIComponent(id)}/use`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
     });
   },
   async deleteMailBridgeTemplate(id: string): Promise<{ deletedId: string }> {

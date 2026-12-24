@@ -258,7 +258,15 @@ export interface CannedEmailTemplate {
   body: string;
   variables: string[];
   updatedAt: string;
+  usageCount?: number;
+  quickReplyCount?: number;
+  previewInsertCount?: number;
+  copyCount?: number;
+  lastUsedAt?: string | null;
 }
+
+export type TemplateSortKey = 'recent' | 'most_used' | 'name';
+export type TemplateUsageAction = 'quick_reply' | 'preview_insert' | 'copy';
 
 export const MAX_CANNED_TEMPLATES = 40;
 
@@ -325,3 +333,364 @@ export function sanitizeCannedTemplateInput(input: {
   const variables = extractTemplateVariables(`${subject}\n${body}`);
   return { ok: true, data: { name, category, subject, body, variables } };
 }
+
+export interface TemplatePreviewSegment {
+  kind: 'text' | 'resolved' | 'missing';
+  variable?: string;
+  text: string;
+}
+
+const SAMPLE_VARIABLE_DEFAULTS: Record<string, string> = {
+  client_name: 'Pacific Jeans Ltd.',
+  customer_name: 'Square Pharmaceuticals PLC',
+  contact_name: 'Engr. Mahmudul Hasan',
+  company_name: 'Pran-RFL Group',
+  quote_no: 'RFQ-2026-0418',
+  quote_id: 'QT-2026-089',
+  order_id: 'SO-2026-1124',
+  invoice_no: 'INV-2026-309',
+  ticket_id: 'SLA-2026-072',
+  project_name: 'High-Bay Selective Pallet Rack (1,200 Pallets)',
+  delivery_date: '2027-01-12',
+  deadline: '2027-01-05',
+  date: '2026-12-24',
+  warehouse_location: 'Hotapara Industrial Zone, Gazipur',
+  sender_name: 'MinMax Operations Desk',
+  amount: 'BDT 14,50,000',
+};
+
+export function getSampleValueForVariable(variable: string): string {
+  const key = variable.trim().toLowerCase();
+  if (SAMPLE_VARIABLE_DEFAULTS[key]) return SAMPLE_VARIABLE_DEFAULTS[key];
+  if (key.includes('name') || key.includes('client') || key.includes('customer')) {
+    return 'Apex Footwear Ltd.';
+  }
+  if (key.includes('email')) return 'procurement@client.com';
+  if (key.includes('phone') || key.includes('mobile')) return '+880 1711-000000';
+  if (key.includes('date') || key.includes('deadline')) return '2027-01-15';
+  if (key.includes('quote') || key.includes('rfq') || key.includes('ref') || key.includes('id')) {
+    return 'MM-2026-104';
+  }
+  if (key.includes('amount') || key.includes('price') || key.includes('total')) {
+    return 'BDT 8,25,000';
+  }
+  if (key.includes('qty') || key.includes('count') || key.includes('pallet')) {
+    return '480';
+  }
+  return `[Sample ${variable}]`;
+}
+
+export function buildDefaultTemplatePreviewValues(variables: string[]): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const v of variables) {
+    values[v] = getSampleValueForVariable(v);
+  }
+  return values;
+}
+
+export function renderTemplatePreviewSegments(
+  text: string,
+  values: Record<string, string>,
+): TemplatePreviewSegment[] {
+  const input = String(text || '');
+  const segments: TemplatePreviewSegment[] = [];
+  const regex = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(input)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({ kind: 'text', text: input.slice(lastIndex, match.index) });
+    }
+    const varName = match[1];
+    const resolvedVal = String(values[varName] ?? '').trim();
+    if (resolvedVal) {
+      segments.push({ kind: 'resolved', variable: varName, text: resolvedVal });
+    } else {
+      segments.push({ kind: 'missing', variable: varName, text: `{{${varName}}}` });
+    }
+    lastIndex = regex.lastIndex;
+  }
+
+  if (lastIndex < input.length) {
+    segments.push({ kind: 'text', text: input.slice(lastIndex) });
+  }
+  return segments;
+}
+
+export function interpolateTemplateText(
+  text: string,
+  values: Record<string, string>,
+): string {
+  return renderTemplatePreviewSegments(text, values)
+    .map((seg) => seg.text)
+    .join('');
+}
+
+export function applyTemplateUsageIncrement(
+  template: CannedEmailTemplate,
+  action: TemplateUsageAction,
+  nowIso: string = new Date().toISOString(),
+): CannedEmailTemplate {
+  const prevUsage = Math.max(0, Number(template.usageCount) || 0);
+  const prevQuick = Math.max(0, Number(template.quickReplyCount) || 0);
+  const prevPreview = Math.max(0, Number(template.previewInsertCount) || 0);
+  const prevCopy = Math.max(0, Number(template.copyCount) || 0);
+
+  if (action === 'quick_reply') {
+    return {
+      ...template,
+      usageCount: prevUsage + 1,
+      quickReplyCount: prevQuick + 1,
+      lastUsedAt: nowIso,
+    };
+  }
+  if (action === 'preview_insert') {
+    return {
+      ...template,
+      usageCount: prevUsage + 1,
+      previewInsertCount: prevPreview + 1,
+      lastUsedAt: nowIso,
+    };
+  }
+  return {
+    ...template,
+    copyCount: prevCopy + 1,
+    lastUsedAt: nowIso,
+  };
+}
+
+export function filterAndSortCannedTemplates(
+  templates: CannedEmailTemplate[],
+  options: {
+    category: 'all' | CannedTemplateCategory;
+    query: string;
+    sortBy?: TemplateSortKey;
+  },
+): CannedEmailTemplate[] {
+  const q = String(options.query || '').trim().toLowerCase();
+  const sortBy: TemplateSortKey = options.sortBy || 'recent';
+
+  const filtered = templates.filter((tpl) => {
+    if (options.category !== 'all' && tpl.category !== options.category) return false;
+    if (!q) return true;
+    const catLabel = (CANNED_TEMPLATE_CATEGORY_LABELS[tpl.category] || '').toLowerCase();
+    const varsText = Array.isArray(tpl.variables) ? tpl.variables.join(' ').toLowerCase() : '';
+    return (
+      tpl.name.toLowerCase().includes(q) ||
+      tpl.subject.toLowerCase().includes(q) ||
+      tpl.body.toLowerCase().includes(q) ||
+      catLabel.includes(q) ||
+      tpl.category.toLowerCase().includes(q) ||
+      varsText.includes(q)
+    );
+  });
+
+  return [...filtered].sort((a, b) => {
+    if (sortBy === 'most_used') {
+      const diff = (Number(b.usageCount) || 0) - (Number(a.usageCount) || 0);
+      if (diff !== 0) return diff;
+    } else if (sortBy === 'name') {
+      const cmp = a.name.localeCompare(b.name);
+      if (cmp !== 0) return cmp;
+    }
+    return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+  });
+}
+
+export interface CannedTemplateUsageStats {
+  totalTemplates: number;
+  totalInsertions: number;
+  totalCopies: number;
+  mostUsedTemplateId: string | null;
+  mostUsedTemplateName: string | null;
+  maxUsageCount: number;
+  categoryCounts: Record<CannedTemplateCategory, number>;
+}
+
+export function computeCannedTemplateStats(
+  templates: CannedEmailTemplate[],
+): CannedTemplateUsageStats {
+  const categoryCounts: Record<CannedTemplateCategory, number> = {
+    sales_rfq: 0,
+    support_sla: 0,
+    dispatch: 0,
+    internal: 0,
+    general: 0,
+  };
+  let totalInsertions = 0;
+  let totalCopies = 0;
+  let mostUsedTemplateId: string | null = null;
+  let mostUsedTemplateName: string | null = null;
+  let maxUsageCount = 0;
+
+  for (const tpl of templates) {
+    categoryCounts[tpl.category] = (categoryCounts[tpl.category] || 0) + 1;
+    const usage = Math.max(0, Number(tpl.usageCount) || 0);
+    const copies = Math.max(0, Number(tpl.copyCount) || 0);
+    totalInsertions += usage;
+    totalCopies += copies;
+    if (usage > maxUsageCount) {
+      maxUsageCount = usage;
+      mostUsedTemplateId = tpl.id;
+      mostUsedTemplateName = tpl.name;
+    }
+  }
+
+  return {
+    totalTemplates: templates.length,
+    totalInsertions,
+    totalCopies,
+    mostUsedTemplateId,
+    mostUsedTemplateName,
+    maxUsageCount,
+    categoryCounts,
+  };
+}
+
+export function formatRelativeUsageTime(
+  isoString: string | null | undefined,
+  nowMs: number = Date.now(),
+): string {
+  if (!isoString) return 'Never used';
+  const ts = Date.parse(isoString);
+  if (!Number.isFinite(ts)) return 'Never used';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay}d ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
+export const CANNED_TEMPLATE_EXPORT_SCHEMA = 'minmax.mail-bridge.templates.v1';
+
+export interface CannedTemplatePortableItem {
+  name: string;
+  category: CannedTemplateCategory;
+  subject: string;
+  body: string;
+  variables: string[];
+}
+
+export interface CannedTemplateExportBundle {
+  schema: typeof CANNED_TEMPLATE_EXPORT_SCHEMA;
+  exportedAt: string;
+  count: number;
+  templates: CannedTemplatePortableItem[];
+}
+
+/**
+ * Strips ownerUserId and instance-specific IDs so template suites can be backed up
+ * or shared cleanly across MinMax workspace instances.
+ */
+export function buildCannedTemplateExportBundle(
+  templates: CannedEmailTemplate[],
+  nowIso: string = new Date().toISOString(),
+): CannedTemplateExportBundle {
+  const portable: CannedTemplatePortableItem[] = templates.map((tpl) => ({
+    name: tpl.name,
+    category: tpl.category,
+    subject: tpl.subject,
+    body: tpl.body,
+    variables: Array.isArray(tpl.variables) && tpl.variables.length > 0
+      ? tpl.variables
+      : extractTemplateVariables(`${tpl.subject}\n${tpl.body}`),
+  }));
+  return {
+    schema: CANNED_TEMPLATE_EXPORT_SCHEMA,
+    exportedAt: nowIso,
+    count: portable.length,
+    templates: portable,
+  };
+}
+
+export function parseAndValidateCannedTemplateImportJson(
+  input: string | unknown,
+): {
+  ok: true;
+  valid: CannedTemplatePortableItem[];
+  rejected: Array<{ index: number; error: string }>;
+} | { ok: false; error: string } {
+  let parsed: unknown = input;
+  if (typeof input === 'string') {
+    if (input.length > 512_000) {
+      return { ok: false, error: 'JSON payload exceeds the 512 KB limit.' };
+    }
+    try {
+      parsed = JSON.parse(input);
+    } catch {
+      return { ok: false, error: 'Invalid JSON syntax. Check commas, quotes, and brackets.' };
+    }
+  }
+
+  const forbidden = findForbiddenPasswordKey(parsed);
+  if (forbidden) {
+    return {
+      ok: false,
+      error: `Import blocked by Zero-Trust policy: forbidden password field "${forbidden}" detected.`,
+    };
+  }
+
+  const rawList: unknown[] | null = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { templates?: unknown }).templates)
+    ? (parsed as { templates: unknown[] }).templates
+    : null;
+
+  if (!rawList) {
+    return {
+      ok: false,
+      error: 'Expected a JSON array of templates or an object containing a "templates" array.',
+    };
+  }
+
+  if (rawList.length === 0) {
+    return { ok: false, error: 'The JSON file contains zero templates.' };
+  }
+
+  const valid: CannedTemplatePortableItem[] = [];
+  const rejected: Array<{ index: number; error: string }> = [];
+
+  for (let i = 0; i < Math.min(rawList.length, MAX_CANNED_TEMPLATES * 2); i += 1) {
+    const item = rawList[i];
+    if (!item || typeof item !== 'object') {
+      rejected.push({ index: i + 1, error: 'Entry is not a valid object.' });
+      continue;
+    }
+    const rec = item as Record<string, unknown>;
+    const checked = sanitizeCannedTemplateInput({
+      name: typeof rec.name === 'string' ? rec.name : '',
+      category: typeof rec.category === 'string' ? rec.category : 'general',
+      subject: typeof rec.subject === 'string' ? rec.subject : '',
+      body: typeof rec.body === 'string' ? rec.body : '',
+    });
+    if (!checked.ok) {
+      rejected.push({ index: i + 1, error: checked.error });
+      continue;
+    }
+    if (valid.length >= MAX_CANNED_TEMPLATES) {
+      rejected.push({
+        index: i + 1,
+        error: `Skipped: exceeds limit of ${MAX_CANNED_TEMPLATES} templates per mailbox.`,
+      });
+      continue;
+    }
+    valid.push(checked.data);
+  }
+
+  if (valid.length === 0) {
+    return {
+      ok: false,
+      error: rejected[0]?.error || 'No valid canned templates found in the JSON payload.',
+    };
+  }
+
+  return { ok: true, valid, rejected };
+}
+
+
+

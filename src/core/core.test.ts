@@ -216,12 +216,23 @@ test('logo pipeline rejects SVG XSS, small PNGs, NDA clients, and expired permis
   assert.ok(validPng.sha256);
 
   const db = generateSeedState();
-  const pubClient = db.clients[0];
-  const expiringClient = db.clients[1];
-  const ndaClient = db.clients[2];
+  assert.equal(db.clients.length, 96);
+  const pubOfficialClient = db.clients[0];
+  const sampleDemoClient = { ...pubOfficialClient, isSampleDemo: true };
+  const expiringClient = {
+    ...pubOfficialClient,
+    permission: { ...pubOfficialClient.permission, expiryDate: '2026-12-25' },
+  };
+  const ndaClient = {
+    ...pubOfficialClient,
+    confidentialNda: true,
+    showOnWebsite: false,
+    status: 'draft' as const,
+  };
 
-  assert.equal(canClientBeVisibleOnPublicSite(pubClient, db.siteSettings, 'trial', '2026-12-06T00:00:00Z'), true);
-  assert.equal(canClientBeVisibleOnPublicSite(pubClient, db.siteSettings, 'production', '2026-12-06T00:00:00Z'), false);
+  assert.equal(canClientBeVisibleOnPublicSite(pubOfficialClient, db.siteSettings, 'production', '2026-12-06T00:00:00Z'), true);
+  assert.equal(canClientBeVisibleOnPublicSite(sampleDemoClient, db.siteSettings, 'trial', '2026-12-06T00:00:00Z'), true);
+  assert.equal(canClientBeVisibleOnPublicSite(sampleDemoClient, db.siteSettings, 'production', '2026-12-06T00:00:00Z'), false);
   assert.equal(evaluateClientReadiness(ndaClient).eligibleToPublish, false);
   assert.equal(isPermissionExpiringWithinDays(expiringClient, 30, '2026-12-06T00:00:00Z'), true);
   assert.equal(isPermissionExpired(expiringClient, '2026-12-30T00:00:00Z'), true);

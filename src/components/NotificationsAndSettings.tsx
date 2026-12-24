@@ -262,7 +262,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {copy.modules.settings}
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Bilingual UI, multi-currency display rates, Google Workspace OAuth scope controls, and backup controls.
+            Bilingual UI, multi-currency display rates, internal security preferences, and backup controls.
           </p>
         </div>
 
@@ -550,7 +550,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
                 <h2 className="text-sm font-display font-semibold">
-                  Google Workspace OAuth, Cloud Persistence &amp; Maps Status
+                  Authentication, Offline Vault &amp; Maps Status
                 </h2>
               </div>
               <div className="flex items-center gap-3">
@@ -873,8 +873,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <h3 className="text-sm font-display font-bold">Revoke Access for {pendingRevoke.label}?</h3>
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   {pendingRevoke.serviceKey
-                    ? `This calls Google's token revocation endpoint (oauth2.googleapis.com/revoke) and removes ${pendingRevoke.label} scopes from your active Workspace session. You can re-issue a token for your remaining APIs or re-authorize ${pendingRevoke.label} anytime.`
-                    : 'This revokes your active Google Workspace OAuth access token and signs you out of Google Workspace.'}
+                    ? `This revokes the local integration scope for ${pendingRevoke.label} from your active session. You can re-enable it anytime from Settings.`
+                    : 'This revokes your active external integration token and disconnects the session.'}
                 </p>
               </div>
             </div>

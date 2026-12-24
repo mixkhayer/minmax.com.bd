@@ -140,6 +140,7 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
   const [selectedIndustry, setSelectedIndustry] = useState<string>('');
   const [selectedCountry, setSelectedCountry] = useState<string>('');
   const [selectedProjectType, setSelectedProjectType] = useState<string>('');
+  const [selectedSheet, setSelectedSheet] = useState<number | null>(null);
   const [featuredOnly, setFeaturedOnly] = useState<boolean>(false);
   const [activeClient, setActiveClient] = useState<PublicClientItem | null>(null);
 
@@ -221,16 +222,29 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
         industry: selectedIndustry,
         country: selectedCountry,
         projectType: selectedProjectType,
+        sheetNumber: selectedSheet,
         search: searchQuery,
         featuredOnly,
       }),
-    [clients, selectedIndustry, selectedCountry, selectedProjectType, searchQuery, featuredOnly]
+    [clients, selectedIndustry, selectedCountry, selectedProjectType, selectedSheet, searchQuery, featuredOnly]
   );
+
+  const availableSheets = useMemo(() => {
+    const counts = new Map<number, { label: string; count: number }>();
+    for (const c of clients) {
+      if (typeof c.logoSheetNumber === 'number') {
+        const existing = counts.get(c.logoSheetNumber);
+        if (existing) existing.count += 1;
+        else counts.set(c.logoSheetNumber, { label: c.logoSheet || `Sheet ${c.logoSheetNumber}`, count: 1 });
+      }
+    }
+    return Array.from(counts.entries()).sort((a, b) => a[0] - b[0]);
+  }, [clients]);
 
   const marqueeHalf = useMemo(() => buildMarqueeHalfTrack(clients, 6), [clients]);
 
   const hasActiveFilters = Boolean(
-    selectedIndustry || selectedCountry || selectedProjectType || searchQuery.trim() || featuredOnly
+    selectedIndustry || selectedCountry || selectedProjectType || selectedSheet || searchQuery.trim() || featuredOnly
   );
 
   function resetFilters() {
@@ -238,6 +252,7 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
     setSelectedIndustry('');
     setSelectedCountry('');
     setSelectedProjectType('');
+    setSelectedSheet(null);
     setFeaturedOnly(false);
   }
 
@@ -260,7 +275,7 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
   }
 
   const isBn = language === 'bn';
-  const displayedCards = mode === 'home-section' ? filteredClients.slice(0, 4) : filteredClients;
+  const displayedCards = mode === 'home-section' ? filteredClients.slice(0, 8) : filteredClients;
   const activeCaseStudy =
     activeClient?.linkedCaseStudyId ? caseStudyById.get(activeClient.linkedCaseStudyId) ?? null : null;
   const activeSafeUrl = activeClient ? sanitizeExternalUrl(activeClient.websiteUrl) : null;
@@ -398,12 +413,12 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
                     onClick={() => handleSelectClient(cli)}
                     className="shrink-0 w-64 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-primary)] p-3 flex items-center gap-3 text-left transition-colors focus-visible:outline-2"
                   >
-                    <div className="bg-white rounded border border-slate-200 p-1.5 shrink-0">
+                    <div className="bg-transparent dark:bg-white rounded-md px-1.5 py-1 shrink-0 flex items-center justify-center">
                       <LazyClientLogo
                         src={cli.logoDataUrl}
                         variants={cli.logoVariants}
                         alt={cli.displayName}
-                        sizeClass="h-10 w-20"
+                        sizeClass="h-10 w-24"
                         shouldLoad={inView}
                       />
                     </div>
@@ -431,12 +446,12 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
                     onClick={() => handleSelectClient(cli)}
                     className="shrink-0 w-64 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-primary)] p-3 flex items-center gap-3 text-left transition-colors"
                   >
-                    <div className="bg-white rounded border border-slate-200 p-1.5 shrink-0">
+                    <div className="bg-transparent dark:bg-white rounded-md px-1.5 py-1 shrink-0 flex items-center justify-center">
                       <LazyClientLogo
                         src={cli.logoDataUrl}
                         variants={cli.logoVariants}
                         alt={cli.displayName}
-                        sizeClass="h-10 w-20"
+                        sizeClass="h-10 w-24"
                         shouldLoad={inView}
                       />
                     </div>
@@ -462,6 +477,7 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
         {clients.length > 0 && (
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3.5 space-y-3">
             {mode === 'full-page' ? (
+              <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center text-xs">
                 <div className="lg:col-span-4 relative">
                   <Search
@@ -553,6 +569,44 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
                   )}
                 </div>
               </div>
+              {availableSheets.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-subtle)] text-xs">
+                  <span className="text-[11px] font-mono text-[var(--text-secondary)] mr-1">
+                    {isBn ? 'লোগো শীট:' : 'Logo Sheet:'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSheet(null)}
+                    className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      selectedSheet === null
+                        ? 'text-white border-transparent'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                    style={selectedSheet === null ? { backgroundColor: 'var(--brand-primary)' } : undefined}
+                  >
+                    All ({clients.length})
+                  </button>
+                  {availableSheets.map(([num, meta]) => (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => setSelectedSheet(selectedSheet === num ? null : num)}
+                      className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                        selectedSheet === num
+                          ? 'text-white border-transparent'
+                          : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                      style={selectedSheet === num ? { backgroundColor: 'var(--brand-primary)' } : undefined}
+                    >
+                      Sheet {num} ({meta.count})
+                    </button>
+                  ))}
+                  <span className="ml-auto text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
+                    Showing {filteredClients.length} of {clients.length}
+                  </span>
+                </div>
+              )}
+              </>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter partners by industry">
@@ -630,10 +684,8 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
                 ? 'md:grid-cols-2'
                 : displayedCards.length === 3
                 ? 'sm:grid-cols-2 lg:grid-cols-3'
-                : mode === 'home-section'
-                ? 'sm:grid-cols-2 lg:grid-cols-4'
-                : 'sm:grid-cols-2 lg:grid-cols-3'
-            } gap-5`}
+                : 'sm:grid-cols-2 lg:grid-cols-4'
+            } gap-4`}
             data-testid="clients-grid"
           >
             {displayedCards.map((cli) => {
@@ -641,16 +693,16 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
               return (
                 <article
                   key={cli.id}
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-primary)] transition-colors flex flex-col justify-between p-5 space-y-4 min-w-0"
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-primary)] transition-all duration-200 hover:shadow-md flex flex-col justify-between p-4 space-y-3.5 min-w-0"
                 >
                   <div className="space-y-3.5 min-w-0">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="bg-white rounded-md border border-slate-200 px-3 py-2 inline-flex items-center justify-center">
+                      <div className="bg-transparent dark:bg-white rounded-lg px-2 py-1.5 inline-flex items-center justify-center">
                         <LazyClientLogo
                           src={cli.logoDataUrl}
                           variants={cli.logoVariants}
                           alt={cli.displayName}
-                          sizeClass="h-11 w-36"
+                          sizeClass="h-14 w-40"
                           shouldLoad={inView}
                         />
                       </div>
@@ -754,12 +806,12 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-4">
-              <div className="bg-white rounded border border-slate-200 px-3 py-2 inline-flex items-center justify-center">
+              <div className="bg-white rounded-lg px-3 py-2 inline-flex items-center justify-center border border-slate-200/70 dark:border-transparent">
                 <LazyClientLogo
                   src={activeClient.logoDataUrl}
                   variants={activeClient.logoVariants}
                   alt={activeClient.displayName}
-                  sizeClass="h-14 w-44"
+                  sizeClass="h-16 w-48"
                   shouldLoad={true}
                 />
               </div>

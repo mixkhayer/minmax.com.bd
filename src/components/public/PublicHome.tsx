@@ -21,6 +21,7 @@ import {
 } from '../../core/types';
 import { DEFAULT_COMMANDER_PROFILE } from '../../core/publicPortalSeeds';
 import { resolveHomeHeroSection } from '../../core/cmsWorkflow';
+import { resolveProductPhotoUrl } from '../../core/productMedia';
 import { ClientsAndPartners } from './ClientsAndPartners';
 import { PublicConfigurator } from './PublicTools';
 import { EnvironmentalComplianceSection } from './IsoComplianceSection';
@@ -352,15 +353,26 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {featuredProducts.map((prod) => (
+            {featuredProducts.map((prod) => {
+              const cardImageUrl = resolveProductPhotoUrl(prod.slug, prod.imageUrl);
+              return (
               <article
                 key={prod.id}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden flex flex-col justify-between"
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden flex flex-col justify-between transition-all duration-300 hover:shadow-md hover:border-[var(--brand-interactive)]/50"
               >
                 <div>
-                  <div className="aspect-[16/10] bg-[var(--surface-elevated)] flex items-center justify-center overflow-hidden">
-                    {prod.imageUrl ? (
-                      <img src={prod.imageUrl} alt={prod.imageAlt} width={600} height={375} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                  <div className="aspect-[4/3] bg-[var(--surface-elevated)] flex items-center justify-center overflow-hidden border-b border-[var(--border-subtle)]">
+                    {cardImageUrl ? (
+                      <img
+                        src={cardImageUrl}
+                        alt={prod.imageAlt}
+                        width={1200}
+                        height={896}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-center"
+                      />
                     ) : (
                       <div className="p-6 text-center text-xs text-[var(--text-secondary)] space-y-1">
                         <Layers className="w-6 h-6 mx-auto text-[var(--brand-interactive)]" aria-hidden="true" />
@@ -396,7 +408,8 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
                   )}
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>

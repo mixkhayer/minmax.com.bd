@@ -34,13 +34,15 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { logCommandFlow } from '../core/commandMonitor';
 import { OfficeDepartmentHub } from './OfficeDepartmentHub';
 import {
-  clearOfflinePinSession,
-  enqueueOfflineSyncItem,
-  getOfflinePinSessionMeta,
-  listOfflineSyncQueue,
-  markOfflineQueueAllSynced,
-  OfflineSyncQueueItem,
-  saveOfflinePinSession,
+  clearOfflineVault,
+  enqueueMutation,
+  getOfflinePinVaultMeta,
+  listMutations,
+  OfflineMutationItem,
+  OfflineVaultMeta,
+  saveOfflinePinVault,
+  saveOfflineSnapshot,
+  updateMutationStatus,
 } from '../lib/offlineAuthCache';
 
 interface EmployeeHomeProps {
@@ -185,59 +187,79 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
   const [tourOpen, setTourOpen] = useState(false);
   const [tourStep, setTourStep] = useState(0);
 
-  // Offline Sync Queue & Optional PIN Cache (IndexedDB — zero raw passwords)
-  const [offlineQueue, setOfflineQueue] = useState<OfflineSyncQueueItem[]>([]);
-  const [offlinePinMeta, setOfflinePinMeta] = useState<{
-    email: string;
-    displayName: string;
-    role: string;
-    updatedAtIso: string;
-  } | null>(null);
+  // Offline Sync Queue & PBKDF2 PIN Vault (IndexedDB — zero raw passwords)
+  const [offlineQueue, setOfflineQueue] = useState<OfflineMutationItem[]>([]);
+  const [offlinePinMeta, setOfflinePinMeta] = useState<OfflineVaultMeta | null>(null);
   const [newPin, setNewPin] = useState('');
   const [pinStatusMsg, setPinStatusMsg] = useState<string | null>(null);
+  const [syncingQueue, setSyncingQueue] = useState(false);
 
   useEffect(() => {
-    void listOfflineSyncQueue().then(setOfflineQueue);
-    void getOfflinePinSessionMeta().then(setOfflinePinMeta);
+    void listMutations().then(setOfflineQueue);
+    void getOfflinePinVaultMeta().then(setOfflinePinMeta);
   }, []);
 
   const handleSavePinCache = async (e: React.FormEvent) => {
     e.preventDefault();
     setPinStatusMsg(null);
     try {
-      await saveOfflinePinSession({
-        email: viewer.email,
-        displayName: viewer.nameEn,
-        role: viewer.role,
+      const meta = await saveOfflinePinVault({
+        profile: {
+          userId: viewer.id,
+          name: viewer.nameEn,
+          email: viewer.email,
+          role: viewer.role,
+          department: viewer.departmentId || viewer.unit || 'HQ',
+          permissions: [],
+        },
         pin: newPin,
       });
-      const updatedMeta = await getOfflinePinSessionMeta();
-      setOfflinePinMeta(updatedMeta);
+      await saveOfflineSnapshot(viewer.id, data);
+      setOfflinePinMeta(meta);
       setNewPin('');
-      setPinStatusMsg('Salted offline PIN hash saved in IndexedDB.');
+      setPinStatusMsg('PBKDF2 offline PIN vault & workspace snapshot saved (valid 7 days).');
     } catch (err: any) {
-      setPinStatusMsg(err?.message || 'Unable to save PIN.');
+      setPinStatusMsg(err?.message || 'Unable to save Offline PIN.');
     }
   };
 
   const handleClearPinCache = async () => {
-    await clearOfflinePinSession();
+    await clearOfflineVault();
     setOfflinePinMeta(null);
-    setPinStatusMsg('Offline PIN cache removed.');
+    setOfflineQueue([]);
+    setPinStatusMsg('Offline vault & PIN cleared from this device.');
   };
 
   const handleQueueSyncNote = async () => {
-    const item = await enqueueOfflineSyncItem({
+    const label = `Snapshot note by ${viewer.nameEn} (${new Date().toLocaleTimeString()})`;
+    const item = await enqueueMutation({
       kind: 'note',
-      label: `Snapshot queued by ${viewer.nameEn} (${new Date().toLocaleTimeString()})`,
+      label,
+      payload: { note: label },
     });
     setOfflineQueue((prev) => [item, ...prev]);
   };
 
   const handleMarkSynced = async () => {
-    await markOfflineQueueAllSynced();
-    const refreshed = await listOfflineSyncQueue();
-    setOfflineQueue(refreshed);
+    setSyncingQueue(true);
+    try {
+      const pending = (await listMutations()).filter((q) => q.status === 'PENDING_SYNC');
+      for (const item of pending) {
+        const res = await storageService.replayOfflineMutation(item);
+        if (res.status === 'REVOKED') {
+          await clearOfflineVault();
+          setOfflinePinMeta(null);
+          setOfflineQueue([]);
+          setPinStatusMsg('Session revoked by server. Offline cache cleared.');
+          return;
+        }
+        await updateMutationStatus(item.client_event_id, res.status, res.error);
+      }
+      const refreshed = await listMutations();
+      setOfflineQueue(refreshed);
+    } finally {
+      setSyncingQueue(false);
+    }
   };
 
   const tourSteps = [
@@ -254,8 +276,8 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
       body: 'Bind mailboxes passwordlessly using Microsoft Graph, Apple Sign-In, or Server Relay, triage draft tasks, and manage reusable canned response templates.',
     },
     {
-      title: '4. Offline PIN Cache & Sync Queue',
-      body: 'Optionally store a salted SHA-256 PIN hash in IndexedDB for quick local unlock and inspect queued items in the Offline Sync Queue below.',
+      title: '4. Offline PIN Vault & Sync Queue',
+      body: 'Protect offline access with a 4–6 digit PBKDF2 PIN (7-day expiry, 5-attempt lockout) and auto-sync queued mutations on reconnect.',
     },
   ];
 
@@ -1113,11 +1135,11 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
               <span>{isBn ? 'অফলাইন সিঙ্ক কিউ (IndexedDB)' : 'Offline Sync Queue (IndexedDB)'}</span>
             </h2>
             <span className="text-xs font-mono tabular-nums text-[var(--text-secondary)]">
-              {offlineQueue.filter((q) => q.status === 'queued').length} Pending · {offlineQueue.length} Total
+              {offlineQueue.filter((q) => q.status === 'PENDING_SYNC').length} Pending · {offlineQueue.length} Total
             </span>
           </div>
           <p className="text-xs text-[var(--text-secondary)]">
-            Local queue for offline-resilient workspace drafts and check-ins. No raw passwords are ever cached.
+            Idempotent offline mutation queue stored in IndexedDB with unique event IDs. Raw passwords are never cached.
           </p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -1127,26 +1149,29 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
             >
               Queue Offline Note
             </button>
-            {offlineQueue.some((q) => q.status === 'queued') && (
+            {offlineQueue.some((q) => q.status === 'PENDING_SYNC') && (
               <button
                 type="button"
+                disabled={syncingQueue}
                 onClick={() => void handleMarkSynced()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-60"
               >
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Sync Pending Now</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingQueue ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>{syncingQueue ? 'Syncing…' : 'Sync Pending Now'}</span>
               </button>
             )}
           </div>
           {offlineQueue.length > 0 && (
             <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)] pt-2">
-              {offlineQueue.slice(0, 4).map((item) => (
-                <div key={item.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+              {offlineQueue.slice(0, 5).map((item) => (
+                <div key={item.client_event_id} className="py-2 flex items-center justify-between gap-2 text-xs">
                   <span className="truncate text-[var(--text-primary)]">{item.label}</span>
                   <span
                     className={`font-mono text-[10px] uppercase font-bold shrink-0 ${
-                      item.status === 'synced'
+                      item.status === 'SYNCED'
                         ? 'text-emerald-600 dark:text-emerald-400'
+                        : item.status === 'CONFLICT' || item.status === 'REVOKED'
+                        ? 'text-rose-600 dark:text-rose-400'
                         : 'text-amber-600 dark:text-amber-400'
                     }`}
                   >
@@ -1162,24 +1187,26 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-display font-bold text-[var(--text-primary)] flex items-center gap-2">
               <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              <span>{isBn ? 'ঐচ্ছিক অফলাইন PIN ক্যাশ' : 'Optional Offline PIN Cache'}</span>
+              <span>{isBn ? 'অফলাইন PIN ভল্ট (PBKDF2)' : 'Offline PIN Vault (PBKDF2)'}</span>
             </h2>
-            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-              {offlinePinMeta ? 'Active' : 'Not Set'}
+            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
+              {offlinePinMeta
+                ? `Active · Expires ${new Date(offlinePinMeta.expiresAtIso).toLocaleDateString()}`
+                : 'Not Set'}
             </span>
           </div>
           <p className="text-xs text-[var(--text-secondary)]">
-            Store a salted SHA-256 hash of a 4–8 digit PIN in IndexedDB for quick local unlock verification on this device.
+            Derives a salted PBKDF2 SHA-256 verifier for a 4–6 digit Offline PIN. Automatically wipes after 5 failed attempts or 7 days.
           </p>
           <form onSubmit={handleSavePinCache} className="flex flex-wrap gap-2">
             <input
               type="password"
               inputMode="numeric"
               minLength={4}
-              maxLength={8}
+              maxLength={6}
               value={newPin}
-              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
-              placeholder={offlinePinMeta ? 'Update 4–8 digit PIN' : 'Set 4–8 digit PIN'}
+              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder={offlinePinMeta ? 'Update 4–6 digit PIN' : 'Set 4–6 digit PIN'}
               className="flex-1 min-w-[160px] px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-mono text-[var(--text-primary)]"
             />
             <button

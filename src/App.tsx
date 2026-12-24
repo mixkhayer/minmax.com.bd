@@ -38,7 +38,22 @@ import {
   KeyRound,
   Mail,
   Sparkles,
+  CloudOff,
+  Fingerprint,
 } from 'lucide-react';
+import {
+  clearOfflineVault,
+  enqueueMutation,
+  getOfflinePinVaultMeta,
+  getPendingMutationCount,
+  isPasskeySupported,
+  listMutations,
+  refreshOfflineSessionTimestamp,
+  registerOptionalOfflinePasskey,
+  saveOfflinePinVault,
+  saveOfflineSnapshot,
+  updateMutationStatus,
+} from './lib/offlineAuthCache';
 import { PasswordInput } from './components/PasswordInput';
 import {
   CurrencyCode,
@@ -365,6 +380,21 @@ export default function App() {
   const [environment, setEnvironment] = useState<string>('production');
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
 
+  // Offline-First Auth & Sync Queue state
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [isOfflineMode, setIsOfflineMode] = useState<boolean>(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [showPinSetupModal, setShowPinSetupModal] = useState<boolean>(false);
+  const [setupPin, setSetupPin] = useState<string>('');
+  const [setupPinConfirm, setSetupPinConfirm] = useState<string>('');
+  const [setupPinBusy, setSetupPinBusy] = useState<boolean>(false);
+  const [setupPinErr, setSetupPinErr] = useState<string | null>(null);
+  const [passkeyAvailable, setPasskeyAvailable] = useState<boolean>(false);
+  const [enrollPasskeyChecked, setEnrollPasskeyChecked] = useState<boolean>(false);
+
   useEffect(() => {
     const onQuotaExceeded = () => setGmpQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
@@ -481,22 +511,155 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  const handleForceRevoke = useCallback((reason: string) => {
+    void clearOfflineVault();
+    storageService.clearSession();
+    setIsOfflineMode(false);
+    setPendingSyncCount(0);
+    setShowPinSetupModal(false);
+    setBootstrap(null);
+    setAuthNotice(reason || 'Your session was revoked. Please sign in online.');
+    try {
+      logCommandFlow({
+        companyId: activeCompanyId,
+        module: 'Users & RBAC',
+        command: 'Offline Session Revoked (401/403)',
+        initiatedBy: 'Server Auth Guard',
+        routedTo: 'Client Offline Vault',
+        approvedBy: 'Zero-Trust Policy',
+        actionTaken: 'Cleared IndexedDB Vault & Redirected',
+        nextUser: 'Online Login Required',
+        status: 'Rejected',
+        reason: reason || 'Account revoked or session expired.',
+      });
+    } catch {
+      // non-blocking
+    }
+  }, [activeCompanyId]);
+
+  const replayPendingOfflineQueue = useCallback(async (currentBootstrap?: ErpBootstrapPayload | null) => {
+    const queue = await listMutations();
+    const pending = queue.filter((item) => item.status === 'PENDING_SYNC');
+    if (pending.length === 0) {
+      setPendingSyncCount(0);
+      return;
+    }
+    let conflicts = 0;
+    for (const item of pending) {
+      const res = await storageService.replayOfflineMutation(item);
+      if (res.status === 'REVOKED') {
+        handleForceRevoke(res.error || 'Account revoked during offline sync.');
+        return;
+      }
+      await updateMutationStatus(item.client_event_id, res.status, res.error);
+      if (res.status === 'CONFLICT') {
+        conflicts += 1;
+        try {
+          logCommandFlow({
+            companyId: currentBootstrap?.activeCompanyId || activeCompanyId,
+            module: 'Requests & Approvals',
+            command: `Sync Conflict: ${item.label}`,
+            referenceNo: item.client_event_id,
+            initiatedBy: currentBootstrap?.viewer.nameEn || 'Staff',
+            routedTo: 'Worker Sync Endpoint',
+            approvedBy: 'System',
+            actionTaken: 'CONFLICT',
+            nextUser: 'Review Required',
+            status: 'Failed',
+            reason: res.error || 'Conflict during replay.',
+          });
+        } catch {
+          // non-blocking
+        }
+      }
+    }
+    const left = await getPendingMutationCount();
+    setPendingSyncCount(left);
+    if (conflicts === 0 && left === 0) {
+      try {
+        const refreshed = await storageService.fetchBootstrap(activeCompanyId, consolidatedMode);
+        setBootstrap(refreshed);
+        await saveOfflineSnapshot(refreshed.viewer.id, refreshed);
+      } catch {
+        // non-blocking
+      }
+    }
+  }, [activeCompanyId, consolidatedMode, handleForceRevoke]);
+
+  useEffect(() => {
+    storageService.setAuthRevokedListener((reason) => {
+      handleForceRevoke(reason);
+    });
+    return () => {
+      storageService.setAuthRevokedListener(null);
+    };
+  }, [handleForceRevoke]);
+
+  useEffect(() => {
+    void isPasskeySupported().then(setPasskeyAvailable);
+    void getPendingMutationCount().then(setPendingSyncCount);
+  }, [bootstrap]);
+
+  useEffect(() => {
+    const onOffline = () => {
+      setIsOnline(false);
+    };
+    const onOnline = () => {
+      setIsOnline(true);
+      if (!bootstrap) return;
+      void (async () => {
+        const check = await storageService.checkSession(activeCompanyId, consolidatedMode);
+        if (check.status === 'revoked') {
+          handleForceRevoke(check.reason);
+          return;
+        }
+        if (check.status === 'ok') {
+          setIsOfflineMode(false);
+          setBootstrap(check.bootstrap);
+          await saveOfflineSnapshot(check.bootstrap.viewer.id, check.bootstrap);
+          await refreshOfflineSessionTimestamp(check.bootstrap.viewer.email);
+          await replayPendingOfflineQueue(check.bootstrap);
+        }
+      })();
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [activeCompanyId, bootstrap, consolidatedMode, handleForceRevoke, replayPendingOfflineQueue]);
+
   useEffect(() => {
     refreshPublicSite();
 
-    if (storageService.hasSession()) {
-      storageService
-        .fetchBootstrap(activeCompanyId, consolidatedMode)
-        .then((payload) => setBootstrap(payload))
-        .catch(() => {
-          storageService.clearSession();
-          setBootstrap(null);
-        })
-        .finally(() => setLoadingSession(false));
-    } else {
+    if (!isAppRoute) {
       setLoadingSession(false);
+      return;
     }
-  }, [refreshPublicSite, activeCompanyId, consolidatedMode]);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOnline(false);
+      setLoadingSession(false);
+      return;
+    }
+
+    setLoadingSession(true);
+    storageService
+      .checkSession(activeCompanyId, consolidatedMode)
+      .then(async (res) => {
+        if (res.status === 'ok') {
+          setIsOfflineMode(false);
+          setBootstrap(res.bootstrap);
+          await saveOfflineSnapshot(res.bootstrap.viewer.id, res.bootstrap);
+          await refreshOfflineSessionTimestamp(res.bootstrap.viewer.email);
+          await replayPendingOfflineQueue(res.bootstrap);
+        } else {
+          setBootstrap(null);
+        }
+      })
+      .finally(() => setLoadingSession(false));
+  }, [refreshPublicSite, isAppRoute, activeCompanyId, consolidatedMode, replayPendingOfflineQueue]);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -536,6 +699,7 @@ export default function App() {
   const handleBootstrapUpdated = useCallback(
     (payload: ErpBootstrapPayload) => {
       setBootstrap(payload);
+      void saveOfflineSnapshot(payload.viewer.id, payload);
       refreshPublicSite();
       try {
         window.localStorage.setItem('minmax_public_site_updated', String(Date.now()));
@@ -663,8 +827,32 @@ export default function App() {
         <ErpLogin
           language={language}
           environment={environment}
+          initialNotice={authNotice}
           onAuthenticated={(payload) => {
+            setAuthNotice(null);
+            setIsOfflineMode(false);
+            setIsOnline(true);
             setBootstrap(payload);
+            void saveOfflineSnapshot(payload.viewer.id, payload);
+            void getOfflinePinVaultMeta(payload.viewer.email).then((meta) => {
+              if (!meta) {
+                setSetupPin('');
+                setSetupPinConfirm('');
+                setSetupPinErr(null);
+                setShowPinSetupModal(true);
+              } else {
+                void refreshOfflineSessionTimestamp(payload.viewer.email);
+              }
+            });
+            void replayPendingOfflineQueue(payload);
+            navigateApp(activeModule);
+          }}
+          onOfflineUnlocked={(cachedPayload) => {
+            setAuthNotice(null);
+            setIsOfflineMode(true);
+            setIsOnline(false);
+            setBootstrap(cachedPayload);
+            void getPendingMutationCount().then(setPendingSyncCount);
             navigateApp(activeModule);
           }}
           onBackToWebsite={() => navigatePublic('/')}
@@ -1085,6 +1273,160 @@ export default function App() {
 
           {/* Main Viewport */}
           <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-16 print:pb-0 max-w-7xl w-full mx-auto">
+            {(isOfflineMode || !isOnline || pendingSyncCount > 0) && (
+              <div
+                data-testid="offline-pending-sync-banner"
+                className="mb-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200 print:hidden"
+              >
+                <div className="inline-flex items-center gap-2 font-semibold">
+                  <CloudOff className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {pendingSyncCount > 0
+                      ? `Saved Offline (Pending Sync) · ${pendingSyncCount} item${pendingSyncCount === 1 ? '' : 's'} queued`
+                      : 'Offline Mode — Viewing last-synced workspace snapshot'}
+                  </span>
+                </div>
+                {isOnline && pendingSyncCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void replayPendingOfflineQueue(bootstrap)}
+                    className="px-3 py-1 rounded-xl bg-amber-600 text-white text-[11px] font-semibold hover:bg-amber-700 cursor-pointer"
+                  >
+                    Sync Now
+                  </button>
+                )}
+              </div>
+            )}
+
+            {showPinSetupModal && !isOfflineMode && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 print:hidden">
+                <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 shadow-2xl space-y-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-bold text-[var(--text-primary)]">
+                        Set Up Offline PIN Vault
+                      </h2>
+                      <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                        Create a 4–6 digit PIN to unlock your cached workspace snapshot if the internet drops. Only a salted PBKDF2 hash is stored (7-day validity, 5-attempt lockout).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPinSetupModal(false)}
+                      className="p-1.5 rounded-lg hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)]"
+                      aria-label="Skip Offline PIN setup"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {setupPinErr && (
+                    <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                      {setupPinErr}
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setSetupPinErr(null);
+                      if (!/^\d{4,6}$/.test(setupPin)) {
+                        setSetupPinErr('Enter a 4 to 6 digit numeric PIN.');
+                        return;
+                      }
+                      if (setupPin !== setupPinConfirm) {
+                        setSetupPinErr('PIN entries do not match.');
+                        return;
+                      }
+                      setSetupPinBusy(true);
+                      try {
+                        const profile = {
+                          userId: bootstrap.viewer.id,
+                          name: bootstrap.viewer.nameEn,
+                          email: bootstrap.viewer.email,
+                          role: bootstrap.viewer.role,
+                          department: bootstrap.viewer.departmentId || bootstrap.viewer.unit || 'HQ',
+                          permissions: [],
+                        };
+                        let passkeyCredId: string | undefined;
+                        if (enrollPasskeyChecked && passkeyAvailable) {
+                          passkeyCredId = (await registerOptionalOfflinePasskey(profile)) || undefined;
+                        }
+                        await saveOfflinePinVault({
+                          profile,
+                          pin: setupPin,
+                          passkeyCredentialId: passkeyCredId,
+                        });
+                        await saveOfflineSnapshot(bootstrap.viewer.id, bootstrap);
+                        setShowPinSetupModal(false);
+                        setSetupPin('');
+                        setSetupPinConfirm('');
+                      } catch (err) {
+                        setSetupPinErr((err as Error).message || 'Could not configure Offline PIN.');
+                      } finally {
+                        setSetupPinBusy(false);
+                      }
+                    }}
+                    className="space-y-3"
+                  >
+                    <label className="block space-y-1 text-xs">
+                      <span className="font-medium text-[var(--text-secondary)]">New Offline PIN (4–6 digits)</span>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={setupPin}
+                        onChange={(e) => setSetupPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="••••"
+                        className="w-full px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-mono tracking-widest text-sm text-[var(--text-primary)]"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs">
+                      <span className="font-medium text-[var(--text-secondary)]">Confirm Offline PIN</span>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={setupPinConfirm}
+                        onChange={(e) => setSetupPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="••••"
+                        className="w-full px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] font-mono tracking-widest text-sm text-[var(--text-primary)]"
+                      />
+                    </label>
+                    {passkeyAvailable && (
+                      <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={enrollPasskeyChecked}
+                          onChange={(e) => setEnrollPasskeyChecked(e.target.checked)}
+                        />
+                        <Fingerprint className="w-3.5 h-3.5 text-[var(--brand-bright)]" />
+                        <span>Also enroll device Passkey for offline unlock</span>
+                      </label>
+                    )}
+                    <div className="flex items-center justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowPinSetupModal(false)}
+                        className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-secondary)]"
+                      >
+                        Skip for Now
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={setupPinBusy || setupPin.length < 4}
+                        className="px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                      >
+                        {setupPinBusy ? 'Securing…' : 'Enable Offline PIN'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
+
             {bootstrap.viewer.role !== 'MD' && (
               <NonMdLocationStatusBar
                 viewer={bootstrap.viewer}
@@ -1144,6 +1486,40 @@ export default function App() {
                 showNewModal={showNewRequestModal}
                 onSetShowNewModal={setShowNewRequestModal}
                 onCreateRequest={async (p) => {
+                  if (isOfflineMode || !navigator.onLine) {
+                    const queued = await enqueueMutation({
+                      kind: 'request',
+                      label: `${p.type}: ${p.title}`,
+                      payload: p as unknown as Record<string, unknown>,
+                    });
+                    const count = await getPendingMutationCount();
+                    setPendingSyncCount(count);
+                    setAuthNotice(null);
+                    try {
+                      logCommandFlow({
+                        companyId: bootstrap.activeCompanyId,
+                        module: inferCommandModuleFromRequest({
+                          type: p.type,
+                          title: p.title,
+                          description: p.description,
+                          priority: p.priority,
+                        }),
+                        command: p.title || p.type,
+                        referenceNo: queued.client_event_id,
+                        initiatedBy: `${bootstrap.viewer.nameEn} (${bootstrap.viewer.role})`,
+                        routedTo: 'Offline Mutation Queue',
+                        approvedBy: 'Pending Reconnect',
+                        actionTaken: 'Saved Offline (Pending Sync)',
+                        nextUser: 'Auto-Sync on Online Event',
+                        status: 'Pending',
+                        progressPct: 10,
+                        reason: 'Queued in IndexedDB with unique event ID.',
+                      });
+                    } catch {
+                      // non-blocking
+                    }
+                    return;
+                  }
                   try {
                     const nextBootstrap = await storageService.createRequest(p);
                     handleBootstrapUpdated(nextBootstrap);
@@ -1361,7 +1737,7 @@ export default function App() {
             )}
 
             {activeModule === 'documents' && (
-              <ErrorBoundary fallbackTitle="Document Vault & Google Workspace Error">
+              <ErrorBoundary fallbackTitle="Document Vault Error">
                 <WorkspaceHubView data={bootstrap} language={language} />
               </ErrorBoundary>
             )}
