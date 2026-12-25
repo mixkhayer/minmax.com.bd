@@ -14,8 +14,10 @@ import {
   getScopesForProvider,
   interpolateTemplateText,
   isValidOfficialEmail,
+  normalizeTemplateTags,
   parseAndValidateCannedTemplateImportJson,
   renderTemplatePreviewSegments,
+  resolveTemplateColor,
   sanitizeCannedTemplateInput,
   sanitizeSignatureHtml,
   toMailBridgeAdminTokenView,
@@ -270,4 +272,65 @@ test('buildCannedTemplateExportBundle and parseAndValidateCannedTemplateImportJs
   }
 });
 
+test('custom tags, color-coded filtering, stats, and JSON export/import preserve color and tags', () => {
+  assert.deepEqual(
+    normalizeTemplateTags(['  RFQ  ', 'Cold Chain', 'rfq', '<urgent>!', 'a', 'b', 'c', 'd', 'e', 'f']),
+    ['rfq', 'cold-chain', 'urgent', 'a', 'b', 'c', 'd', 'e'],
+  );
 
+  const tplA = {
+    id: 'c1',
+    ownerUserId: 'u1',
+    name: 'Cold Chain RFQ',
+    category: 'sales_rfq' as const,
+    color: 'sky' as const,
+    tags: ['cold-chain', 'urgent'],
+    subject: 'Cold Storage Quote',
+    body: 'Attached drive-in cold chain BOQ.',
+    variables: [],
+    updatedAt: '2026-12-24T08:00:00.000Z',
+  };
+  const tplB = {
+    id: 'c2',
+    ownerUserId: 'u1',
+    name: 'SLA Escalation',
+    category: 'support_sla' as const,
+    tags: ['vip', 'urgent'],
+    subject: 'Priority Support',
+    body: 'Engineer dispatched.',
+    variables: [],
+    updatedAt: '2026-12-24T09:00:00.000Z',
+  };
+
+  assert.equal(resolveTemplateColor(tplA), 'sky');
+  assert.equal(resolveTemplateColor(tplB), 'rose');
+
+  assert.deepEqual(
+    filterAndSortCannedTemplates([tplA, tplB], { category: 'all', color: 'sky', query: '' }).map((t) => t.id),
+    ['c1'],
+  );
+  assert.deepEqual(
+    filterAndSortCannedTemplates([tplA, tplB], { category: 'all', tag: 'vip', query: '' }).map((t) => t.id),
+    ['c2'],
+  );
+  assert.deepEqual(
+    filterAndSortCannedTemplates([tplA, tplB], { category: 'all', query: 'cold-chain' }).map((t) => t.id),
+    ['c1'],
+  );
+
+  const stats = computeCannedTemplateStats([tplA, tplB]);
+  assert.equal(stats.colorCounts.sky, 1);
+  assert.equal(stats.colorCounts.rose, 1);
+  assert.equal(stats.tagCounts.urgent, 2);
+  assert.equal(stats.tagCounts['cold-chain'], 1);
+
+  const bundle = buildCannedTemplateExportBundle([tplA, tplB], '2026-12-24T12:00:00.000Z');
+  const parsed = parseAndValidateCannedTemplateImportJson(JSON.stringify(bundle));
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(parsed.valid[0].color, 'sky');
+    assert.deepEqual(parsed.valid[0].tags, ['cold-chain', 'urgent']);
+    assert.equal(parsed.valid[1].color, 'rose');
+    assert.deepEqual(parsed.valid[1].tags, ['vip', 'urgent']);
+  }
+});

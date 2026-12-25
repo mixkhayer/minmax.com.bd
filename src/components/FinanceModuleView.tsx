@@ -888,50 +888,50 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
       if (item.approvalStatus === 'rejected') {
         return {
           text: isBn ? 'MD দ্বারা প্রত্যাখ্যাত' : 'Rejected by MD',
-          cls: 'text-rose-600 dark:text-rose-400 font-semibold',
+          cls: 'px-2 py-0.5 rounded-md border border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-400 font-semibold mm-approval-badge-hover mm-approval-badge-rose',
           sub: item.mdApprovalLockReason || undefined,
         };
       }
       return {
         text: isBn ? 'বাতিল (Void)' : 'Cancelled',
-        cls: 'text-rose-600 dark:text-rose-400 line-through',
+        cls: 'px-2 py-0.5 rounded-md border border-rose-500/25 bg-rose-500/5 text-rose-600 dark:text-rose-400 line-through mm-approval-badge-hover mm-approval-badge-rose',
       };
     }
     if (item.status === 'draft') {
       return {
         text: isBn ? 'খসড়া (Draft)' : 'Draft',
-        cls: 'text-slate-600 dark:text-slate-400',
+        cls: 'px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-slate-600 dark:text-slate-400 mm-approval-badge-hover mm-approval-badge-slate',
       };
     }
     if (isFinanceIncomeType(item.type)) {
       if (item.status === 'settled') {
         return {
           text: isBn ? 'জমা সম্পন্ন' : 'Received · Balance Added',
-          cls: 'text-emerald-600 dark:text-emerald-400 font-semibold',
+          cls: 'px-2 py-0.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold mm-approval-badge-hover mm-approval-badge-emerald',
         };
       }
       return {
         text: isBn ? 'বাকি (পাওনা)' : 'Unpaid Customer Bill',
-        cls: 'text-amber-600 dark:text-amber-400 font-semibold',
+        cls: 'px-2 py-0.5 rounded-md border border-amber-500/35 bg-amber-500/10 text-amber-600 dark:text-amber-400 font-semibold mm-approval-badge-hover mm-approval-badge-amber',
       };
     }
     if (isFinanceEntryPendingMdApproval(item)) {
       return {
         text: isBn ? 'MD অনুমোদন বাকি · লকড' : 'Pending MD Approval · Locked',
-        cls: 'text-amber-600 dark:text-amber-400 font-semibold',
+        cls: 'px-2 py-0.5 rounded-md border border-amber-500/45 bg-amber-500/12 text-amber-700 dark:text-amber-300 font-semibold mm-pending-badge-pulse mm-approval-badge-hover mm-approval-badge-amber',
         sub: item.mdApprovalLockReason || 'Waiting MD approval before deducting balance',
       };
     }
     if (item.status === 'settled') {
       return {
         text: isBn ? 'MD অনুমোদিত · পরিশোধিত' : 'MD Approved · Paid',
-        cls: 'text-emerald-600 dark:text-emerald-400 font-semibold',
+        cls: 'px-2 py-0.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold mm-approval-badge-hover mm-approval-badge-emerald',
         sub: item.approvedByName ? `Approved by ${item.approvedByName}` : undefined,
       };
     }
     return {
       text: item.status,
-      cls: 'text-[var(--text-secondary)]',
+      cls: 'px-2 py-0.5 rounded-md border border-[var(--border-subtle)] text-[var(--text-secondary)] mm-approval-badge-hover mm-approval-badge-slate',
     };
   }
 

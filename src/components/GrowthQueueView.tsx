@@ -554,14 +554,17 @@ export const GrowthQueueView: React.FC<GrowthQueueViewProps> = ({ language }) =>
                           {d.title}
                         </span>
                         <span
-                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase shrink-0 ${
+                          className={`gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-bold uppercase shrink-0 mm-approval-badge-hover ${
                             d.status === 'approved'
-                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 mm-approval-badge-emerald'
                               : d.status === 'pending_review'
-                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                              : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                              ? 'border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300 mm-pending-badge-pulse mm-approval-badge-amber'
+                              : 'border-rose-500/35 bg-rose-500/15 text-rose-700 dark:text-rose-300 mm-approval-badge-rose'
                           }`}
                         >
+                          {d.status === 'pending_review' && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mm-pending-dot-pulse shrink-0" aria-hidden="true" />
+                          )}
                           {d.status === 'pending_review' ? 'Pending Gate' : d.status}
                         </span>
                       </div>

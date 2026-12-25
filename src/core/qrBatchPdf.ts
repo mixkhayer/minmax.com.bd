@@ -200,3 +200,98 @@ export function buildBatchPdfFilename(workOrderNo: string, batchDate?: string): 
   const safeDate = (batchDate || new Date().toISOString().slice(0, 10)).replace(/[^0-9-]+/g, '');
   return `minmax-upright-qr-stickers-${safeWo}-${safeDate}.pdf`;
 }
+
+export interface UprightFramePreset {
+  id: string;
+  label: string;
+  componentSku: string;
+  componentName: string;
+  steelSpec: string;
+  serialPrefix: string;
+  workCenter: string;
+  defaultQty: number;
+}
+
+export const UPRIGHT_FRAME_PRESETS: readonly UprightFramePreset[] = [
+  {
+    id: 'upr-90x70-6000',
+    label: '90×70 · 6000mm',
+    componentSku: 'MM-UPR-90X70-6000',
+    componentName: 'Heavy Duty 90x70x2.0mm Upright Frame',
+    steelSpec: '2.0mm Cold-Rolled CR Coil · 12T Frame',
+    serialPrefix: 'UPR-60',
+    workCenter: 'Line 1 · CNC Turret Punch',
+    defaultQty: 18,
+  },
+  {
+    id: 'upr-100x80-7500',
+    label: '100×80 · 7500mm',
+    componentSku: 'MM-UPR-100X80-7500',
+    componentName: 'Drive-In 100x80x2.5mm Upright Frame',
+    steelSpec: '2.5mm High-Tensile Steel · 16T Frame',
+    serialPrefix: 'UPR-75',
+    workCenter: 'Line 2 · Heavy Roll Former',
+    defaultQty: 18,
+  },
+  {
+    id: 'upr-80x60-4500',
+    label: '80×60 · 4500mm',
+    componentSku: 'MM-UPR-80X60-4500',
+    componentName: 'Selective 80x60x1.8mm Upright Frame',
+    steelSpec: '1.8mm Cold-Rolled CR Coil · 8T Frame',
+    serialPrefix: 'UPR-45',
+    workCenter: 'Line 1 · CNC Turret Punch',
+    defaultQty: 24,
+  },
+  {
+    id: 'upr-120x95-9000',
+    label: '120×95 · 9000mm',
+    componentSku: 'MM-UPR-120X95-9000',
+    componentName: 'Mezzanine 120x95x3.0mm Upright Column',
+    steelSpec: '3.0mm Structural Grade · 22T Frame',
+    serialPrefix: 'UPR-90',
+    workCenter: 'Line 3 · Structural Press',
+    defaultQty: 12,
+  },
+];
+
+function escapeCsvCell(value: string | number): string {
+  const str = String(value ?? '');
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildBatchQrManifestCsv(stickers: BatchQrStickerItem[]): string {
+  const headers = [
+    'Serial Code',
+    'QR Code ID',
+    'Work Order',
+    'Component SKU',
+    'Component Name',
+    'Steel / Load Spec',
+    'Work Center',
+    'Batch Date',
+    'QR Payload',
+  ];
+  const rows = stickers.map((item) => [
+    item.serialCode,
+    item.qrCodeId,
+    item.workOrderNo,
+    item.componentSku,
+    item.componentName,
+    item.steelSpec,
+    item.workCenter,
+    item.batchDate,
+    item.qrPayload,
+  ]);
+  return [headers, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+}
+
+export function buildBatchQrManifestFilename(workOrderNo: string, batchDate?: string): string {
+  const safeWo = (workOrderNo || 'BATCH').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+  const safeDate = (batchDate || new Date().toISOString().slice(0, 10)).replace(/[^0-9-]+/g, '');
+  return `minmax-upright-qr-manifest-${safeWo}-${safeDate}.csv`;
+}
+

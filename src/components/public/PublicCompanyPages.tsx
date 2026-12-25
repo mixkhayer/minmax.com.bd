@@ -6,7 +6,6 @@ import {
   Crown,
   ExternalLink,
   Factory,
-  Mail,
   MapPin,
   Newspaper,
   Phone,
@@ -18,6 +17,7 @@ import { Language, NewsUpdateItem, PublicSitePayload } from '../../core/types';
 import { formatDateDDMMYYYY } from '../../core/locale';
 import { DEFAULT_COMMANDER_PROFILE } from '../../core/publicPortalSeeds';
 import { SocialBrandLinks } from '../SocialBrandLinks';
+import { LeadershipTeamRelationshipSection } from './LeadershipTeamRelationshipSection';
 
 interface CompanyPageProps {
   route: string;
@@ -36,7 +36,6 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
   const newsUpdates = useMemo(() => siteData.newsUpdates || [], [siteData.newsUpdates]);
   const [newsFilter, setNewsFilter] = useState<'ALL' | NewsUpdateItem['category']>('ALL');
   const [selectedNewsId, setSelectedNewsId] = useState<string | null>(null);
-  const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [commanderImgError, setCommanderImgError] = useState(false);
   const commander = {
     ...DEFAULT_COMMANDER_PROFILE,
@@ -54,17 +53,17 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
         className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-center"
       >
         <div className="md:col-span-4">
-          <div className="aspect-[4/5] max-h-80 w-full max-w-[280px] mx-auto rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] shadow-sm flex items-center justify-center">
+          <div className="aspect-square w-full max-w-[300px] mx-auto rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] shadow-md flex items-center justify-center ring-1 ring-black/5 dark:ring-white/10">
             {commander.photoDataUrl && !commanderImgError ? (
               <img
                 src={commander.photoDataUrl}
                 alt={language === 'bn' ? commander.nameBn : commander.nameEn}
-                width={400}
-                height={500}
+                width={512}
+                height={512}
                 loading="lazy"
                 decoding="async"
                 onError={() => setCommanderImgError(true)}
-                className="w-full h-full object-cover object-[center_18%]"
+                className="w-full h-full object-cover object-[center_14%]"
               />
             ) : (
               <div className="p-5 text-center text-white space-y-2">
@@ -304,12 +303,9 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
     );
   }
 
-  // 3. /leadership — Executive Leadership
+  // 3. /leadership — Executive Leadership & Core Team
   if (route === '/leadership') {
-    const executives = teamSpotlight.filter(
-      (m) => m.role === 'MD' || m.role === 'DIRECTOR' || m.role === 'DEPT_HEAD'
-    );
-    const displayLeaders = executives.length > 0 ? executives : teamSpotlight;
+    const hasMembers = teamSpotlight.some((m) => m.role !== 'MD');
 
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
@@ -320,7 +316,7 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
             </div>
             <h1 className="text-3xl font-display font-bold">Executive Leadership</h1>
             <p className="text-sm text-zinc-600 dark:text-zinc-300 max-w-2xl">
-              Leadership profiles below are controlled live from MinMax ERP Org Chart visibility settings.
+              Leadership profiles below are controlled live from MinMax ERP directory visibility settings.
             </p>
           </div>
           <button
@@ -334,105 +330,28 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
 
         {renderCommanderShowcase()}
 
-        {displayLeaders.length === 0 ? (
+        {!hasMembers && teamSpotlight.length === 0 ? (
           <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] text-sm text-zinc-500">
             Executive spotlight is currently hidden in Website CMS settings.
           </div>
         ) : (
-          <div data-testid="leadership-corporate-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {displayLeaders.map((leader) => {
-              const initials = leader.nameEn
-                .split(/\s+/)
-                .filter(Boolean)
-                .slice(0, 2)
-                .map((p) => p[0]?.toUpperCase() || '')
-                .join('');
-              const bioText =
-                language === 'bn' ? leader.bioBn || leader.bioEn : leader.bioEn || leader.bioBn;
-              const roleBadgeText =
-                leader.role === 'MD'
-                  ? 'Managing Director'
-                  : leader.role === 'DIRECTOR'
-                  ? 'Director'
-                  : leader.role === 'DEPT_HEAD'
-                  ? 'Department Head'
-                  : leader.role;
-
-              return (
-                <article
-                  key={leader.id}
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] flex flex-col justify-between overflow-hidden"
-                >
-                  <div className="px-5 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 flex items-center justify-between text-[11px] font-mono">
-                    <span className="text-[var(--brand-interactive)] font-semibold">
-                      {leader.departmentNameEn || 'Executive Management'}
-                    </span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                      {roleBadgeText}
-                    </span>
-                  </div>
-
-                  <div className="p-5 space-y-3 flex-1">
-                    <div className="flex items-start gap-3.5">
-                      <div className="w-16 h-20 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] overflow-hidden shrink-0 flex items-center justify-center">
-                        {leader.photoDataUrl ? (
-                          <img
-                            src={leader.photoDataUrl}
-                            alt={leader.nameEn}
-                            className="w-full h-full object-cover object-top"
-                          />
-                        ) : (
-                          <span className="font-display font-bold text-sm text-[var(--brand-interactive)]">
-                            {initials || 'MM'}
-                          </span>
-                        )}
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <h2 className="text-base font-display font-bold leading-snug">
-                          {language === 'bn' ? leader.nameBn : leader.nameEn}
-                        </h2>
-                        <p className="text-xs font-medium text-[var(--brand-interactive)]">
-                          {language === 'bn' ? leader.positionTitleBn : leader.positionTitleEn}
-                        </p>
-                        {leader.credentials && (
-                          <p className="text-[11px] font-mono text-zinc-500">
-                            {leader.credentials}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {bioText && (
-                      <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                        {bioText}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="px-5 py-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px] text-zinc-500 font-mono">
-                    <span className="inline-flex items-center gap-1 truncate">
-                      <Mail className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{leader.email}</span>
-                    </span>
-                    {leader.location && <span className="shrink-0">{leader.location}</span>}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+          <LeadershipTeamRelationshipSection
+            siteData={siteData}
+            language={language}
+            onNavigate={onNavigate}
+            heading={
+              language === 'bn'
+                ? 'কোর লিডারশিপ ও বিভাগীয় টিম'
+                : 'Core Leadership & Full Team'
+            }
+          />
         )}
       </div>
     );
   }
 
-  // 4. /team — Leadership & Team Directory
+  // 4. /team — Core Leadership & Full Team Directory
   if (route === '/team') {
-    const depts = Array.from(new Set(teamSpotlight.map((m) => m.departmentNameEn).filter(Boolean)));
-    const filteredTeam =
-      deptFilter === 'ALL'
-        ? teamSpotlight
-        : teamSpotlight.filter((m) => m.departmentNameEn === deptFilter);
-
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
         <div className="border-b border-[var(--border-subtle)] pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -441,9 +360,9 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
               <Users className="w-4 h-4" aria-hidden="true" />
               <span>Leadership &amp; Department Heads</span>
             </div>
-            <h1 className="text-3xl font-display font-bold">Leadership &amp; Engineering Team</h1>
+            <h1 className="text-3xl font-display font-bold">Leadership &amp; Department Team</h1>
             <p className="text-sm text-zinc-600 dark:text-zinc-300">
-              Dedicated division heads across Production, Quality Control, Engineering, Supply Chain, HR, and Sales.
+              Browse department heads and team members synced live from MinMax ERP.
             </p>
           </div>
           <button
@@ -455,97 +374,22 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
           </button>
         </div>
 
-        {depts.length > 0 && (
-          <div className="flex flex-wrap gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => setDeptFilter('ALL')}
-              className={`px-3 py-1.5 rounded border whitespace-nowrap ${
-                deptFilter === 'ALL'
-                  ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)] font-semibold'
-                  : 'border-[var(--border-subtle)] hover:border-[var(--brand-interactive)]'
-              }`}
-            >
-              All Departments ({teamSpotlight.length})
-            </button>
-            {depts.map((dept) => (
-              <button
-                key={dept}
-                type="button"
-                onClick={() => setDeptFilter(dept)}
-                className={`px-3 py-1.5 rounded border whitespace-nowrap ${
-                  deptFilter === dept
-                    ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)] font-semibold'
-                    : 'border-[var(--border-subtle)] hover:border-[var(--brand-interactive)]'
-                }`}
-              >
-                {dept}
-              </button>
-            ))}
+        {teamSpotlight.length === 0 ? (
+          <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] text-sm text-zinc-500">
+            Team directory is currently hidden in Website CMS settings.
           </div>
+        ) : (
+          <LeadershipTeamRelationshipSection
+            siteData={siteData}
+            language={language}
+            onNavigate={onNavigate}
+            heading={
+              language === 'bn'
+                ? 'সকল বিভাগীয় লিড ও সদস্যবৃন্দ'
+                : 'Core Leadership & Department Directory'
+            }
+          />
         )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredTeam.map((member) => {
-            const initials = member.nameEn
-              .split(/\s+/)
-              .filter(Boolean)
-              .slice(0, 2)
-              .map((p) => p[0]?.toUpperCase() || '')
-              .join('');
-            const bioText =
-              language === 'bn' ? member.bioBn || member.bioEn : member.bioEn || member.bioBn;
-            return (
-              <div
-                key={member.id}
-                className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2.5 flex flex-col justify-between"
-              >
-                <div className="space-y-2.5">
-                  <div className="text-[11px] font-mono text-[var(--brand-interactive)]">
-                    {member.departmentNameEn}
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <div className="w-12 h-14 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] overflow-hidden shrink-0 flex items-center justify-center">
-                      {member.photoDataUrl ? (
-                        <img
-                          src={member.photoDataUrl}
-                          alt={member.nameEn}
-                          className="w-full h-full object-cover object-top"
-                        />
-                      ) : (
-                        <span className="font-display font-bold text-xs text-[var(--brand-interactive)]">
-                          {initials || 'MM'}
-                        </span>
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-base font-display font-bold leading-snug">
-                        {language === 'bn' ? member.nameBn : member.nameEn}
-                      </div>
-                      <div className="text-xs text-zinc-600 dark:text-zinc-300">
-                        {language === 'bn' ? member.positionTitleBn : member.positionTitleEn}
-                      </div>
-                      {member.credentials && (
-                        <div className="text-[11px] font-mono text-zinc-500 mt-0.5">
-                          {member.credentials}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  {bioText && (
-                    <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed line-clamp-3">
-                      {bioText}
-                    </p>
-                  )}
-                </div>
-                <div className="text-[11px] font-mono text-zinc-500 pt-2 border-t border-[var(--border-subtle)]">
-                  {member.email}
-                  {member.location ? ` · ${member.location}` : ''}
-                </div>
-              </div>
-            );
-          })}
-        </div>
       </div>
     );
   }

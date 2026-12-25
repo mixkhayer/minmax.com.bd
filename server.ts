@@ -117,6 +117,7 @@ import {
   toMailBridgeAdminTokenView,
   toMailBridgePublicView,
 } from './src/core/mailBridge';
+import { generateSeedState } from './src/core/seedData';
 import {
   buildComplaintTicketNumber,
   validateConsultationSubmissionInput,
@@ -132,6 +133,7 @@ import {
   createSeedNewsUpdates,
   createSeedQualityInspections,
   createSeedStorageSolutions,
+  DEFAULT_COMMANDER_PHOTO_URL,
   DEFAULT_COMMANDER_PROFILE,
   DEFAULT_FOOTER_CONTROL,
   DEFAULT_HEADER_CONTROL,
@@ -367,6 +369,79 @@ function loadOrSeedDb(): ErpDatabaseState {
             migrated = true;
           }
         }
+        // Idempotent migration: ensure the 6 core featured products (incl. Cantilever Rack)
+        // and 1 ERP inventory item per product linked to real official clients exist.
+        const seedBaseline = generateSeedState();
+        const coreSlugs = new Set([
+          'selective-pallet-rack',
+          'drive-in-pallet-rack',
+          'mezzanine-rack',
+          'cantilever-rack',
+          'longspan-rack',
+          'guard-rail',
+        ]);
+        const seedCoreProducts = (seedBaseline.products || []).filter((p) => coreSlugs.has(p.slug));
+        if (!Array.isArray(parsed.products)) parsed.products = [];
+        for (const sp of seedCoreProducts) {
+          const existingProd = parsed.products.find((p) => p.slug === sp.slug || p.id === sp.id);
+          if (!existingProd) {
+            parsed.products.push(sp);
+            migrated = true;
+          } else if (
+            !existingProd.featured ||
+            !String(existingProd.imageUrl || '').startsWith('/assets/products/')
+          ) {
+            existingProd.featured = true;
+            existingProd.imageUrl = sp.imageUrl;
+            if (existingProd.slug === 'guard-rail') {
+              existingProd.nameEn = sp.nameEn;
+              existingProd.nameBn = sp.nameBn;
+            }
+            migrated = true;
+          }
+        }
+        const seedLinkedIds = new Set([
+          'rc-prod-01',
+          'rc-prod-02',
+          'rc-prod-03',
+          'rc-prod-04',
+          'rc-prod-05',
+          'rc-prod-06',
+        ]);
+        if (!Array.isArray(parsed.rackComponents)) parsed.rackComponents = [];
+        const existingRcIds = new Set(parsed.rackComponents.map((c) => c.id));
+        const existingRcSkus = new Set(parsed.rackComponents.map((c) => String(c.sku || '').toUpperCase()));
+        for (const srcItem of (seedBaseline.rackComponents || []).filter((c) => seedLinkedIds.has(c.id))) {
+          if (!existingRcIds.has(srcItem.id) && !existingRcSkus.has(srcItem.sku.toUpperCase())) {
+            parsed.rackComponents.push(srcItem);
+            migrated = true;
+          }
+        }
+        // Idempotent migration: ensure the official Managing Director portrait is attached
+        // to the public commander showcase and any MD employee record missing a photo.
+        const legacyMdPath = '/assets/aistudio/MD_minmax_bf6a7d32.png';
+        if (!parsed.siteSettings) {
+          parsed.siteSettings = seedBaseline.siteSettings;
+          migrated = true;
+        }
+        const curCommander = parsed.siteSettings.commanderProfile || { ...DEFAULT_COMMANDER_PROFILE };
+        if (!curCommander.photoDataUrl || curCommander.photoDataUrl === legacyMdPath) {
+          parsed.siteSettings.commanderProfile = {
+            ...DEFAULT_COMMANDER_PROFILE,
+            ...curCommander,
+            photoDataUrl: DEFAULT_COMMANDER_PHOTO_URL,
+            updatedAt: new Date().toISOString(),
+          };
+          migrated = true;
+        }
+        if (Array.isArray(parsed.employees)) {
+          for (const emp of parsed.employees) {
+            if (emp.role === 'MD' && (!emp.photoDataUrl || emp.photoDataUrl === legacyMdPath)) {
+              emp.photoDataUrl = DEFAULT_COMMANDER_PHOTO_URL;
+              migrated = true;
+            }
+          }
+        }
         if (migrated) saveDb(parsed);
         return parsed;
       }
@@ -465,6 +540,245 @@ function ensureTripleIsoCertifications(): void {
 
 ensureTripleIsoCertifications();
 
+function ensureCoreLeadershipAndTeamDirectory(): void {
+  const nowIso = new Date().toISOString();
+  let changed = false;
+
+  if (!Array.isArray(db.employees)) db.employees = [];
+  if (!db.siteSettings) return;
+
+  if (db.siteSettings.showTeamOnWebsite !== true) {
+    db.siteSettings.showTeamOnWebsite = true;
+    changed = true;
+  }
+
+  const findDeptId = (preferredId: string, fallbackRegex: RegExp): string => {
+    if (db.departments.some((d) => d.id === preferredId)) return preferredId;
+    const hit = db.departments.find((d) => fallbackRegex.test(d.nameEn || ''));
+    return hit ? hit.id : db.departments[0]?.id || preferredId;
+  };
+
+  const deptMgmt = findDeptId('dept-mgmt', /management/i);
+  const deptSales = findDeptId('dept-sales', /sales|marketing/i);
+  const deptHr = findDeptId('dept-hr', /\bhr\b|human|admin/i);
+  const deptAccounts = findDeptId('dept-accounts', /account|finance/i);
+
+  // Ensure MD record exists for unified org hierarchy
+  let mdEmp = db.employees.find((e) => e.role === 'MD' && !e.isVacant);
+  if (!mdEmp) {
+    mdEmp = {
+      id: 'emp-md-001',
+      companyId: 'comp-rack',
+      employeeCode: 'MMX-001',
+      nameEn: db.siteSettings.commanderProfile?.nameEn || 'Ruhul Amin Shoayeb',
+      nameBn: db.siteSettings.commanderProfile?.nameBn || 'রুহুল আমিন শোয়েব',
+      email: 'md@minmaxbd.net',
+      phone: 'Corporate Desk',
+      departmentId: deptMgmt,
+      subDepartmentId: null,
+      positionTitleEn: 'Managing Director',
+      positionTitleBn: 'ব্যবস্থাপনা পরিচালক',
+      role: 'MD',
+      supervisorId: null,
+      joinDate: '2007-01-01',
+      status: 'active',
+      onLeave: false,
+      delegateEmployeeId: null,
+      leaveBalanceDays: 20,
+      salaryBdt: 0,
+      bankAccountMasked: 'CORPORATE-EXEC',
+      nidMasked: 'VERIFIED-EXEC',
+      location: 'Uttara Corporate HQ, Dhaka',
+      kpiScore: 100,
+      isVacant: false,
+      showOnWebsite: true,
+      photoDataUrl: db.siteSettings.commanderProfile?.photoDataUrl || DEFAULT_COMMANDER_PHOTO_URL,
+      bioEn:
+        'Founder & Managing Director leading MinMax Rack Industry Ltd., MinMax Corporation, MinMax Furniture, and MinMax Consumer Care under unified engineering governance.',
+      bioBn:
+        'প্রতিষ্ঠাতা ও ব্যবস্থাপনা পরিচালক—মিনম্যাক্স ফ্যামিলির সকল ইউনিট ও প্রকৌশল মানদণ্ডের একক নেতৃত্ব প্রদান করছেন।',
+      credentials: 'ISO 9001 · 14001 · 45001 Governance',
+      leadershipOrder: 1,
+      unit: 'HQ',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      syncStatus: 'synced',
+    };
+    db.employees.push(mdEmp);
+    changed = true;
+  } else if (!mdEmp.photoDataUrl) {
+    mdEmp.photoDataUrl = DEFAULT_COMMANDER_PHOTO_URL;
+    mdEmp.showOnWebsite = true;
+    changed = true;
+  }
+
+  // Explicitly remove Risalath Islam Tipu from the active ERP directory if present
+  const beforeLen = db.employees.length;
+  db.employees = db.employees.filter(
+    (e) =>
+      e.id !== 'emp-team-risalath-tipu' &&
+      e.nameEn?.toLowerCase() !== 'risalath islam tipu'
+  );
+  if (db.employees.length !== beforeLen) {
+    changed = true;
+  }
+  for (const dept of db.departments) {
+    if (dept.headEmployeeId === 'emp-team-risalath-tipu') {
+      dept.headEmployeeId = null;
+      changed = true;
+    }
+  }
+
+  const coreTeam: Array<{
+    id: string;
+    code: string;
+    nameEn: string;
+    nameBn: string;
+    email: string;
+    phone: string;
+    departmentId: string;
+    positionTitleEn: string;
+    positionTitleBn: string;
+    role: 'DEPT_HEAD' | 'SECTION_LEAD' | 'STAFF';
+    supervisorId: string;
+    photoDataUrl: string;
+    leadershipOrder: number;
+    bioEn: string;
+    bioBn: string;
+    credentials: string;
+    unit: 'HQ' | 'FACTORY';
+  }> = [
+    {
+      id: 'emp-team-sohel-rana',
+      code: 'MMX-002',
+      nameEn: 'Md. Sohel Rana',
+      nameBn: 'মোঃ সোহেল রানা',
+      email: 'sales.dgm@minmaxbd.net',
+      phone: 'Corporate Desk',
+      departmentId: deptSales,
+      positionTitleEn: 'Deputy General Manager (Sales & Marketing)',
+      positionTitleBn: 'উপ-মহাব্যবস্থাপক (বিক্রয় ও বিপণন)',
+      role: 'DEPT_HEAD',
+      supervisorId: mdEmp.id,
+      photoDataUrl: '/assets/team/md-sohel-rana.jpg',
+      leadershipOrder: 2,
+      bioEn: 'Directing industrial racking enterprise accounts, national tender strategy, and client delivery relationships.',
+      bioBn: 'ইন্ডাস্ট্রিয়াল র‍্যাকিং এন্টারপ্রাইজ বিক্রয়, জাতীয় টেন্ডার কৌশল ও ক্লায়েন্ট সমন্বয় পরিচালনা করছেন।',
+      credentials: 'Sales & Marketing Leadership',
+      unit: 'HQ',
+    },
+    {
+      id: 'emp-team-abdullah-nizam',
+      code: 'MMX-004',
+      nameEn: 'Abdullah Al Nizam',
+      nameBn: 'আবদুল্লাহ আল নিজাম',
+      email: 'hr@minmaxbd.net',
+      phone: '+8801955576998',
+      departmentId: deptHr,
+      positionTitleEn: 'Asst. Manager (HR & Admin)',
+      positionTitleBn: 'সহকারী ব্যবস্থাপক (এইচআর ও অ্যাডমিন)',
+      role: 'DEPT_HEAD',
+      supervisorId: mdEmp.id,
+      photoDataUrl: '/assets/team/abdullah-al-nizam.jpg',
+      leadershipOrder: 3,
+      bioEn: 'Leading talent operations, HR compliance, office administration, and workplace safety coordination.',
+      bioBn: 'মানবসম্পদ পরিচালনা, অফিস প্রশাসন, নিয়োগ ও কর্মক্ষেত্র নিরাপত্তা সমন্বয় করছেন।',
+      credentials: 'HR & Administration',
+      unit: 'HQ',
+    },
+    {
+      id: 'emp-team-touhid-ahmed',
+      code: 'MMX-005',
+      nameEn: 'Touhid Ahmed',
+      nameBn: 'তৌহিদ আহমেদ',
+      email: 'ac@minmaxbd.net',
+      phone: '+8801955576988',
+      departmentId: deptAccounts,
+      positionTitleEn: 'Sr. Executive (Accounts)',
+      positionTitleBn: 'সিনিয়র নির্বাহী (হিসাববিভাগ)',
+      role: 'STAFF',
+      supervisorId: mdEmp.id,
+      photoDataUrl: '/assets/team/touhid-ahmed.jpg',
+      leadershipOrder: 4,
+      bioEn: 'Managing project billing, client receivables, supplier reconciliations, and statutory accounts records.',
+      bioBn: 'প্রকল্প বিলিং, ক্লায়েন্ট হিসাব, সরবরাহকারী সমন্বয় ও আর্থিক নথিপত্র পরিচালনা করছেন।',
+      credentials: 'Accounts & Finance',
+      unit: 'HQ',
+    },
+  ];
+
+  for (const member of coreTeam) {
+    const existing = db.employees.find(
+      (e) => e.id === member.id || e.nameEn.toLowerCase() === member.nameEn.toLowerCase()
+    );
+    if (!existing) {
+      db.employees.push({
+        id: member.id,
+        companyId: 'comp-rack',
+        employeeCode: member.code,
+        nameEn: member.nameEn,
+        nameBn: member.nameBn,
+        email: member.email,
+        phone: member.phone,
+        departmentId: member.departmentId,
+        subDepartmentId: null,
+        positionTitleEn: member.positionTitleEn,
+        positionTitleBn: member.positionTitleBn,
+        role: member.role,
+        supervisorId: member.supervisorId,
+        joinDate: '2021-01-01',
+        status: 'active',
+        onLeave: false,
+        delegateEmployeeId: null,
+        leaveBalanceDays: 14,
+        salaryBdt: 0,
+        bankAccountMasked: 'PAYROLL-VERIFIED',
+        nidMasked: 'VERIFIED-RECORD',
+        location: 'Uttara HQ, Dhaka',
+        kpiScore: 95,
+        isVacant: false,
+        showOnWebsite: true,
+        photoDataUrl: member.photoDataUrl,
+        bioEn: member.bioEn,
+        bioBn: member.bioBn,
+        credentials: member.credentials,
+        leadershipOrder: member.leadershipOrder,
+        unit: member.unit,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        syncStatus: 'synced',
+      });
+      changed = true;
+    } else if (!existing.photoDataUrl || !existing.showOnWebsite || existing.leadershipOrder !== member.leadershipOrder) {
+      existing.photoDataUrl = member.photoDataUrl;
+      existing.showOnWebsite = true;
+      if (member.phone.startsWith('+')) existing.phone = member.phone;
+      existing.leadershipOrder = member.leadershipOrder;
+      if (!existing.supervisorId && member.supervisorId) existing.supervisorId = member.supervisorId;
+      changed = true;
+    }
+  }
+
+  // Wire department headEmployeeId links for active core leaders
+  const deptHeadTargets: Array<[string, string]> = [
+    [deptMgmt, mdEmp.id],
+    [deptSales, 'emp-team-sohel-rana'],
+    [deptHr, 'emp-team-abdullah-nizam'],
+    [deptAccounts, 'emp-team-touhid-ahmed'],
+  ];
+  for (const [deptId, empId] of deptHeadTargets) {
+    const dept = db.departments.find((d) => d.id === deptId);
+    if (dept && !dept.headEmployeeId && db.employees.some((e) => e.id === empId)) {
+      dept.headEmployeeId = empId;
+      changed = true;
+    }
+  }
+
+  if (changed) saveDb(db);
+}
+
+ensureCoreLeadershipAndTeamDirectory();
+
 function enforceClientPermissionExpirations(): void {
   const nowIso = new Date().toISOString();
   let changed = false;
@@ -539,26 +853,42 @@ function buildPublicPayload(): PublicSitePayload {
       testimonial: c.testimonial,
     }));
 
+  const empById = new Map(db.employees.map((e) => [e.id, e]));
   const teamSpotlight = db.siteSettings.showTeamOnWebsite
     ? db.employees
         .filter((e) => e.showOnWebsite && !e.isVacant)
         .sort((a, b) => (a.leadershipOrder ?? 99) - (b.leadershipOrder ?? 99))
-        .map((e) => ({
-          id: e.id,
-          nameEn: e.nameEn,
-          nameBn: e.nameBn,
-          positionTitleEn: e.positionTitleEn,
-          positionTitleBn: e.positionTitleBn,
-          email: e.email,
-          departmentNameEn: db.departments.find((d) => d.id === e.departmentId)?.nameEn ?? '',
-          role: e.role,
-          location: e.location,
-          photoDataUrl: e.photoDataUrl ?? null,
-          bioEn: e.bioEn ?? '',
-          bioBn: e.bioBn ?? '',
-          credentials: e.credentials ?? '',
-          leadershipOrder: e.leadershipOrder ?? 99,
-        }))
+        .map((e) => {
+          const sup = e.supervisorId ? empById.get(e.supervisorId) : null;
+          const directReportCount = db.employees.filter(
+            (sub) => sub.supervisorId === e.id && !sub.isVacant && sub.showOnWebsite
+          ).length;
+          const publicPhone =
+            e.phone && e.phone.startsWith('+') ? e.phone : undefined;
+          return {
+            id: e.id,
+            nameEn: e.nameEn,
+            nameBn: e.nameBn,
+            positionTitleEn: e.positionTitleEn,
+            positionTitleBn: e.positionTitleBn,
+            email: e.email,
+            phone: publicPhone,
+            departmentNameEn: db.departments.find((d) => d.id === e.departmentId)?.nameEn ?? '',
+            role: e.role,
+            supervisorId: e.supervisorId ?? null,
+            supervisorNameEn: sup ? sup.nameEn : null,
+            supervisorNameBn: sup ? sup.nameBn : null,
+            supervisorTitleEn: sup ? sup.positionTitleEn : null,
+            directReportCount,
+            unit: e.unit,
+            location: e.location,
+            photoDataUrl: e.photoDataUrl ?? null,
+            bioEn: e.bioEn ?? '',
+            bioBn: e.bioBn ?? '',
+            credentials: e.credentials ?? '',
+            leadershipOrder: e.leadershipOrder ?? 99,
+          };
+        })
     : [];
 
   const rawCommanderPhoto = db.siteSettings.commanderProfile?.photoDataUrl;
@@ -566,7 +896,9 @@ function buildPublicPayload(): PublicSitePayload {
   const activeMdPhoto =
     db.employees.find((e) => e.role === 'MD' && !e.isVacant && e.photoDataUrl)?.photoDataUrl ?? null;
   const resolvedCommanderPhoto =
-    rawCommanderPhoto && !legacyMissingCommanderPath ? rawCommanderPhoto : activeMdPhoto;
+    rawCommanderPhoto && !legacyMissingCommanderPath
+      ? rawCommanderPhoto
+      : activeMdPhoto || DEFAULT_COMMANDER_PHOTO_URL;
   const resolvedSiteSettings = {
     ...db.siteSettings,
     commanderProfile: {
@@ -1829,6 +2161,7 @@ async function startServer() {
       nidMasked: 'Not configured',
       location: 'Dhaka HQ',
       kpiScore: 0,
+      photoDataUrl: DEFAULT_COMMANDER_PHOTO_URL,
       mfaEnabled: true,
       mfaMethod: method,
       mfaSecret: storedMfaSecret,
@@ -4981,6 +5314,9 @@ async function startServer() {
       md.nameEn = nameEn.trim();
       md.nameBn = (nameBn || nameEn).trim();
       if (email?.trim()) md.email = email.trim();
+      if (!md.photoDataUrl || md.photoDataUrl === '/assets/aistudio/MD_minmax_bf6a7d32.png') {
+        md.photoDataUrl = DEFAULT_COMMANDER_PHOTO_URL;
+      }
       md.isVacant = false;
       md.updatedAt = new Date().toISOString();
       db.auditLogs = appendAuditLog(db.auditLogs, {
@@ -5480,6 +5816,10 @@ async function startServer() {
       stockQty?: number;
       reorderLevel?: number;
       unit?: 'pcs' | 'sets' | 'kg';
+      linkedProductId?: string | null;
+      linkedProductSlug?: string | null;
+      linkedClientId?: string | null;
+      linkedClientName?: string | null;
     };
     const sku = String(body.sku || '').trim().toUpperCase();
     const nameEn = String(body.nameEn || '').trim();
@@ -5513,6 +5853,10 @@ async function startServer() {
       status: qty <= reorder ? 'low_stock' : 'in_stock',
       lastScannedAt: null,
       lastScannedBy: null,
+      linkedProductId: body.linkedProductId ? String(body.linkedProductId).trim() : null,
+      linkedProductSlug: body.linkedProductSlug ? String(body.linkedProductSlug).trim() : null,
+      linkedClientId: body.linkedClientId ? String(body.linkedClientId).trim() : null,
+      linkedClientName: body.linkedClientName ? String(body.linkedClientName).trim() : null,
       createdAt: now,
       updatedAt: now,
       syncStatus: 'synced',
@@ -8545,6 +8889,8 @@ async function startServer() {
     const checked = sanitizeCannedTemplateInput({
       name: req.body?.name,
       category: req.body?.category,
+      color: req.body?.color,
+      tags: req.body?.tags,
       subject: req.body?.subject,
       body: req.body?.body,
     });
@@ -8564,6 +8910,8 @@ async function startServer() {
       }
       existing.name = checked.data.name;
       existing.category = checked.data.category;
+      existing.color = checked.data.color;
+      existing.tags = checked.data.tags;
       existing.subject = checked.data.subject;
       existing.body = checked.data.body;
       existing.variables = checked.data.variables;
@@ -8630,6 +8978,8 @@ async function startServer() {
           ...existing,
           name: item.name,
           category: item.category,
+          color: item.color,
+          tags: item.tags,
           subject: item.subject,
           body: item.body,
           variables: item.variables,
@@ -8647,6 +8997,8 @@ async function startServer() {
         ownerUserId: viewer.id,
         name: item.name,
         category: item.category,
+        color: item.color,
+        tags: item.tags,
         subject: item.subject,
         body: item.body,
         variables: item.variables,

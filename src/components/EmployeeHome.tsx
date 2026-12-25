@@ -522,7 +522,22 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
     <div className="space-y-8 mm-view-enter">
       {/* Personalized Welcome Header */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="space-y-2 min-w-0">
+        <div className="flex items-center gap-4 min-w-0">
+          {(() => {
+            const heroAvatarUrl =
+              viewer.photoDataUrl ||
+              (isMd ? data.siteSettings?.commanderProfile?.photoDataUrl : null);
+            return heroAvatarUrl ? (
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] shadow-sm shrink-0">
+                <img
+                  src={heroAvatarUrl}
+                  alt={isBn ? viewer.nameBn : viewer.nameEn}
+                  className="w-full h-full object-cover object-[center_14%]"
+                />
+              </div>
+            ) : null;
+          })()}
+          <div className="space-y-2 min-w-0">
           <p className="text-xs font-medium text-[var(--brand-bright)]">
             {viewer.employeeCode}
             {' · '}
@@ -543,6 +558,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <p className="text-sm text-[var(--text-secondary)] max-w-2xl leading-relaxed">
             {getRoleGreeting(accessRole || (isMd ? 'MD' : undefined), isBn)}
           </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -891,6 +907,10 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono font-bold text-[var(--text-primary)]">
                             {req.requestNumber}
+                          </span>
+                          <span className="gap-1.5 px-2 py-0.5 rounded-md border border-amber-500/45 bg-amber-500/12 text-amber-700 dark:text-amber-300 text-[10px] font-semibold mm-pending-badge-pulse mm-approval-badge-hover mm-approval-badge-amber">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mm-pending-dot-pulse shrink-0" aria-hidden="true" />
+                            <span>{isBn ? 'অনুমোদন বাকি' : 'Pending MD'}</span>
                           </span>
                           <span className="text-[var(--text-secondary)]">· {req.type}</span>
                           <span className="text-[var(--text-secondary)] font-mono tabular-nums">

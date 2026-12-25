@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, FileDown, Grid, Layers, Printer, X } from 'lucide-react';
+import { CheckCircle2, FileDown, FileSpreadsheet, Grid, Layers, X } from 'lucide-react';
 import { ProductionWorkOrder, RackComponentItem } from '../core/types';
 import {
   STICKER_SHEET_PRESETS,
   StickerSheetPresetId,
+  UPRIGHT_FRAME_PRESETS,
+  UprightFramePreset,
+  buildBatchQrManifestCsv,
+  buildBatchQrManifestFilename,
   buildBatchQrStickers,
   computePdfGridLayout,
 } from '../core/qrBatchPdf';
@@ -100,6 +104,38 @@ export const BatchQrPdfModal: React.FC<BatchQrPdfModalProps> = ({
     }
   }
 
+  function applyUprightPreset(preset: UprightFramePreset) {
+    setSourceKey(`preset:${preset.id}`);
+    setComponentSku(preset.componentSku);
+    setComponentName(preset.componentName);
+    setSteelSpec(preset.steelSpec);
+    setSerialPrefix(preset.serialPrefix);
+    setWorkCenter(preset.workCenter);
+    setQuantity(preset.defaultQty);
+    setExportStatus(null);
+    setExportError(null);
+  }
+
+  function handleExportCsv() {
+    try {
+      const csv = buildBatchQrManifestCsv(stickers);
+      const fileName = buildBatchQrManifestFilename(workOrderNo);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setExportError(null);
+      setExportStatus(`Exported ${fileName} (${stickers.length} serialized upright QR records).`);
+    } catch (err) {
+      setExportError((err as Error).message || 'Failed to export CSV manifest.');
+    }
+  }
+
   const stickers = useMemo(
     () =>
       buildBatchQrStickers({
@@ -162,10 +198,10 @@ export const BatchQrPdfModal: React.FC<BatchQrPdfModalProps> = ({
               <span>Bulk Shop-Floor Sticker Sheet Export · A4 PDF</span>
             </div>
             <h2 className="text-base font-display font-bold mt-0.5">
-              Production Component Batch QR PDF Generator
+              Pallet Rack Upright Batch QR Generator
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Generate serialized A4 adhesive QR sticker sheets for newly stamped upright frames and rack sub-assemblies.
+              Generate serialized A4 adhesive QR sticker sheets and CSV manifests for stamped pallet rack upright frames and sub-assemblies.
             </p>
           </div>
           <button
@@ -181,6 +217,30 @@ export const BatchQrPdfModal: React.FC<BatchQrPdfModalProps> = ({
         <form onSubmit={handleExportPdf} className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
           {/* Left Configuration Form */}
           <div className="lg:col-span-6 space-y-3">
+            {/* Quick Upright Frame Presets */}
+            <div className="space-y-1.5">
+              <span className="text-[var(--text-secondary)] font-semibold block">
+                Upright Frame Quick Presets
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {UPRIGHT_FRAME_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`upright-preset-${preset.id}`}
+                    onClick={() => applyUprightPreset(preset)}
+                    className={`px-2.5 py-1 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
+                      sourceKey === `preset:${preset.id}`
+                        ? 'border-[var(--brand-primary)] bg-[var(--brand-tint)] text-[var(--brand-interactive)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-secondary)] hover:border-[var(--brand-interactive)]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <label className="block space-y-1">
               <span className="text-[var(--text-secondary)] font-semibold">
                 Batch Work Order / Stamped Component Source
@@ -338,13 +398,15 @@ export const BatchQrPdfModal: React.FC<BatchQrPdfModalProps> = ({
 
           {/* Right Live Sheet Preview */}
           <div className="lg:col-span-6 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-display font-bold flex items-center gap-1.5">
                 <Grid className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
                 <span>Sticker Sheet Preview</span>
               </span>
               <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                {stickers.length} tags · {layout.totalPages} A4 sheet{layout.totalPages === 1 ? '' : 's'} ({layout.cellWidthMm}×{layout.cellHeightMm}mm)
+                {stickers.length > 0
+                  ? `${stickers[0].serialCode} → ${stickers[stickers.length - 1].serialCode} · ${layout.totalPages} A4 sheet${layout.totalPages === 1 ? '' : 's'}`
+                  : `${stickers.length} tags`}
               </span>
             </div>
 
@@ -429,7 +491,17 @@ export const BatchQrPdfModal: React.FC<BatchQrPdfModalProps> = ({
                 Close
               </button>
               <button
+                type="button"
+                data-testid="batch-qr-csv-btn"
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--brand-primary)]/40 bg-[var(--brand-tint)] text-[var(--brand-interactive)] hover:opacity-90 font-semibold whitespace-nowrap shrink-0"
+              >
+                <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                <span>Export CSV Manifest</span>
+              </button>
+              <button
                 type="submit"
+                data-testid="batch-qr-pdf-btn"
                 disabled={exporting}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-white font-semibold whitespace-nowrap shrink-0 disabled:opacity-60"
                 style={{ backgroundColor: 'var(--brand-accent)' }}

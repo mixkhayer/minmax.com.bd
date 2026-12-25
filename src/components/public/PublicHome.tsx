@@ -21,11 +21,12 @@ import {
 } from '../../core/types';
 import { DEFAULT_COMMANDER_PROFILE } from '../../core/publicPortalSeeds';
 import { resolveHomeHeroSection } from '../../core/cmsWorkflow';
-import { resolveProductPhotoUrl } from '../../core/productMedia';
+import { FEATURED_CORE_PRODUCT_SLUGS, resolveProductPhotoUrl } from '../../core/productMedia';
 import { ClientsAndPartners } from './ClientsAndPartners';
 import { PublicConfigurator } from './PublicTools';
 import { EnvironmentalComplianceSection } from './IsoComplianceSection';
 import { PublicFaqSection } from './PublicFaqSection';
+import { InteractiveProcessTimeline } from './InteractiveProcessTimeline';
 
 interface PublicHomeProps {
   siteData: PublicSitePayload;
@@ -37,16 +38,6 @@ interface PublicHomeProps {
   onChangeCurrency?: (c: CurrencyCode) => void;
   onToggleUnits?: () => void;
 }
-
-const TIMELINE_STEPS = [
-  { step: '01', titleEn: 'Consultation', titleBn: 'প্রাথমিক পরামর্শ', receives: 'Requirement scope & load goal brief' },
-  { step: '02', titleEn: 'Site Survey', titleBn: 'সাইট সার্ভে', receives: 'Laser floor check & slab assessment' },
-  { step: '03', titleEn: 'Layout & Engineering', titleBn: 'লেআউট ও প্রকৌশল', receives: 'CAD GA drawing & structural BOM' },
-  { step: '04', titleEn: 'Manufacturing', titleBn: 'কারখানায় উৎপাদন', receives: 'Gazipur CNC & powder-coated parts' },
-  { step: '05', titleEn: 'Installation', titleBn: 'ইনস্টলেশন', receives: 'Anchored erection & plumb leveling' },
-  { step: '06', titleEn: 'Handover', titleBn: 'হস্তান্তর ও সনদ', receives: 'QC checklist & load-limit signage' },
-  { step: '07', titleEn: 'After-Sales', titleBn: 'বিক্রয়োত্তর সেবা', receives: 'Annual rack safety audits & expansion' },
-];
 
 export const PublicHome: React.FC<PublicHomeProps> = ({
   siteData,
@@ -60,10 +51,18 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
 }) => {
   const { companyProfile, products, faqs, siteSettings, factoryLiveStats } = siteData;
   const [commanderImgError, setCommanderImgError] = useState(false);
-  const [heroImgError, setHeroImgError] = useState(false);
 
   const hero = resolveHomeHeroSection(siteSettings, companyProfile);
-  const featuredProducts = products.filter((p) => p.featured).slice(0, 6);
+  const featuredProducts = (() => {
+    const bySlug = new Map(products.map((p) => [p.slug, p]));
+    const coreSix = FEATURED_CORE_PRODUCT_SLUGS.map((slug) => bySlug.get(slug)).filter(
+      (p): p is (typeof products)[number] => Boolean(p),
+    );
+    if (coreSix.length === 6) return coreSix;
+    const seen = new Set(coreSix.map((p) => p.slug));
+    const extras = products.filter((p) => p.featured && !seen.has(p.slug));
+    return [...coreSix, ...extras].slice(0, 6);
+  })();
   const commander = {
     ...DEFAULT_COMMANDER_PROFILE,
     ...(siteSettings.commanderProfile || {}),
@@ -71,9 +70,6 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
   useEffect(() => {
     setCommanderImgError(false);
   }, [commander.photoDataUrl]);
-  useEffect(() => {
-    setHeroImgError(false);
-  }, [hero.heroImageUrl]);
   const showCommanderOnHome = commander.showOnHome !== false;
   const recentNews = (siteData.newsUpdates || []).slice(0, 2);
 
@@ -161,32 +157,15 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-6">
-              <div className="h-full min-h-[290px] sm:min-h-[340px] rounded-xl overflow-hidden border border-[var(--border-subtle)] shadow-lg bg-[var(--brand-secondary)] relative">
-                <img
-                  data-testid="home-hero-image"
-                  src={
-                    heroImgError
-                      ? '/assets/images/rack-manufacturing-hero.webp'
-                      : hero.heroImageUrl
-                  }
-                  alt={hero.headlineEn || 'MinMax Rack Industry Gazipur CNC steel rack fabrication plant'}
-                  width={1200}
-                  height={670}
-                  fetchPriority="high"
-                  decoding="sync"
-                  referrerPolicy="no-referrer"
-                  onError={() => setHeroImgError(true)}
-                  className="w-full h-full object-cover"
+            <div className="lg:col-span-6 flex">
+              <div className="w-full h-full min-h-[360px] sm:min-h-[420px] lg:min-h-[470px] bg-transparent relative flex flex-col justify-center">
+                <InteractiveProcessTimeline
+                  variant="hero"
+                  language={language}
+                  heroBadgeLocation={hero.heroBadgeLocation}
+                  heroBadgeIso={hero.heroBadgeIso}
+                  onNavigate={onNavigate}
                 />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#090F1E]/85 via-[#090F1E]/35 to-transparent pointer-events-none"
-                />
-                <div className="absolute bottom-3 left-3 right-3 px-3.5 py-2.5 rounded-lg bg-[#090F1E]/85 backdrop-blur-sm text-[11px] text-slate-100 flex items-center justify-between border border-[#498FCC]/35 gap-3">
-                  <span className="truncate font-medium">{hero.heroBadgeLocation}</span>
-                  <span className="font-mono font-semibold text-[#9CD9E7] shrink-0 whitespace-nowrap">{hero.heroBadgeIso}</span>
-                </div>
               </div>
             </div>
           </div>
@@ -255,17 +234,17 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
           <div className="max-w-7xl mx-auto px-4 sm:px-6">
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
               <div className="lg:col-span-4">
-                <div className="aspect-[4/5] max-h-80 w-full max-w-[300px] mx-auto rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] shadow-sm flex items-center justify-center">
+                <div className="aspect-square w-full max-w-[320px] mx-auto rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-gradient-to-br from-[#282A75] to-[#375F9C] shadow-md flex items-center justify-center ring-1 ring-black/5 dark:ring-white/10">
                   {commander.photoDataUrl && !commanderImgError ? (
                     <img
                       src={commander.photoDataUrl}
                       alt={language === 'bn' ? commander.nameBn : commander.nameEn}
-                      width={400}
-                      height={500}
+                      width={512}
+                      height={512}
                       loading="lazy"
                       decoding="async"
                       onError={() => setCommanderImgError(true)}
-                      className="w-full h-full object-cover object-[center_18%]"
+                      className="w-full h-full object-cover object-[center_14%]"
                     />
                   ) : (
                     <div className="p-6 text-center text-white space-y-3">
@@ -308,21 +287,33 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
                   {language === 'bn' ? commander.bioBn : commander.bioEn}
                 </p>
 
-                <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/leadership')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold"
+                    >
+                      <span>Explore {language === 'bn' ? commander.sectionTitleBn : commander.sectionTitleEn}</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/company')}
+                      className="px-4 py-2 rounded border border-[var(--border-subtle)] hover:border-[var(--brand-interactive)] font-semibold"
+                    >
+                      Our Group Concerns
+                    </button>
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => onNavigate('/leadership')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold"
+                    data-testid="home-full-team-btn"
+                    onClick={() => onNavigate('/team')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:border-[var(--brand-interactive)] text-[var(--brand-interactive)] font-semibold ml-auto transition-colors whitespace-nowrap"
                   >
-                    <span>Explore {language === 'bn' ? commander.sectionTitleBn : commander.sectionTitleEn}</span>
+                    <span>{language === 'bn' ? 'কোর লিডারশিপ ও সম্পূর্ণ টিম' : 'Core Leadership & Full Team'}</span>
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('/company')}
-                    className="px-4 py-2 rounded border border-[var(--border-subtle)] hover:border-[var(--brand-interactive)] font-semibold"
-                  >
-                    Our Group Concerns
                   </button>
                 </div>
               </div>
@@ -543,42 +534,6 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
           </div>
         </section>
       )}
-
-      {/* 7-Step "How We Work" Timeline */}
-      <section className="border-t border-[var(--border-subtle)] py-14">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
-              <h2 className="text-2xl font-display font-bold">How We Deliver Turnkey Storage Systems</h2>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                Transparent 7-stage engineering &amp; execution pipeline — what you receive at every milestone.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('/factory')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-interactive)]"
-            >
-              <Factory className="w-4 h-4" aria-hidden="true" />
-              <span>Inside Hotapara Gazipur Plant →</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
-            {TIMELINE_STEPS.map((st) => (
-              <div key={st.step} className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] space-y-2">
-                <div className="text-xs font-mono font-bold text-[var(--brand-interactive)]">{st.step}</div>
-                <div className="text-sm font-display font-semibold">
-                  {language === 'bn' ? st.titleBn : st.titleEn}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  Deliverable: {st.receives}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
 
       {/* Environmental & OHS Compliance Section (ISO 14001:2015 & ISO 45001:2018) */}
       <EnvironmentalComplianceSection

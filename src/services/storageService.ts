@@ -2307,6 +2307,8 @@ export const storageService = {
     id?: string;
     name: string;
     category: CannedTemplateCategory;
+    color?: 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky' | 'violet' | 'slate';
+    tags?: string[];
     subject: string;
     body: string;
   }): Promise<{ template: CannedEmailTemplate }> {

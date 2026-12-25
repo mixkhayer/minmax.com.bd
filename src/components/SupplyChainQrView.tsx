@@ -114,7 +114,9 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
         c.sku.toLowerCase().includes(q) ||
         c.qrCodeId.toLowerCase().includes(q) ||
         c.nameEn.toLowerCase().includes(q) ||
-        c.binLocation.toLowerCase().includes(q)
+        c.binLocation.toLowerCase().includes(q) ||
+        (c.linkedClientName || '').toLowerCase().includes(q) ||
+        (c.linkedProductSlug || '').toLowerCase().includes(q)
       );
     });
   }, [components, search, statusFilter, categoryFilter]);
@@ -519,7 +521,7 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
           <Search className="w-3.5 h-3.5 text-[var(--text-secondary)] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="text"
-            placeholder="Filter by SKU, QR ID, bin location, or component name..."
+            placeholder="Filter by SKU, QR ID, bin location, linked client, or product..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-8 pr-3 py-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)]"
@@ -583,6 +585,20 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
                   <div className="font-mono text-[11px] text-[var(--text-secondary)]">
                     SKU: {item.sku}
                   </div>
+                  {(item.linkedProductSlug || item.linkedClientName) && (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5 text-[11px]">
+                      {item.linkedProductSlug && (
+                        <span className="font-mono text-[var(--brand-interactive)]">
+                          Product: {item.linkedProductSlug}
+                        </span>
+                      )}
+                      {item.linkedClientName && (
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                          Client: {item.linkedClientName}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 

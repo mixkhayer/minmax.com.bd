@@ -505,16 +505,19 @@ export const ReportsModuleView: React.FC<ReportsModuleViewProps> = ({
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <span
-                        className={`px-2 py-0.5 rounded font-medium border ${
+                        className={`gap-1.5 px-2 py-0.5 rounded font-medium border mm-approval-badge-hover ${
                           item.status === 'Approved'
-                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 mm-approval-badge-emerald'
                             : item.status === 'Pending MD'
-                            ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                            ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 mm-pending-badge-pulse mm-approval-badge-amber'
                             : item.status === 'Draft'
-                            ? 'bg-[var(--surface-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                            : 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30'
+                            ? 'bg-[var(--surface-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] mm-approval-badge-slate'
+                            : 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30 mm-approval-badge-rose'
                         }`}
                       >
+                        {item.status === 'Pending MD' && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mm-pending-dot-pulse shrink-0" aria-hidden="true" />
+                        )}
                         {item.status}
                       </span>
                     </td>

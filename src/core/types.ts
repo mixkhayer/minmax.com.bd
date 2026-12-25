@@ -957,6 +957,10 @@ export interface RackComponentItem extends BaseEntity {
   status: RackInventoryStatus;
   lastScannedAt: string | null;
   lastScannedBy: string | null;
+  linkedProductId?: string | null;
+  linkedProductSlug?: string | null;
+  linkedClientId?: string | null;
+  linkedClientName?: string | null;
 }
 
 export type ProductionStage =
@@ -1197,6 +1201,8 @@ export interface ErpDatabaseState {
     ownerUserId: string;
     name: string;
     category: 'sales_rfq' | 'support_sla' | 'dispatch' | 'internal' | 'general';
+    color?: 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky' | 'violet' | 'slate';
+    tags?: string[];
     subject: string;
     body: string;
     variables: string[];
@@ -1257,8 +1263,15 @@ export interface PublicSitePayload {
     positionTitleEn: string;
     positionTitleBn: string;
     email: string;
+    phone?: string;
     departmentNameEn: string;
     role?: RoleLevel;
+    supervisorId?: string | null;
+    supervisorNameEn?: string | null;
+    supervisorNameBn?: string | null;
+    supervisorTitleEn?: string | null;
+    directReportCount?: number;
+    unit?: OrgUnit;
     location?: string;
     photoDataUrl?: string | null;
     bioEn?: string;

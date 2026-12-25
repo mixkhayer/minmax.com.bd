@@ -271,8 +271,16 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                 setSelectedNode(node);
                 setDelegateIdInput(node.delegateEmployeeId ?? '');
               }}
-              className="text-left min-w-0"
+              className="text-left min-w-0 flex items-center gap-2.5"
             >
+              {(node.photoDataUrl || (node.role === 'MD' && data.siteSettings?.commanderProfile?.photoDataUrl)) && (
+                <img
+                  src={node.photoDataUrl || data.siteSettings?.commanderProfile?.photoDataUrl || ''}
+                  alt={node.nameEn}
+                  className="w-9 h-9 rounded-full object-cover object-[center_14%] border border-[var(--border-subtle)] shrink-0"
+                />
+              )}
+              <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
                 <span className="truncate">{language === 'bn' ? node.nameBn : node.nameEn}</span>
                 {node.onLeave && (
@@ -287,6 +295,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                 <span>{language === 'bn' ? node.positionTitleBn : node.positionTitleEn}</span>
                 <span aria-hidden="true"> · </span>
                 <span>{dept?.code}</span>
+              </div>
               </div>
             </button>
           </div>
@@ -423,15 +432,25 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
           {selectedNode && (
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-xs font-mono text-[var(--brand-interactive)]">
-                    {selectedNode.employeeCode} · {copy.roles[selectedNode.role]}
-                  </div>
-                  <h2 className="mt-1 text-base font-display font-bold text-[var(--text-primary)]">
-                    {language === 'bn' ? selectedNode.nameBn : selectedNode.nameEn}
-                  </h2>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    {language === 'bn' ? selectedNode.positionTitleBn : selectedNode.positionTitleEn}
+                <div className="flex items-start gap-3 min-w-0">
+                  {(selectedNode.photoDataUrl ||
+                    (selectedNode.role === 'MD' && data.siteSettings?.commanderProfile?.photoDataUrl)) && (
+                    <img
+                      src={selectedNode.photoDataUrl || data.siteSettings?.commanderProfile?.photoDataUrl || ''}
+                      alt={selectedNode.nameEn}
+                      className="w-14 h-14 rounded-xl object-cover object-[center_14%] border border-[var(--border-subtle)] shrink-0 shadow-sm"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs font-mono text-[var(--brand-interactive)]">
+                      {selectedNode.employeeCode} · {copy.roles[selectedNode.role]}
+                    </div>
+                    <h2 className="mt-1 text-base font-display font-bold text-[var(--text-primary)]">
+                      {language === 'bn' ? selectedNode.nameBn : selectedNode.nameEn}
+                    </h2>
+                    <div className="text-xs text-[var(--text-secondary)]">
+                      {language === 'bn' ? selectedNode.positionTitleBn : selectedNode.positionTitleEn}
+                    </div>
                   </div>
                 </div>
                 <UserCog className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />

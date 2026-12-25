@@ -249,11 +249,50 @@ export type CannedTemplateCategory =
   | 'internal'
   | 'general';
 
+export type CannedTemplateColor =
+  | 'indigo'
+  | 'emerald'
+  | 'amber'
+  | 'rose'
+  | 'sky'
+  | 'violet'
+  | 'slate';
+
+export const CANNED_TEMPLATE_COLOR_OPTIONS: CannedTemplateColor[] = [
+  'indigo',
+  'emerald',
+  'amber',
+  'rose',
+  'sky',
+  'violet',
+  'slate',
+];
+
+export const CANNED_TEMPLATE_COLOR_LABELS: Record<CannedTemplateColor, string> = {
+  indigo: 'Indigo',
+  emerald: 'Emerald',
+  amber: 'Amber',
+  rose: 'Rose',
+  sky: 'Sky',
+  violet: 'Violet',
+  slate: 'Slate',
+};
+
+export const CANNED_TEMPLATE_CATEGORY_COLORS: Record<CannedTemplateCategory, CannedTemplateColor> = {
+  sales_rfq: 'indigo',
+  support_sla: 'rose',
+  dispatch: 'amber',
+  internal: 'violet',
+  general: 'slate',
+};
+
 export interface CannedEmailTemplate {
   id: string;
   ownerUserId: string;
   name: string;
   category: CannedTemplateCategory;
+  color?: CannedTemplateColor;
+  tags?: string[];
   subject: string;
   body: string;
   variables: string[];
@@ -269,6 +308,7 @@ export type TemplateSortKey = 'recent' | 'most_used' | 'name';
 export type TemplateUsageAction = 'quick_reply' | 'preview_insert' | 'copy';
 
 export const MAX_CANNED_TEMPLATES = 40;
+export const MAX_TEMPLATE_TAGS = 8;
 
 export const CANNED_TEMPLATE_CATEGORY_LABELS: Record<CannedTemplateCategory, string> = {
   sales_rfq: 'Sales / RFQ',
@@ -277,6 +317,51 @@ export const CANNED_TEMPLATE_CATEGORY_LABELS: Record<CannedTemplateCategory, str
   internal: 'Internal Office',
   general: 'General',
 };
+
+export function isValidTemplateColor(val: unknown): val is CannedTemplateColor {
+  return (
+    val === 'indigo' ||
+    val === 'emerald' ||
+    val === 'amber' ||
+    val === 'rose' ||
+    val === 'sky' ||
+    val === 'violet' ||
+    val === 'slate'
+  );
+}
+
+export function resolveTemplateColor(
+  template: Pick<CannedEmailTemplate, 'category' | 'color'>,
+): CannedTemplateColor {
+  if (isValidTemplateColor(template.color)) return template.color;
+  return CANNED_TEMPLATE_CATEGORY_COLORS[template.category] || 'slate';
+}
+
+export function normalizeTemplateTags(raw: unknown): string[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+    ? raw.split(',')
+    : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of list) {
+    const clean = String(item || '')
+      .replace(/[<>]/g, '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '-')
+      .replace(/[^a-z0-9_-]/g, '')
+      .replace(/-+/g, '-')
+      .replace(/^[-_]+|[-_]+$/g, '')
+      .slice(0, 24);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= MAX_TEMPLATE_TAGS) break;
+  }
+  return out;
+}
 
 export function extractTemplateVariables(text: string): string[] {
   const matches = String(text || '').match(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g) || [];
@@ -291,6 +376,8 @@ export function extractTemplateVariables(text: string): string[] {
 export function sanitizeCannedTemplateInput(input: {
   name?: string;
   category?: string;
+  color?: string;
+  tags?: string[] | string;
   subject?: string;
   body?: string;
 }): {
@@ -298,6 +385,8 @@ export function sanitizeCannedTemplateInput(input: {
   data: {
     name: string;
     category: CannedTemplateCategory;
+    color: CannedTemplateColor;
+    tags: string[];
     subject: string;
     body: string;
     variables: string[];
@@ -330,8 +419,12 @@ export function sanitizeCannedTemplateInput(input: {
       ? rawCat
       : 'general';
 
+  const color: CannedTemplateColor = isValidTemplateColor(input.color)
+    ? input.color
+    : CANNED_TEMPLATE_CATEGORY_COLORS[category];
+  const tags = normalizeTemplateTags(input.tags);
   const variables = extractTemplateVariables(`${subject}\n${body}`);
-  return { ok: true, data: { name, category, subject, body, variables } };
+  return { ok: true, data: { name, category, color, tags, subject, body, variables } };
 }
 
 export interface TemplatePreviewSegment {
@@ -464,24 +557,36 @@ export function filterAndSortCannedTemplates(
   templates: CannedEmailTemplate[],
   options: {
     category: 'all' | CannedTemplateCategory;
+    color?: 'all' | CannedTemplateColor;
+    tag?: string;
     query: string;
     sortBy?: TemplateSortKey;
   },
 ): CannedEmailTemplate[] {
   const q = String(options.query || '').trim().toLowerCase();
   const sortBy: TemplateSortKey = options.sortBy || 'recent';
+  const colorFilter = options.color || 'all';
+  const tagFilter = String(options.tag || '').trim().toLowerCase();
 
   const filtered = templates.filter((tpl) => {
     if (options.category !== 'all' && tpl.category !== options.category) return false;
+    const resolvedColor = resolveTemplateColor(tpl);
+    if (colorFilter !== 'all' && resolvedColor !== colorFilter) return false;
+    const tplTags = normalizeTemplateTags(tpl.tags);
+    if (tagFilter && tagFilter !== 'all' && !tplTags.includes(tagFilter)) return false;
     if (!q) return true;
     const catLabel = (CANNED_TEMPLATE_CATEGORY_LABELS[tpl.category] || '').toLowerCase();
+    const colorLabel = (CANNED_TEMPLATE_COLOR_LABELS[resolvedColor] || '').toLowerCase();
     const varsText = Array.isArray(tpl.variables) ? tpl.variables.join(' ').toLowerCase() : '';
+    const tagsText = tplTags.join(' ');
     return (
       tpl.name.toLowerCase().includes(q) ||
       tpl.subject.toLowerCase().includes(q) ||
       tpl.body.toLowerCase().includes(q) ||
       catLabel.includes(q) ||
       tpl.category.toLowerCase().includes(q) ||
+      colorLabel.includes(q) ||
+      tagsText.includes(q) ||
       varsText.includes(q)
     );
   });
@@ -506,6 +611,8 @@ export interface CannedTemplateUsageStats {
   mostUsedTemplateName: string | null;
   maxUsageCount: number;
   categoryCounts: Record<CannedTemplateCategory, number>;
+  colorCounts: Record<CannedTemplateColor, number>;
+  tagCounts: Record<string, number>;
 }
 
 export function computeCannedTemplateStats(
@@ -518,6 +625,16 @@ export function computeCannedTemplateStats(
     internal: 0,
     general: 0,
   };
+  const colorCounts: Record<CannedTemplateColor, number> = {
+    indigo: 0,
+    emerald: 0,
+    amber: 0,
+    rose: 0,
+    sky: 0,
+    violet: 0,
+    slate: 0,
+  };
+  const tagCounts: Record<string, number> = {};
   let totalInsertions = 0;
   let totalCopies = 0;
   let mostUsedTemplateId: string | null = null;
@@ -526,6 +643,11 @@ export function computeCannedTemplateStats(
 
   for (const tpl of templates) {
     categoryCounts[tpl.category] = (categoryCounts[tpl.category] || 0) + 1;
+    const color = resolveTemplateColor(tpl);
+    colorCounts[color] = (colorCounts[color] || 0) + 1;
+    for (const tag of normalizeTemplateTags(tpl.tags)) {
+      tagCounts[tag] = (tagCounts[tag] || 0) + 1;
+    }
     const usage = Math.max(0, Number(tpl.usageCount) || 0);
     const copies = Math.max(0, Number(tpl.copyCount) || 0);
     totalInsertions += usage;
@@ -545,6 +667,8 @@ export function computeCannedTemplateStats(
     mostUsedTemplateName,
     maxUsageCount,
     categoryCounts,
+    colorCounts,
+    tagCounts,
   };
 }
 
@@ -571,6 +695,8 @@ export const CANNED_TEMPLATE_EXPORT_SCHEMA = 'minmax.mail-bridge.templates.v1';
 export interface CannedTemplatePortableItem {
   name: string;
   category: CannedTemplateCategory;
+  color: CannedTemplateColor;
+  tags: string[];
   subject: string;
   body: string;
   variables: string[];
@@ -594,6 +720,8 @@ export function buildCannedTemplateExportBundle(
   const portable: CannedTemplatePortableItem[] = templates.map((tpl) => ({
     name: tpl.name,
     category: tpl.category,
+    color: resolveTemplateColor(tpl),
+    tags: normalizeTemplateTags(tpl.tags),
     subject: tpl.subject,
     body: tpl.body,
     variables: Array.isArray(tpl.variables) && tpl.variables.length > 0
@@ -665,6 +793,12 @@ export function parseAndValidateCannedTemplateImportJson(
     const checked = sanitizeCannedTemplateInput({
       name: typeof rec.name === 'string' ? rec.name : '',
       category: typeof rec.category === 'string' ? rec.category : 'general',
+      color: typeof rec.color === 'string' ? rec.color : undefined,
+      tags: Array.isArray(rec.tags)
+        ? rec.tags.filter((t): t is string => typeof t === 'string')
+        : typeof rec.tags === 'string'
+        ? rec.tags
+        : undefined,
       subject: typeof rec.subject === 'string' ? rec.subject : '',
       body: typeof rec.body === 'string' ? rec.body : '',
     });

@@ -1135,17 +1135,44 @@ export default function App() {
 
           {/* Active User Footer */}
           <div className="p-3 border-t border-[var(--border-subtle)] space-y-2">
-            {!sidebarCollapsed && (
-              <div className="px-1 text-xs min-w-0">
-                <div className="font-semibold truncate">
-                  {language === 'bn' ? bootstrap.viewer.nameBn : bootstrap.viewer.nameEn}
+            {(() => {
+              const avatarUrl =
+                bootstrap.viewer.photoDataUrl ||
+                (bootstrap.viewer.role === 'MD'
+                  ? bootstrap.siteSettings?.commanderProfile?.photoDataUrl
+                  : null);
+              if (sidebarCollapsed) {
+                return avatarUrl ? (
+                  <div className="flex justify-center">
+                    <img
+                      src={avatarUrl}
+                      alt={language === 'bn' ? bootstrap.viewer.nameBn : bootstrap.viewer.nameEn}
+                      className="w-8 h-8 rounded-full object-cover object-[center_14%] border border-[var(--border-subtle)]"
+                    />
+                  </div>
+                ) : null;
+              }
+              return (
+                <div className="px-1 text-xs min-w-0 flex items-center gap-2.5">
+                  {avatarUrl && (
+                    <img
+                      src={avatarUrl}
+                      alt={language === 'bn' ? bootstrap.viewer.nameBn : bootstrap.viewer.nameEn}
+                      className="w-9 h-9 rounded-full object-cover object-[center_14%] border border-[var(--border-subtle)] shrink-0 shadow-xs"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate">
+                      {language === 'bn' ? bootstrap.viewer.nameBn : bootstrap.viewer.nameEn}
+                    </div>
+                    <div className="text-[var(--text-secondary)] truncate">
+                      {(bootstrap.viewer as any).accessRole || copy.roles[bootstrap.viewer.role]}
+                      {(bootstrap.viewer as any).unit ? ` · ${(bootstrap.viewer as any).unit}` : ''}
+                    </div>
+                  </div>
                 </div>
-                <div className="text-[var(--text-secondary)] truncate">
-                  {(bootstrap.viewer as any).accessRole || copy.roles[bootstrap.viewer.role]}
-                  {(bootstrap.viewer as any).unit ? ` · ${(bootstrap.viewer as any).unit}` : ''}
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             <button
               type="button"

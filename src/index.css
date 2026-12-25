@@ -163,7 +163,7 @@
 .mm-marquee-track {
   display: flex;
   width: max-content;
-  animation: mm-marquee-scroll 34s linear infinite;
+  animation: mm-marquee-scroll 96s linear infinite;
   will-change: transform;
 }
 
@@ -314,32 +314,54 @@
   }
 }
 
+@keyframes mm-status-hover-pulse-blue {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.45), 0 0 8px 0 rgba(59, 130, 246, 0.16);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(59, 130, 246, 0), 0 0 14px 2px rgba(59, 130, 246, 0.28);
+  }
+}
+
 .mm-approval-badge-hover {
+  display: inline-flex;
+  align-items: center;
   transition:
-    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 200ms ease,
-    border-color 200ms ease,
-    box-shadow 200ms ease;
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+  will-change: transform, box-shadow;
 }
 
-.mm-approval-badge-hover:hover {
-  transform: scale(1.05);
+.mm-approval-badge-hover:hover,
+.mm-approval-badge-hover:focus-visible {
+  transform: scale(1.045);
 }
 
-.mm-approval-badge-amber:hover {
-  animation: mm-status-hover-pulse-amber 1.35s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+.mm-approval-badge-amber:hover,
+.mm-approval-badge-amber:focus-visible {
+  animation: mm-status-hover-pulse-amber 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-.mm-approval-badge-emerald:hover {
-  animation: mm-status-hover-pulse-emerald 1.35s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+.mm-approval-badge-emerald:hover,
+.mm-approval-badge-emerald:focus-visible {
+  animation: mm-status-hover-pulse-emerald 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-.mm-approval-badge-rose:hover {
-  animation: mm-status-hover-pulse-rose 1.35s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+.mm-approval-badge-rose:hover,
+.mm-approval-badge-rose:focus-visible {
+  animation: mm-status-hover-pulse-rose 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-.mm-approval-badge-slate:hover {
-  animation: mm-status-hover-pulse-slate 1.35s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+.mm-approval-badge-blue:hover,
+.mm-approval-badge-blue:focus-visible {
+  animation: mm-status-hover-pulse-blue 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.mm-approval-badge-slate:hover,
+.mm-approval-badge-slate:focus-visible {
+  animation: mm-status-hover-pulse-slate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 /* Attention animation for floating WhatsApp contact button */

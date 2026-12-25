@@ -75,9 +75,9 @@ export const PRODUCT_PHOTO_GALLERY: ProductPhotoItem[] = [
     specLabel: 'Long-span pipe & bar',
     altEn: 'Cantilever racking holding long-span steel pipes and structural profiles with bolted concrete anchors',
     altBn: 'স্টিল পাইপ ও লম্বা প্রোফাইল সংরক্ষণের জন্য ক্যান্টিলিভার র‍্যাকিং',
-    ctaPath: '/configurator',
-    ctaLabelEn: 'Request Layout',
-    ctaLabelBn: 'লেআউট অনুরোধ করুন',
+    ctaPath: '/products/cantilever-rack',
+    ctaLabelEn: 'Inspect Specs',
+    ctaLabelBn: 'স্পেসিফিকেশন দেখুন',
   },
   {
     id: 'longspan-rack',
@@ -122,6 +122,15 @@ const PRODUCT_PHOTO_BY_SLUG: Record<string, ProductPhotoItem> = {
   'guard-rail': PRODUCT_PHOTO_GALLERY[5],
   'warehouse-accessories': PRODUCT_PHOTO_GALLERY[5],
 };
+
+export const FEATURED_CORE_PRODUCT_SLUGS = [
+  'selective-pallet-rack',
+  'drive-in-pallet-rack',
+  'mezzanine-rack',
+  'cantilever-rack',
+  'longspan-rack',
+  'guard-rail',
+] as const;
 
 export function getProductPhotoBySlug(slug?: string | null): ProductPhotoItem | undefined {
   if (!slug) return undefined;

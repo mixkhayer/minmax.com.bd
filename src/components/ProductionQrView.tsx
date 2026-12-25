@@ -327,6 +327,7 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
           </button>
           <button
             type="button"
+            data-testid="open-upright-batch-qr-btn"
             onClick={() => {
               setBatchPdfOrder(null);
               setBatchPdfOpen(true);
@@ -334,7 +335,7 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] font-semibold whitespace-nowrap shrink-0"
           >
             <FileDown className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
-            <span>Batch QR Sticker PDF</span>
+            <span>Upright Batch QR</span>
           </button>
           <button
             type="button"

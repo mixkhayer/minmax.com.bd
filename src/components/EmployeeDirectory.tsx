@@ -497,7 +497,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                           <img
                             src={emp.photoDataUrl}
                             alt={emp.nameEn}
-                            className="w-8 h-8 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
+                            className="w-8 h-8 rounded-full object-cover object-[center_14%] border border-[var(--border-subtle)] shrink-0"
                           />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-[#375F9C]/15 text-[var(--brand-interactive)] border border-[#375F9C]/30 flex items-center justify-center font-display font-bold text-[11px] shrink-0">
@@ -612,7 +612,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                   <img
                     src={selectedEmp.photoDataUrl}
                     alt={selectedEmp.nameEn}
-                    className="w-12 h-12 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
+                    className="w-12 h-12 rounded-full object-cover object-[center_14%] border border-[var(--border-subtle)] shrink-0"
                   />
                 ) : (
                   <div className="w-12 h-12 rounded-full bg-[#375F9C]/15 text-[var(--brand-interactive)] border border-[#375F9C]/30 flex items-center justify-center font-display font-bold text-sm shrink-0">

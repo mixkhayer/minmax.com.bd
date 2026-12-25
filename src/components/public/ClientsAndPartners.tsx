@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Building2,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Filter,
   Pause,
@@ -142,6 +144,7 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
   const [selectedProjectType, setSelectedProjectType] = useState<string>('');
   const [selectedSheet, setSelectedSheet] = useState<number | null>(null);
   const [featuredOnly, setFeaturedOnly] = useState<boolean>(false);
+  const [homePage, setHomePage] = useState<number>(0);
   const [activeClient, setActiveClient] = useState<PublicClientItem | null>(null);
 
   // Keep local state aligned if parent siteData refreshes
@@ -254,7 +257,13 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
     setSelectedProjectType('');
     setSelectedSheet(null);
     setFeaturedOnly(false);
+    setHomePage(0);
   }
+
+  // Always reset to page 1 when switching industry or other filters
+  useEffect(() => {
+    setHomePage(0);
+  }, [selectedIndustry, selectedCountry, selectedProjectType, selectedSheet, searchQuery, featuredOnly]);
 
   function handleSelectClient(client: PublicClientItem) {
     storageService.trackClientClick(client.id);
@@ -275,7 +284,25 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
   }
 
   const isBn = language === 'bn';
-  const displayedCards = mode === 'home-section' ? filteredClients.slice(0, 8) : filteredClients;
+  const HOME_CARDS_PER_PAGE = 8;
+  const totalHomePages = Math.max(1, Math.ceil(filteredClients.length / HOME_CARDS_PER_PAGE));
+  const safeHomePage = Math.min(homePage, totalHomePages - 1);
+  const homePageStart = safeHomePage * HOME_CARDS_PER_PAGE;
+  const displayedCards =
+    mode === 'home-section'
+      ? filteredClients.slice(homePageStart, homePageStart + HOME_CARDS_PER_PAGE)
+      : filteredClients;
+  const showHomePager = mode === 'home-section' && totalHomePages > 1;
+  const rangeStart = filteredClients.length === 0 ? 0 : homePageStart + 1;
+  const rangeEnd = Math.min(filteredClients.length, homePageStart + displayedCards.length);
+
+  function goPrevHomePage() {
+    setHomePage((prev) => (prev - 1 + totalHomePages) % totalHomePages);
+  }
+
+  function goNextHomePage() {
+    setHomePage((prev) => (prev + 1) % totalHomePages);
+  }
   const activeCaseStudy =
     activeClient?.linkedCaseStudyId ? caseStudyById.get(activeClient.linkedCaseStudyId) ?? null : null;
   const activeSafeUrl = activeClient ? sanitizeExternalUrl(activeClient.websiteUrl) : null;
@@ -399,12 +426,21 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
             </div>
 
             <div
-              className="mm-marquee-container relative overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] py-4"
+              className="mm-marquee-container relative overflow-hidden bg-transparent py-5"
               data-testid="clients-marquee"
+              style={{
+                WebkitMaskImage:
+                  'linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%)',
+                maskImage:
+                  'linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%)',
+              }}
             >
               <div
-                className="mm-marquee-track gap-4 px-2"
+                className="mm-marquee-track gap-5 px-2"
                 data-paused={marqueePaused ? 'true' : 'false'}
+                style={{
+                  animationDuration: `${Math.max(60, Math.round(marqueeHalf.length * 6.2))}s`,
+                }}
               >
                 {marqueeHalf.map((cli, idx) => (
                   <button
@@ -643,8 +679,34 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
                   ))}
                 </div>
 
-                <div className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
-                  Showing {displayedCards.length} of {filteredClients.length}
+                <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-secondary)] tabular-nums shrink-0">
+                  <span>
+                    {showHomePager
+                      ? `Showing ${rangeStart}–${rangeEnd} of ${filteredClients.length}`
+                      : `Showing ${displayedCards.length} of ${filteredClients.length}`}
+                  </span>
+                  {showHomePager && (
+                    <div className="inline-flex items-center gap-1 ml-1">
+                      <button
+                        type="button"
+                        data-testid="clients-prev-top-btn"
+                        aria-label={isBn ? 'পূর্ববর্তী ক্লায়েন্ট' : 'Previous 8 partners'}
+                        onClick={goPrevHomePage}
+                        className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-interactive)] transition-colors"
+                      >
+                        <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="clients-next-top-btn"
+                        aria-label={isBn ? 'পরবর্তী ক্লায়েন্ট' : 'Next 8 partners'}
+                        onClick={goNextHomePage}
+                        className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-interactive)] transition-colors"
+                      >
+                        <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -676,97 +738,181 @@ export const ClientsAndPartners: React.FC<ClientsAndPartnersProps> = ({
             )}
           </div>
         ) : (
-          <div
-            className={`grid grid-cols-1 ${
-              displayedCards.length === 1
-                ? 'max-w-md'
-                : displayedCards.length === 2
-                ? 'md:grid-cols-2'
-                : displayedCards.length === 3
-                ? 'sm:grid-cols-2 lg:grid-cols-3'
-                : 'sm:grid-cols-2 lg:grid-cols-4'
-            } gap-4`}
-            data-testid="clients-grid"
-          >
-            {displayedCards.map((cli) => {
-              const linkedCs = cli.linkedCaseStudyId ? caseStudyById.get(cli.linkedCaseStudyId) : undefined;
-              return (
-                <article
-                  key={cli.id}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-primary)] transition-all duration-200 hover:shadow-md flex flex-col justify-between p-4 space-y-3.5 min-w-0"
+          <div className="space-y-5">
+            <div className="relative">
+              {/* Floating Left / Right Side Arrow Controls (Desktop) */}
+              {showHomePager && (
+              <>
+                <button
+                  type="button"
+                  data-testid="clients-prev-btn"
+                  aria-label={isBn ? 'পূর্ববর্তী ৮টি পার্টনার দেখুন' : 'Previous 8 partners'}
+                  onClick={goPrevHomePage}
+                  className="hidden lg:inline-flex items-center justify-center h-11 w-11 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 text-[var(--text-primary)] shadow-md backdrop-blur-sm hover:border-[var(--brand-primary)] hover:text-[var(--brand-interactive)] hover:scale-105 active:scale-95 transition-all absolute -left-5 top-1/2 -translate-y-1/2 z-10 cursor-pointer"
                 >
-                  <div className="space-y-3.5 min-w-0">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="bg-transparent dark:bg-white rounded-lg px-2 py-1.5 inline-flex items-center justify-center">
-                        <LazyClientLogo
-                          src={cli.logoDataUrl}
-                          variants={cli.logoVariants}
-                          alt={cli.displayName}
-                          sizeClass="h-14 w-40"
-                          shouldLoad={inView}
-                        />
+                  <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="clients-next-btn"
+                  aria-label={isBn ? 'পরবর্তী ৮টি পার্টনার দেখুন' : 'Next 8 partners'}
+                  onClick={goNextHomePage}
+                  className="hidden lg:inline-flex items-center justify-center h-11 w-11 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 text-[var(--text-primary)] shadow-md backdrop-blur-sm hover:border-[var(--brand-primary)] hover:text-[var(--brand-interactive)] hover:scale-105 active:scale-95 transition-all absolute -right-5 top-1/2 -translate-y-1/2 z-10 cursor-pointer"
+                >
+                  <ChevronRight className="w-5 h-5" aria-hidden="true" />
+                </button>
+              </>
+            )}
+
+            <div
+              key={`${selectedIndustry || 'all'}-${safeHomePage}`}
+              className={`mm-view-enter grid grid-cols-1 ${
+                displayedCards.length === 1
+                  ? 'max-w-md'
+                  : displayedCards.length === 2
+                  ? 'md:grid-cols-2'
+                  : displayedCards.length === 3
+                  ? 'sm:grid-cols-2 lg:grid-cols-3'
+                  : 'sm:grid-cols-2 lg:grid-cols-4'
+              } gap-4`}
+              data-testid="clients-grid"
+            >
+              {displayedCards.map((cli) => {
+                const linkedCs = cli.linkedCaseStudyId ? caseStudyById.get(cli.linkedCaseStudyId) : undefined;
+                return (
+                  <article
+                    key={cli.id}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-primary)] transition-all duration-200 hover:shadow-md flex flex-col justify-between p-4 space-y-3.5 min-w-0"
+                  >
+                    <div className="space-y-3.5 min-w-0">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="bg-transparent dark:bg-white rounded-lg px-2 py-1.5 inline-flex items-center justify-center">
+                          <LazyClientLogo
+                            src={cli.logoDataUrl}
+                            variants={cli.logoVariants}
+                            alt={cli.displayName}
+                            sizeClass="h-14 w-40"
+                            shouldLoad={inView}
+                          />
+                        </div>
+                        {cli.featured && (
+                          <span className="text-[11px] font-mono text-[var(--brand-interactive)] shrink-0">
+                            Featured
+                          </span>
+                        )}
                       </div>
-                      {cli.featured && (
-                        <span className="text-[11px] font-mono text-[var(--brand-interactive)] shrink-0">
-                          Featured
-                        </span>
+
+                      {/* Clean unboxed metadata kicker (Zero-pill discipline) */}
+                      <div className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
+                        <span>{cli.industry}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span>{cli.country}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span>Since {cli.firstProjectYear}</span>
+                      </div>
+
+                      <div>
+                        <h3 className="text-base font-display font-bold text-[var(--text-primary)] leading-snug">
+                          {cli.displayName}
+                        </h3>
+                        <div className="mt-1 text-xs font-medium text-[var(--brand-interactive)]">
+                          {cli.projectType}
+                        </div>
+                      </div>
+
+                      {cli.testimonial && (
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed line-clamp-2 italic">
+                          &ldquo;{isBn ? cli.testimonial.quoteBn : cli.testimonial.quoteEn}&rdquo;
+                        </p>
+                      )}
+
+                      {linkedCs && (
+                        <div className="pt-2.5 border-t border-[var(--border-subtle)] text-[11px] space-y-0.5 min-w-0">
+                          <div className="truncate font-medium text-[var(--text-primary)]">
+                            {isBn ? linkedCs.titleBn : linkedCs.titleEn}
+                          </div>
+                          <div className="font-mono text-emerald-700 dark:text-emerald-400 truncate tabular-nums">
+                            {linkedCs.storageGainMetric}
+                          </div>
+                        </div>
                       )}
                     </div>
 
-                    {/* Clean unboxed metadata kicker (Zero-pill discipline) */}
-                    <div className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
-                      <span>{cli.industry}</span>
-                      <span aria-hidden="true"> · </span>
-                      <span>{cli.country}</span>
-                      <span aria-hidden="true"> · </span>
-                      <span>Since {cli.firstProjectYear}</span>
+                    <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectClient(cli)}
+                        className="inline-flex items-center gap-1 font-semibold text-[var(--brand-interactive)] hover:underline whitespace-nowrap"
+                      >
+                        <span>{isBn ? 'প্রজেক্ট বিস্তারিত' : 'View Partner Card'}</span>
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      {cli.isSampleDemo && (
+                        <span className="font-mono text-[10px] text-amber-700 dark:text-amber-400">
+                          Sample Record
+                        </span>
+                      )}
                     </div>
+                  </article>
+                );
+              })}
+            </div>
+            </div>
 
-                    <div>
-                      <h3 className="text-base font-display font-bold text-[var(--text-primary)] leading-snug">
-                        {cli.displayName}
-                      </h3>
-                      <div className="mt-1 text-xs font-medium text-[var(--brand-interactive)]">
-                        {cli.projectType}
-                      </div>
-                    </div>
+            {/* Bottom Progress Bar & Prev / Next Controls */}
+            {showHomePager && (
+              <div
+                data-testid="clients-pager-bar"
+                className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1 text-xs"
+              >
+                <div className="text-[var(--text-secondary)] font-mono tabular-nums">
+                  {isBn
+                    ? `দেখানো হচ্ছে ${rangeStart}–${rangeEnd} / মোট ${filteredClients.length} পার্টনার`
+                    : `Showing ${rangeStart}–${rangeEnd} of ${filteredClients.length} partners`}
+                </div>
 
-                    {cli.testimonial && (
-                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed line-clamp-2 italic">
-                        &ldquo;{isBn ? cli.testimonial.quoteBn : cli.testimonial.quoteEn}&rdquo;
-                      </p>
-                    )}
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={goPrevHomePage}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-interactive)] font-medium transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{isBn ? 'আগে' : 'Prev'}</span>
+                  </button>
 
-                    {linkedCs && (
-                      <div className="pt-2.5 border-t border-[var(--border-subtle)] text-[11px] space-y-0.5 min-w-0">
-                        <div className="truncate font-medium text-[var(--text-primary)]">
-                          {isBn ? linkedCs.titleBn : linkedCs.titleEn}
-                        </div>
-                        <div className="font-mono text-emerald-700 dark:text-emerald-400 truncate tabular-nums">
-                          {linkedCs.storageGainMetric}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectClient(cli)}
-                      className="inline-flex items-center gap-1 font-semibold text-[var(--brand-interactive)] hover:underline whitespace-nowrap"
+                  <div className="flex items-center gap-2 min-w-[120px]">
+                    <div
+                      aria-hidden="true"
+                      className="h-1.5 flex-1 rounded-full bg-[var(--surface-elevated)] overflow-hidden"
                     >
-                      <span>{isBn ? 'প্রজেক্ট বিস্তারিত' : 'View Partner Card'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                    {cli.isSampleDemo && (
-                      <span className="font-mono text-[10px] text-amber-700 dark:text-amber-400">
-                        Sample Record
-                      </span>
-                    )}
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${((safeHomePage + 1) / totalHomePages) * 100}%`,
+                          backgroundColor: 'var(--brand-primary)',
+                        }}
+                      />
+                    </div>
+                    <span
+                      data-testid="clients-page-indicator"
+                      className="font-mono text-[11px] font-semibold text-[var(--text-primary)] tabular-nums shrink-0"
+                    >
+                      {safeHomePage + 1} / {totalHomePages}
+                    </span>
                   </div>
-                </article>
-              );
-            })}
+
+                  <button
+                    type="button"
+                    onClick={goNextHomePage}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-interactive)] font-medium transition-colors cursor-pointer"
+                  >
+                    <span>{isBn ? 'পরে' : 'Next'}</span>
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

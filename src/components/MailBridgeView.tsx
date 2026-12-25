@@ -19,6 +19,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Tag,
   Trash2,
   TrendingUp,
   Upload,
@@ -29,9 +30,13 @@ import {
   applyTemplateUsageIncrement,
   buildCannedTemplateExportBundle,
   buildDefaultTemplatePreviewValues,
+  CANNED_TEMPLATE_CATEGORY_COLORS,
   CANNED_TEMPLATE_CATEGORY_LABELS,
+  CANNED_TEMPLATE_COLOR_LABELS,
+  CANNED_TEMPLATE_COLOR_OPTIONS,
   CannedEmailTemplate,
   CannedTemplateCategory,
+  CannedTemplateColor,
   computeCannedTemplateStats,
   extractTemplateVariables,
   filterAndSortCannedTemplates,
@@ -39,8 +44,11 @@ import {
   interpolateTemplateText,
   MailBridgeProvider,
   MAX_CANNED_TEMPLATES,
+  MAX_TEMPLATE_TAGS,
+  normalizeTemplateTags,
   parseAndValidateCannedTemplateImportJson,
   renderTemplatePreviewSegments,
+  resolveTemplateColor,
   sanitizePlainSignatureText,
   sanitizeSignatureHtml,
   TemplateSortKey,
@@ -83,6 +91,69 @@ const PROVIDER_META: Record<
   },
 };
 
+const TEMPLATE_COLOR_STYLES: Record<
+  CannedTemplateColor,
+  {
+    dot: string;
+    cardAccent: string;
+    activeChip: string;
+    badge: string;
+    ring: string;
+  }
+> = {
+  indigo: {
+    dot: 'bg-indigo-500',
+    cardAccent: 'border-l-indigo-500',
+    activeChip: 'border-indigo-500 bg-indigo-500 text-white',
+    badge: 'border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
+    ring: 'ring-indigo-500/40',
+  },
+  emerald: {
+    dot: 'bg-emerald-500',
+    cardAccent: 'border-l-emerald-500',
+    activeChip: 'border-emerald-500 bg-emerald-500 text-white',
+    badge: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+    ring: 'ring-emerald-500/40',
+  },
+  amber: {
+    dot: 'bg-amber-500',
+    cardAccent: 'border-l-amber-500',
+    activeChip: 'border-amber-500 bg-amber-500 text-white',
+    badge: 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300',
+    ring: 'ring-amber-500/40',
+  },
+  rose: {
+    dot: 'bg-rose-500',
+    cardAccent: 'border-l-rose-500',
+    activeChip: 'border-rose-500 bg-rose-500 text-white',
+    badge: 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300',
+    ring: 'ring-rose-500/40',
+  },
+  sky: {
+    dot: 'bg-sky-500',
+    cardAccent: 'border-l-sky-500',
+    activeChip: 'border-sky-500 bg-sky-500 text-white',
+    badge: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+    ring: 'ring-sky-500/40',
+  },
+  violet: {
+    dot: 'bg-violet-500',
+    cardAccent: 'border-l-violet-500',
+    activeChip: 'border-violet-500 bg-violet-500 text-white',
+    badge: 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300',
+    ring: 'ring-violet-500/40',
+  },
+  slate: {
+    dot: 'bg-slate-500',
+    cardAccent: 'border-l-slate-500',
+    activeChip: 'border-slate-600 bg-slate-600 text-white',
+    badge: 'border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-300',
+    ring: 'ring-slate-500/40',
+  },
+};
+
+const QUICK_TAG_SUGGESTIONS = ['rfq', 'urgent', 'follow-up', 'vip', 'dispatch', 'export'];
+
 export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
   language,
   onBootstrapUpdated,
@@ -104,11 +175,16 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
   // Reusable Canned Email Response Templates state
   const [templates, setTemplates] = useState<CannedEmailTemplate[]>([]);
   const [templateFilter, setTemplateFilter] = useState<'all' | CannedTemplateCategory>('all');
+  const [templateColorFilter, setTemplateColorFilter] = useState<'all' | CannedTemplateColor>('all');
+  const [templateTagFilter, setTemplateTagFilter] = useState<string>('all');
   const [templateSearch, setTemplateSearch] = useState('');
   const [templateSort, setTemplateSort] = useState<TemplateSortKey>('recent');
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [tplName, setTplName] = useState('');
   const [tplCategory, setTplCategory] = useState<CannedTemplateCategory>('sales_rfq');
+  const [tplColor, setTplColor] = useState<CannedTemplateColor>('indigo');
+  const [tplTags, setTplTags] = useState<string[]>([]);
+  const [tplTagInput, setTplTagInput] = useState('');
   const [tplSubject, setTplSubject] = useState('');
   const [tplBody, setTplBody] = useState('');
   const [tplSaving, setTplSaving] = useState(false);
@@ -181,8 +257,17 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
     setEditingTemplateId(null);
     setTplName('');
     setTplCategory('sales_rfq');
+    setTplColor('indigo');
+    setTplTags([]);
+    setTplTagInput('');
     setTplSubject('');
     setTplBody('');
+  };
+
+  const handleAddDraftTags = (rawValue: string) => {
+    const merged = normalizeTemplateTags([...tplTags, ...rawValue.split(',')]);
+    setTplTags(merged);
+    setTplTagInput('');
   };
 
   const handleSaveTemplate = async (e: React.FormEvent) => {
@@ -190,11 +275,16 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
     setTplSaving(true);
     setError(null);
     setNotice(null);
+    const finalTags = tplTagInput.trim()
+      ? normalizeTemplateTags([...tplTags, ...tplTagInput.split(',')])
+      : tplTags;
     try {
       const saved = await storageService.saveMailBridgeTemplate({
         id: editingTemplateId || undefined,
         name: tplName.trim(),
         category: tplCategory,
+        color: tplColor,
+        tags: finalTags,
         subject: tplSubject.trim(),
         body: tplBody.trim(),
       });
@@ -217,6 +307,9 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
     setEditingTemplateId(tpl.id);
     setTplName(tpl.name);
     setTplCategory(tpl.category);
+    setTplColor(resolveTemplateColor(tpl));
+    setTplTags(normalizeTemplateTags(tpl.tags));
+    setTplTagInput('');
     setTplSubject(tpl.subject);
     setTplBody(tpl.body);
   };
@@ -271,13 +364,27 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
     () =>
       filterAndSortCannedTemplates(templates, {
         category: templateFilter,
+        color: templateColorFilter,
+        tag: templateTagFilter,
         query: templateSearch,
         sortBy: templateSort,
       }),
-    [templates, templateFilter, templateSearch, templateSort],
+    [templates, templateFilter, templateColorFilter, templateTagFilter, templateSearch, templateSort],
   );
 
-  const hasTemplateFilters = templateFilter !== 'all' || templateSearch.trim().length > 0;
+  const availableTemplateTags = useMemo(
+    () =>
+      Object.entries(templateStats.tagCounts || {}).sort(
+        (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+      ),
+    [templateStats.tagCounts],
+  );
+
+  const hasTemplateFilters =
+    templateFilter !== 'all' ||
+    templateColorFilter !== 'all' ||
+    templateTagFilter !== 'all' ||
+    templateSearch.trim().length > 0;
 
   const importPreview = useMemo(() => {
     if (!importRawJson.trim()) return null;
@@ -1062,7 +1169,13 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
             <select
               aria-label="Template category"
               value={tplCategory}
-              onChange={(e) => setTplCategory(e.target.value as CannedTemplateCategory)}
+              onChange={(e) => {
+                const nextCat = e.target.value as CannedTemplateCategory;
+                setTplCategory(nextCat);
+                if (!editingTemplateId) {
+                  setTplColor(CANNED_TEMPLATE_CATEGORY_COLORS[nextCat]);
+                }
+              }}
               className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-primary)]"
             >
               {(Object.keys(CANNED_TEMPLATE_CATEGORY_LABELS) as CannedTemplateCategory[]).map((cat) => (
@@ -1093,6 +1206,107 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
             placeholder={'Dear {{client_name}},\n\nThank you for contacting MinMax Rack Industry Ltd. We received your inquiry for {{project_name}} and will share our engineering quotation by {{deadline}}.'}
             className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]"
           />
+
+          {/* Color-Coded Badge & Custom Tags Controls */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1">
+            <div className="lg:col-span-5 space-y-1.5">
+              <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                Color-Coded Category Accent
+              </div>
+              <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Template color accent">
+                {CANNED_TEMPLATE_COLOR_OPTIONS.map((colorKey) => {
+                  const st = TEMPLATE_COLOR_STYLES[colorKey];
+                  const selected = tplColor === colorKey;
+                  return (
+                    <button
+                      key={colorKey}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      aria-label={`Color ${CANNED_TEMPLATE_COLOR_LABELS[colorKey]}`}
+                      data-testid={`tpl-color-${colorKey}`}
+                      onClick={() => setTplColor(colorKey)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+                        selected
+                          ? `${st.badge} ring-2 ${st.ring} font-semibold`
+                          : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <span className={`w-2.5 h-2.5 rounded-full ${st.dot}`} aria-hidden="true" />
+                      <span>{CANNED_TEMPLATE_COLOR_LABELS[colorKey]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-[var(--text-secondary)] inline-flex items-center gap-1">
+                  <Tag className="w-3 h-3" aria-hidden="true" />
+                  <span>Custom Tags ({tplTags.length} / {MAX_TEMPLATE_TAGS})</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  {QUICK_TAG_SUGGESTIONS.filter((s) => !tplTags.includes(s)).slice(0, 4).map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      onClick={() => handleAddDraftTags(sug)}
+                      className="text-[10px] font-mono text-[var(--brand-interactive)] hover:underline cursor-pointer"
+                    >
+                      +{sug}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  data-testid="tpl-tag-input"
+                  value={tplTagInput}
+                  onChange={(e) => setTplTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault();
+                      if (tplTagInput.trim()) handleAddDraftTags(tplTagInput);
+                    }
+                  }}
+                  placeholder="Type tag & press Enter (e.g. cold-chain, urgent)"
+                  className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (tplTagInput.trim()) handleAddDraftTags(tplTagInput);
+                  }}
+                  disabled={!tplTagInput.trim() || tplTags.length >= MAX_TEMPLATE_TAGS}
+                  className="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-interactive)] disabled:opacity-50 cursor-pointer"
+                >
+                  Add
+                </button>
+              </div>
+              {tplTags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {tplTags.map((tag) => (
+                    <span
+                      key={tag}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-mono ${TEMPLATE_COLOR_STYLES[tplColor].badge}`}
+                    >
+                      <span>#{tag}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove tag ${tag}`}
+                        onClick={() => setTplTags((prev) => prev.filter((t) => t !== tag))}
+                        className="hover:opacity-75 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
@@ -1227,6 +1441,8 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
                   type="button"
                   onClick={() => {
                     setTemplateFilter('all');
+                    setTemplateColorFilter('all');
+                    setTemplateTagFilter('all');
                     setTemplateSearch('');
                   }}
                   className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
@@ -1250,24 +1466,108 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
               >
                 All ({templates.length})
               </button>
-              {(Object.keys(CANNED_TEMPLATE_CATEGORY_LABELS) as CannedTemplateCategory[]).map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setTemplateFilter(cat)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition tabular-nums cursor-pointer ${
-                    templateFilter === cat
-                      ? 'border-[var(--brand-interactive)] bg-[var(--brand-interactive)] text-white'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {CANNED_TEMPLATE_CATEGORY_LABELS[cat]} ({templateStats.categoryCounts[cat] || 0})
-                </button>
-              ))}
+              {(Object.keys(CANNED_TEMPLATE_CATEGORY_LABELS) as CannedTemplateCategory[]).map((cat) => {
+                const catColor = CANNED_TEMPLATE_CATEGORY_COLORS[cat];
+                const st = TEMPLATE_COLOR_STYLES[catColor];
+                const isActive = templateFilter === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    data-testid={`filter-cat-${cat}`}
+                    onClick={() => setTemplateFilter(cat)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition tabular-nums cursor-pointer ${
+                      isActive
+                        ? st.activeChip
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${isActive ? 'bg-white' : st.dot}`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {CANNED_TEMPLATE_CATEGORY_LABELS[cat]} ({templateStats.categoryCounts[cat] || 0})
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
               Showing {filteredTemplates.length} of {templates.length}
             </span>
+          </div>
+
+          {/* Color-Coded & Custom Tag Filter Strip */}
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-subtle)]/70">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)] mr-0.5">
+                Color:
+              </span>
+              <button
+                type="button"
+                onClick={() => setTemplateColorFilter('all')}
+                className={`px-2 py-0.5 rounded-lg border text-[11px] font-medium cursor-pointer transition ${
+                  templateColorFilter === 'all'
+                    ? 'border-[var(--brand-interactive)] bg-[var(--brand-interactive)]/15 text-[var(--brand-interactive)] font-semibold'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                All
+              </button>
+              {CANNED_TEMPLATE_COLOR_OPTIONS.map((colorKey) => {
+                const count = templateStats.colorCounts?.[colorKey] || 0;
+                const st = TEMPLATE_COLOR_STYLES[colorKey];
+                const isActive = templateColorFilter === colorKey;
+                if (count === 0 && !isActive) return null;
+                return (
+                  <button
+                    key={colorKey}
+                    type="button"
+                    data-testid={`filter-color-${colorKey}`}
+                    onClick={() => setTemplateColorFilter(isActive ? 'all' : colorKey)}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-medium tabular-nums cursor-pointer transition ${
+                      isActive
+                        ? st.activeChip
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${isActive ? 'bg-white' : st.dot}`}
+                      aria-hidden="true"
+                    />
+                    <span>{CANNED_TEMPLATE_COLOR_LABELS[colorKey]} ({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {availableTemplateTags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)] inline-flex items-center gap-1">
+                  <Tag className="w-3 h-3" aria-hidden="true" />
+                  <span>Tags:</span>
+                </span>
+                {availableTemplateTags.map(([tag, count]) => {
+                  const isActive = templateTagFilter === tag;
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      data-testid={`filter-tag-${tag}`}
+                      onClick={() => setTemplateTagFilter(isActive ? 'all' : tag)}
+                      className={`px-2 py-0.5 rounded-lg border text-[11px] font-mono tabular-nums cursor-pointer transition ${
+                        isActive
+                          ? 'border-[var(--brand-interactive)] bg-[var(--brand-interactive)] text-white font-semibold'
+                          : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:border-[var(--brand-interactive)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      #{tag} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -1291,11 +1591,15 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
                   ? Math.round((usageCount / templateStats.maxUsageCount) * 100)
                   : 0;
 
+              const tplColorKey = resolveTemplateColor(tpl);
+              const colorStyle = TEMPLATE_COLOR_STYLES[tplColorKey];
+              const tplTagList = normalizeTemplateTags(tpl.tags);
+
               return (
                 <div
                   key={tpl.id}
                   data-testid={`template-card-${tpl.id}`}
-                  className="group relative rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-4 flex flex-col justify-between gap-3 transition-all duration-300 ease-out hover:scale-[1.02] hover:border-[var(--brand-interactive)] hover:ring-1 hover:ring-[var(--brand-interactive)]/30 hover:bg-[var(--surface-card)] hover:shadow-lg will-change-transform"
+                  className={`group relative rounded-2xl border border-l-4 border-[var(--border-subtle)] ${colorStyle.cardAccent} bg-[var(--surface-elevated)] p-4 flex flex-col justify-between gap-3 transition-all duration-300 ease-out hover:scale-[1.02] hover:border-[var(--brand-interactive)] hover:ring-1 hover:ring-[var(--brand-interactive)]/30 hover:bg-[var(--surface-card)] hover:shadow-lg will-change-transform`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -1310,8 +1614,11 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] font-medium text-[var(--brand-interactive)]">
-                          {CANNED_TEMPLATE_CATEGORY_LABELS[tpl.category]}
+                        <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold mt-0.5">
+                          <span className={`w-2 h-2 rounded-full ${colorStyle.dot}`} aria-hidden="true" />
+                          <span className="text-[var(--text-secondary)]">
+                            {CANNED_TEMPLATE_CATEGORY_LABELS[tpl.category]}
+                          </span>
                         </div>
                       </div>
                       <span className="text-[10px] font-mono text-[var(--text-secondary)] tabular-nums shrink-0">
@@ -1324,6 +1631,23 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
                     <pre className="whitespace-pre-wrap font-sans text-xs text-[var(--text-secondary)] bg-[var(--surface-card)] border border-[var(--border-subtle)] group-hover:border-[var(--brand-interactive)]/30 rounded-xl p-3 line-clamp-4 transition-colors duration-200">
                       {tpl.body}
                     </pre>
+                    {tplTagList.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {tplTagList.map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() =>
+                              setTemplateTagFilter((prev) => (prev === tag ? 'all' : tag))
+                            }
+                            className={`px-2 py-0.5 rounded-lg border font-mono text-[10px] transition cursor-pointer hover:opacity-80 ${colorStyle.badge}`}
+                            title={`Filter by #${tag}`}
+                          >
+                            #{tag}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {tpl.variables.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
                         {tpl.variables.map((v) => (

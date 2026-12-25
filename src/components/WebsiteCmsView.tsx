@@ -896,13 +896,13 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
               <div className="md:col-span-4 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50 space-y-3">
-                <div className="aspect-[4/5] max-h-56 mx-auto rounded-md overflow-hidden border border-[var(--border-subtle)] bg-[var(--surface-card)] flex items-center justify-center">
+                <div className="aspect-square max-h-64 mx-auto rounded-xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--surface-card)] flex items-center justify-center">
                   {commanderDraft.photoDataUrl && !commanderPreviewError ? (
                     <img
                       src={commanderDraft.photoDataUrl}
                       alt={commanderDraft.nameEn}
                       onError={() => setCommanderPreviewError(true)}
-                      className="w-full h-full object-cover object-[center_18%]"
+                      className="w-full h-full object-cover object-[center_14%]"
                     />
                   ) : (
                     <div className="p-4 text-center space-y-1.5 text-[var(--text-secondary)]">

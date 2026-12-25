@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  UPRIGHT_FRAME_PRESETS,
   buildBatchPdfFilename,
+  buildBatchQrManifestCsv,
+  buildBatchQrManifestFilename,
   buildBatchQrStickers,
   computePdfGridLayout,
 } from './qrBatchPdf';
@@ -55,3 +58,32 @@ test('computePdfGridLayout fits all stickers inside A4 page bounds across multi-
     'minmax-upright-qr-stickers-wo-2026-401-2026-12-09.pdf'
   );
 });
+
+test('UPRIGHT_FRAME_PRESETS and CSV manifest export work cleanly for pallet rack uprights', () => {
+  assert.equal(UPRIGHT_FRAME_PRESETS.length, 4);
+  const preset = UPRIGHT_FRAME_PRESETS[0];
+  const stickers = buildBatchQrStickers({
+    workOrderNo: 'WO-2026-999',
+    qrCodeId: 'QR-PR-999',
+    componentSku: preset.componentSku,
+    componentName: preset.componentName,
+    steelSpec: preset.steelSpec,
+    workCenter: preset.workCenter,
+    serialPrefix: preset.serialPrefix,
+    startSequence: 1,
+    quantity: 3,
+    batchDate: '2026-12-25',
+  });
+
+  const csv = buildBatchQrManifestCsv(stickers);
+  const lines = csv.split('\r\n');
+  assert.equal(lines.length, 4);
+  assert.ok(lines[0].startsWith('Serial Code,QR Code ID,Work Order'));
+  assert.ok(lines[1].includes('UPR-60-001'));
+  assert.ok(lines[3].includes('UPR-60-003'));
+  assert.equal(
+    buildBatchQrManifestFilename('WO-2026-999', '2026-12-25'),
+    'minmax-upright-qr-manifest-wo-2026-999-2026-12-25.csv'
+  );
+});
+
