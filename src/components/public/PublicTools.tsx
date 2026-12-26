@@ -26,6 +26,7 @@ import {
 } from '../../core/rackEngineering';
 import { formatDateDDMMYYYY, formatLength, formatMass, formatMoneyLocalized } from '../../core/locale';
 import { storageService } from '../../services/storageService';
+import { RackConfigPrintSheet } from './RackConfigPrintSheet';
 
 interface ToolsCommonProps {
   siteData: PublicSitePayload;
@@ -40,6 +41,7 @@ interface ToolsCommonProps {
 }
 
 export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
+  siteData,
   currency,
   language,
   dimUnit,
@@ -87,7 +89,7 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
     [family, bays, levels, bayWidthMm, depthMm, uprightHeightMm, loadPerLevelKg]
   );
 
-  function copyShareUrl() {
+  const shareUrl = useMemo(() => {
     const q = new URLSearchParams({
       family,
       bays: String(bays),
@@ -97,10 +99,27 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
       h: String(uprightHeightMm),
       load: String(loadPerLevelKg),
     }).toString();
-    const url = `${window.location.origin}/configurator?${q}`;
-    navigator.clipboard?.writeText(url).catch(() => {});
+    return `${window.location.origin}/configurator?${q}`;
+  }, [family, bays, levels, bayWidthMm, depthMm, uprightHeightMm, loadPerLevelKg]);
+
+  function copyShareUrl() {
+    navigator.clipboard?.writeText(shareUrl).catch(() => {});
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2500);
+  }
+
+  function handlePrintSummary() {
+    document.body.setAttribute('data-print-target', 'configurator-summary');
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      document.body.removeAttribute('data-print-target');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+    setTimeout(cleanup, 15000);
   }
 
   async function handleSubmitConfigLead(e: React.FormEvent) {
@@ -204,8 +223,9 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+            data-testid="configurator-print-btn"
+            onClick={handlePrintSummary}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Print Summary</span>
@@ -511,6 +531,22 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
         </div>
       </div>
       </div>
+      <RackConfigPrintSheet
+        company={siteData.companyProfile}
+        family={family}
+        bays={bays}
+        levels={levels}
+        bayWidthMm={bayWidthMm}
+        depthMm={depthMm}
+        uprightHeightMm={uprightHeightMm}
+        loadPerLevelKg={loadPerLevelKg}
+        output={output}
+        currency={currency}
+        language={language}
+        dimUnit={dimUnit}
+        weightUnit={weightUnit}
+        shareUrl={shareUrl}
+      />
     </section>
   );
 };

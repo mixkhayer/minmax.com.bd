@@ -1,0 +1,38 @@
+[
+  {
+    "token": "f00b296f5f10d8b95b9a58d3a86dcf5ad3ee1c17e77c37c9",
+    "employeeId": "emp-md-001",
+    "issuedAt": "2026-12-26T12:47:45.818Z",
+    "expiresAt": "2026-12-26T20:47:45.818Z"
+  },
+  {
+    "token": "3c60cf0c5089851198553c4c1b38527e34e143d18e763f26",
+    "employeeId": "emp-md-001",
+    "issuedAt": "2026-12-26T12:49:18.724Z",
+    "expiresAt": "2026-12-26T20:49:18.724Z"
+  },
+  {
+    "token": "a6ee8581a693890094503f54e687cf07fc2461aade5f0116",
+    "employeeId": "emp-md-001",
+    "issuedAt": "2026-12-26T13:03:22.120Z",
+    "expiresAt": "2026-12-26T21:03:22.120Z"
+  },
+  {
+    "token": "91006848ed33cbea03a17a64e9b53e3dbc3cb7105f2166a0",
+    "employeeId": "emp-md-001",
+    "issuedAt": "2026-12-26T13:05:56.106Z",
+    "expiresAt": "2026-12-26T21:05:56.106Z"
+  },
+  {
+    "token": "94f9034d54dd25d3929f4c258ca2a0fe869cdf3a112e4de5",
+    "employeeId": "emp-md-001",
+    "issuedAt": "2026-12-26T14:06:09.860Z",
+    "expiresAt": "2026-12-26T22:06:09.860Z"
+  },
+  {
+    "token": "bc7eed55faa867f0674ab5e17cb0b6108c56c4186cac35d3",
+    "employeeId": "emp-md-001",
+    "issuedAt": "2026-12-26T14:11:26.715Z",
+    "expiresAt": "2026-12-26T22:11:26.715Z"
+  }
+]

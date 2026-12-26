@@ -440,7 +440,13 @@ export const BatchQrPdfModal: React.FC<BatchQrPdfModalProps> = ({
                       <span>{item.serialCode}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <QrCodeDisplay value={item.qrPayload} size={44} className="shrink-0" />
+                      <span
+                        data-testid="upright-qr-badge"
+                        className="mm-qr-scan-badge shrink-0 cursor-crosshair"
+                      >
+                        <QrCodeDisplay value={item.qrPayload} size={44} className="shrink-0 block" />
+                        <span className="mm-qr-laser-line" aria-hidden="true" />
+                      </span>
                       <div className="min-w-0 flex-1 leading-tight">
                         <div className="font-mono font-bold text-[8.5px] text-slate-900 truncate">
                           {item.componentSku}

@@ -4,13 +4,11 @@ import {
   Calculator,
   CalendarClock,
   Crown,
-  Factory,
   FileDown,
   Layers,
   MessageSquareWarning,
   SearchCheck,
   ShieldCheck,
-  Sliders,
 } from 'lucide-react';
 import {
   CurrencyCode,
@@ -26,7 +24,8 @@ import { ClientsAndPartners } from './ClientsAndPartners';
 import { PublicConfigurator } from './PublicTools';
 import { EnvironmentalComplianceSection } from './IsoComplianceSection';
 import { PublicFaqSection } from './PublicFaqSection';
-import { InteractiveProcessTimeline } from './InteractiveProcessTimeline';
+import { SafeWorkingLoadCalculator } from './SafeWorkingLoadCalculator';
+import { FullHeroBanner } from './FullHeroBanner';
 
 interface PublicHomeProps {
   siteData: PublicSitePayload;
@@ -88,90 +87,22 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
 
   return (
     <div>
-      {/* Hero Split — Industrial Engineering Blueprint Band */}
-      <section className="relative overflow-hidden border-b border-[var(--border-subtle)] bg-gradient-to-b from-[var(--surface-card)] via-[var(--surface-canvas)] to-[var(--surface-canvas)]">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.45] dark:opacity-[0.22]"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, var(--border-subtle) 1px, transparent 1px), linear-gradient(to bottom, var(--border-subtle) 1px, transparent 1px)',
-            backgroundSize: '48px 48px',
-            maskImage: 'radial-gradient(ellipse 85% 75% at 65% 40%, #000 35%, transparent 100%)',
-            WebkitMaskImage: 'radial-gradient(ellipse 85% 75% at 65% 40%, #000 35%, transparent 100%)',
-          }}
-        />
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-10 lg:py-16">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-center">
-              <div className="inline-flex items-center gap-2 text-xs font-mono font-semibold text-[var(--brand-interactive)] mb-3.5">
-                <span className="inline-block h-1.5 w-6 rounded-full bg-[var(--brand-accent)] dark:bg-[#9CD9E7]" aria-hidden="true" />
-                <span>{language === 'en' ? hero.eyebrowEn : hero.eyebrowBn}</span>
-              </div>
-              <h1
-                data-testid="home-hero-headline"
-                className="text-3xl sm:text-5xl font-display font-bold tracking-tight text-slate-900 dark:text-slate-50 leading-[1.12] [text-wrap:balance]"
-              >
-                {language === 'en' ? hero.headlineEn : hero.headlineBn}
-              </h1>
-              <p className="mt-4 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-                {language === 'en' ? hero.subheadlineEn : hero.subheadlineBn}
-              </p>
+      {/* Full-Width Dual-Theme Seamless Hero — Fixed Left Headline + Animated Right 7-Step Process + Edge-to-Edge Rail + Footer Bar */}
+      <FullHeroBanner
+        eyebrow={language === 'en' ? hero.eyebrowEn : hero.eyebrowBn}
+        headline={language === 'en' ? hero.headlineEn : hero.headlineBn}
+        subheadline={language === 'en' ? hero.subheadlineEn : hero.subheadlineBn}
+        locationText={hero.heroBadgeLocation || 'Hotapara Industrial Zone, Gazipur, Bangladesh'}
+        isoText={hero.heroBadgeIso || 'ISO 9001 • 14001 • 45001 • EN 15512'}
+        primaryCtaLabel={language === 'en' ? hero.primaryCtaLabelEn : hero.primaryCtaLabelBn}
+        secondaryCtaLabel={language === 'en' ? hero.secondaryCtaLabelEn : hero.secondaryCtaLabelBn}
+        onPrimaryCta={() => handleHeroAction(hero.primaryCtaPath)}
+        onSecondaryCta={() => handleHeroAction(hero.secondaryCtaPath)}
+      />
 
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  data-testid="home-hero-primary-cta"
-                  onClick={() => handleHeroAction(hero.primaryCtaPath)}
-                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-md text-white shadow-sm transition-all hover:opacity-95 whitespace-nowrap"
-                  style={{ backgroundColor: 'var(--brand-accent)' }}
-                >
-                  <Sliders className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{language === 'en' ? hero.primaryCtaLabelEn : hero.primaryCtaLabelBn}</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="home-hero-secondary-cta"
-                  onClick={() => handleHeroAction(hero.secondaryCtaPath)}
-                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] transition-colors whitespace-nowrap"
-                >
-                  <span>{language === 'en' ? hero.secondaryCtaLabelEn : hero.secondaryCtaLabelBn}</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                </button>
-              </div>
-
-              {/* Core Engineering Disciplines */}
-              <div className="mt-7 pt-5 border-t border-[var(--border-subtle)]/80 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] font-mono text-[var(--text-secondary)]">
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                  <Factory className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
-                  <span>In-House CNC Fabrication</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                  <Layers className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
-                  <span>70-Micron Powder Coating</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                  <span>EN 15512 Load Tested</span>
-                </span>
-              </div>
-            </div>
-
-            <div className="lg:col-span-6 flex">
-              <div className="w-full h-full min-h-[360px] sm:min-h-[420px] lg:min-h-[470px] bg-transparent relative flex flex-col justify-center">
-                <InteractiveProcessTimeline
-                  variant="hero"
-                  language={language}
-                  heroBadgeLocation={hero.heroBadgeLocation}
-                  heroBadgeIso={hero.heroBadgeIso}
-                  onNavigate={onNavigate}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Quantitative Trust Strip */}
-          <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Quantitative Trust Strip */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="min-w-0 p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)]/95 shadow-2xs">
               <div className="text-xs text-[var(--text-secondary)]">Delivered Track Record</div>
               <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)]">
@@ -200,7 +131,6 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
               </div>
               <div className="mt-1 text-xs text-[var(--text-secondary)]">{factoryLiveStats.monthlyCapacityTons}</div>
             </div>
-          </div>
         </div>
       </section>
 
@@ -223,6 +153,13 @@ export const PublicHome: React.FC<PublicHomeProps> = ({
         onNavigate={onNavigate}
         onChangeCurrency={onChangeCurrency}
         onToggleUnits={onToggleUnits}
+      />
+
+      {/* Interactive Safe Working Load (SWL) Calculator for Uprights & Beams */}
+      <SafeWorkingLoadCalculator
+        embedded
+        language={language}
+        onNavigate={onNavigate}
       />
 
       {/* MinMax Family Leadership — Single Commander Dynamic Section */}

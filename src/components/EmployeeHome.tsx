@@ -54,20 +54,98 @@ interface EmployeeHomeProps {
   onOpenNewRequest: () => void;
 }
 
+function useCountUp(target: number, durationMs = 760): number {
+  const safeTarget = Number.isFinite(target) ? target : 0;
+  const [display, setDisplay] = useState<number>(() => {
+    if (typeof window === 'undefined') return safeTarget;
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? safeTarget : 0;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      setDisplay(safeTarget);
+      return;
+    }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setDisplay(safeTarget);
+      return;
+    }
+    let rafId = 0;
+    const startVal = display === safeTarget ? 0 : display;
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const next = startVal + (safeTarget - startVal) * eased;
+      setDisplay(next);
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(step);
+      } else {
+        setDisplay(safeTarget);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+    // Intentionally depend on safeTarget and durationMs only to animate toward new values smoothly
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [safeTarget, durationMs]);
+
+  return display;
+}
+
+const AnimatedMoney: React.FC<{ amountBdt: number; currency: CurrencyCode }> = ({
+  amountBdt,
+  currency,
+}) => {
+  const val = useCountUp(amountBdt, 820);
+  return <>{formatMoney(val, currency)}</>;
+};
+
+const AnimatedInt: React.FC<{ value: number; durationMs?: number }> = ({
+  value,
+  durationMs = 680,
+}) => {
+  const val = useCountUp(value, durationMs);
+  return <>{Math.round(val)}</>;
+};
+
 const ProgressRing: React.FC<{
   percent: number;
   label: string;
-  valueText: string;
+  valueText?: string;
+  countTarget?: number;
+  countSuffix?: string;
   subtitle: string;
   colorVar?: string;
-}> = ({ percent, label, valueText, subtitle, colorVar = 'var(--brand-primary)' }) => {
+  delayMs?: number;
+}> = ({
+  percent,
+  label,
+  valueText,
+  countTarget,
+  countSuffix = '',
+  subtitle,
+  colorVar = 'var(--brand-primary)',
+  delayMs = 0,
+}) => {
   const clamped = Math.max(0, Math.min(100, percent));
+  const animatedPct = useCountUp(clamped, 860);
+  const animatedCount = useCountUp(countTarget ?? clamped, 860);
   const r = 28;
   const c = 2 * Math.PI * r;
-  const offset = c - (clamped / 100) * c;
+  const offset = c - (Math.max(0, Math.min(100, animatedPct)) / 100) * c;
+  const displayedLabel =
+    typeof countTarget === 'number'
+      ? `${Math.round(animatedCount)}${countSuffix}`
+      : valueText ?? `${Math.round(animatedPct)}%`;
 
   return (
-    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 flex items-center gap-4 transition-transform duration-200 hover:-translate-y-0.5">
+    <div
+      className="mm-metric-spring rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-6 flex items-center gap-4"
+      style={{ '--mm-spring-delay': `${delayMs}ms` } as React.CSSProperties}
+    >
       <div className="relative w-16 h-16 shrink-0">
         <svg viewBox="0 0 72 72" className="w-16 h-16 -rotate-90" aria-hidden="true">
           <circle
@@ -88,11 +166,10 @@ const ProgressRing: React.FC<{
             strokeLinecap="round"
             strokeDasharray={c}
             strokeDashoffset={offset}
-            className="transition-all duration-500 ease-out"
           />
         </svg>
         <div className="absolute inset-0 flex items-center justify-center text-xs font-mono font-bold tabular-nums text-[var(--text-primary)]">
-          {valueText}
+          {displayedLabel}
         </div>
       </div>
       <div className="min-w-0">
@@ -732,10 +809,12 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
             valueText="0/3"
             label={isBn ? 'রিভিশন নীতি সুরক্ষা' : 'Free Revision Policy'}
             subtitle={isBn ? 'প্রতি RDR এ সর্বোচ্চ ৩টি ফ্রি রিভিশন' : 'MAX_FREE_REVISIONS = 3 enforced'}
+            delayMs={0}
           />
           <ProgressRing
             percent={qcPassPct}
-            valueText={`${qcPassPct}%`}
+            countTarget={qcPassPct}
+            countSuffix="%"
             label={isBn ? 'QC প্রস্তুতি' : 'QC Readiness'}
             subtitle={
               totalQcCount === 0
@@ -745,10 +824,12 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
                 : `${totalQcCount - openQcCount} of ${totalQcCount} passed`
             }
             colorVar="#10b981"
+            delayMs={70}
           />
           <ProgressRing
             percent={monthlyProgressPct}
-            valueText={`${monthlyProgressPct}%`}
+            countTarget={monthlyProgressPct}
+            countSuffix="%"
             label={isBn ? 'মাসিক অগ্রগতি' : 'Monthly Progress'}
             subtitle={
               requests.length === 0 && (productionOrders || []).length === 0
@@ -758,6 +839,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
                 : `${resolvedRequests + completedProductionCount} completed items`
             }
             colorVar="#f59e0b"
+            delayMs={140}
           />
         </div>
 
@@ -809,13 +891,16 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
 
           {/* Responsive Bento KPI Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2">
+            <div
+              className="mm-metric-spring bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2"
+              style={{ '--mm-spring-delay': '40ms' } as React.CSSProperties}
+            >
               <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>{isBn ? 'মোট HQ ব্যালেন্স' : 'Total HQ Balance'}</span>
                 <Building2 className="w-4 h-4 text-[var(--brand-bright)] shrink-0" />
               </div>
               <div className="text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)] truncate">
-                {formatMoney(totalHqBalance, currency)}
+                <AnimatedMoney amountBdt={totalHqBalance} currency={currency} />
               </div>
               <span className="text-[11px] text-[var(--text-secondary)]">
                 {financeAccounts.length === 0
@@ -826,42 +911,51 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
               </span>
             </div>
 
-            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2">
+            <div
+              className="mm-metric-spring bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2"
+              style={{ '--mm-spring-delay': '100ms' } as React.CSSProperties}
+            >
               <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>{isBn ? 'মোট কারখানা ব্যালেন্স' : 'Total Factory Balance'}</span>
                 <Factory className="w-4 h-4 text-[var(--brand-bright)] shrink-0" />
               </div>
               <div className="text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)] truncate">
-                {formatMoney(totalFactoryBalance, currency)}
+                <AnimatedMoney amountBdt={totalFactoryBalance} currency={currency} />
               </div>
               <span className="text-[11px] text-[var(--text-secondary)]">
                 {isBn ? 'গাজীপুর প্ল্যান্ট পেটি ক্যাশ' : 'Gazipur Plant Petty Cash'}
               </span>
             </div>
 
-            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2">
+            <div
+              className="mm-metric-spring bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2"
+              style={{ '--mm-spring-delay': '160ms' } as React.CSSProperties}
+            >
               <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>{isBn ? 'সমন্বিত নিট অবস্থান' : 'Consolidated Net Position'}</span>
                 <Wallet className="w-4 h-4 text-emerald-500 shrink-0" />
               </div>
               <div className="text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 truncate">
-                {formatMoney(consolidatedNet, currency)}
+                <AnimatedMoney amountBdt={consolidatedNet} currency={currency} />
               </div>
               <span className="text-[11px] text-[var(--text-secondary)]">
                 {isBn ? 'HQ ও কারখানা সম্মিলিত' : 'HQ + Factory Combined'}
               </span>
             </div>
 
-            <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2">
+            <div
+              className="mm-metric-spring bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-6 rounded-2xl flex flex-col justify-between gap-2"
+              style={{ '--mm-spring-delay': '220ms' } as React.CSSProperties}
+            >
               <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>{isBn ? 'সক্রিয় RDR ও জবস' : 'Active RDR & Jobs'}</span>
                 <TrendingUp className="w-4 h-4 text-amber-500 shrink-0" />
               </div>
               <div className="text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)]">
-                {activeProductionCount} {isBn ? 'জব' : 'Jobs'}
+                <AnimatedInt value={activeProductionCount} /> {isBn ? 'জব' : 'Jobs'}
               </div>
               <span className="text-[11px] text-[var(--text-secondary)]">
-                {openQcCount} QC alerts · {activeLeadsCount} leads
+                <AnimatedInt value={openQcCount} /> QC alerts · <AnimatedInt value={activeLeadsCount} /> leads
               </span>
             </div>
           </div>
@@ -1033,14 +1127,15 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('requests')}
-            className="text-left p-6 rounded-2xl transition-all duration-200 hover:-translate-y-0.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+            className="mm-metric-spring text-left p-6 rounded-2xl border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+            style={{ '--mm-spring-delay': '40ms' } as React.CSSProperties}
           >
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>{isBn ? 'আমার অনুমোদন অপেক্ষমাণ' : 'Pending My Approval'}</span>
               <Clock className="w-4 h-4 text-[var(--brand-bright)]" aria-hidden="true" />
             </div>
             <div className="mt-2 text-3xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
-              {pendingMyApproval.length}
+              <AnimatedInt value={pendingMyApproval.length} />
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
               {isBn ? 'ইনবক্স খুলুন' : 'Open approval inbox'}
@@ -1050,29 +1145,33 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('requests')}
-            className="text-left p-6 rounded-2xl transition-all duration-200 hover:-translate-y-0.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+            className="mm-metric-spring text-left p-6 rounded-2xl border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+            style={{ '--mm-spring-delay': '100ms' } as React.CSSProperties}
           >
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>{isBn ? 'আমার সক্রিয় আবেদন' : 'My Active Requests'}</span>
               <CheckCircle2 className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
             </div>
             <div className="mt-2 text-3xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
-              {myPendingSubmitted.length} / {mySubmitted.length}
+              <AnimatedInt value={myPendingSubmitted.length} /> / <AnimatedInt value={mySubmitted.length} />
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
-              {unreadNotifs.length} {isBn ? 'টি অপঠিত বিজ্ঞপ্তি' : 'unread notifications'}
+              <AnimatedInt value={unreadNotifs.length} /> {isBn ? 'টি অপঠিত বিজ্ঞপ্তি' : 'unread notifications'}
             </div>
           </button>
 
-          <div className="p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+          <div
+            className="mm-metric-spring p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]"
+            style={{ '--mm-spring-delay': '160ms' } as React.CSSProperties}
+          >
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>{isBn ? 'ছুটির ব্যালেন্স ও KPI' : 'Leave Balance & KPI'}</span>
               <span className="font-mono text-emerald-600 dark:text-emerald-400">
-                KPI {viewer.kpiScore}%
+                KPI <AnimatedInt value={viewer.kpiScore} />%
               </span>
             </div>
             <div className="mt-2 text-3xl font-mono font-semibold tabular-nums text-[var(--text-primary)]">
-              {viewer.leaveBalanceDays} {isBn ? 'দিন' : 'Days'}
+              <AnimatedInt value={viewer.leaveBalanceDays} /> {isBn ? 'দিন' : 'Days'}
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
               {viewer.onLeave
@@ -1088,7 +1187,8 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('reports')}
-            className="text-left p-6 rounded-2xl transition-all duration-200 hover:-translate-y-0.5 border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+            className="mm-metric-spring text-left p-6 rounded-2xl border border-[var(--border-subtle)] hover:border-[var(--brand-primary)] bg-[var(--surface-card)]"
+            style={{ '--mm-spring-delay': '220ms' } as React.CSSProperties}
           >
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
               <span>{isBn ? 'রিপোর্ট ও বিশ্লেষণ' : 'Reports & Analytics'}</span>

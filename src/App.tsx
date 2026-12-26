@@ -94,6 +94,11 @@ const PublicConfigurator = lazy(() =>
 const PublicLayoutPlanner = lazy(() =>
   import('./components/public/PublicTools').then((m) => ({ default: m.PublicLayoutPlanner }))
 );
+const SafeWorkingLoadCalculator = lazy(() =>
+  import('./components/public/SafeWorkingLoadCalculator').then((m) => ({
+    default: m.SafeWorkingLoadCalculator,
+  }))
+);
 const PublicQuoteTracker = lazy(() =>
   import('./components/public/PublicTools').then((m) => ({ default: m.PublicQuoteTracker }))
 );
@@ -751,19 +756,26 @@ export default function App() {
       );
     } else if (publicPath === '/configurator') {
       pageNode = (
-        <PublicConfigurator
-          siteData={siteData}
-          language={language}
-          currency={currency}
-          dimUnit={dimUnit}
-          weightUnit={weightUnit}
-          onNavigate={navigatePublic}
-          onChangeCurrency={setCurrency}
-          onToggleUnits={() => {
-            setDimUnit((u) => (u === 'mm' ? 'in' : 'mm'));
-            setWeightUnit((u) => (u === 'kg' ? 'lb' : 'kg'));
-          }}
-        />
+        <>
+          <PublicConfigurator
+            siteData={siteData}
+            language={language}
+            currency={currency}
+            dimUnit={dimUnit}
+            weightUnit={weightUnit}
+            onNavigate={navigatePublic}
+            onChangeCurrency={setCurrency}
+            onToggleUnits={() => {
+              setDimUnit((u) => (u === 'mm' ? 'in' : 'mm'));
+              setWeightUnit((u) => (u === 'kg' ? 'lb' : 'kg'));
+            }}
+          />
+          <SafeWorkingLoadCalculator
+            embedded
+            language={language}
+            onNavigate={navigatePublic}
+          />
+        </>
       );
     } else if (publicPath === '/layout-planner') {
       pageNode = (

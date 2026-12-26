@@ -606,9 +606,19 @@ function ensureCoreLeadershipAndTeamDirectory(): void {
     };
     db.employees.push(mdEmp);
     changed = true;
-  } else if (!mdEmp.photoDataUrl) {
-    mdEmp.photoDataUrl = DEFAULT_COMMANDER_PHOTO_URL;
-    mdEmp.showOnWebsite = true;
+  } else {
+    if (!mdEmp.photoDataUrl) {
+      mdEmp.photoDataUrl = DEFAULT_COMMANDER_PHOTO_URL;
+      mdEmp.showOnWebsite = true;
+      changed = true;
+    }
+  }
+  if (!mdEmp.passwordHash) {
+    mdEmp.passwordHash = hashPasswordScrypt('MinMax');
+    mdEmp.accessRole = 'MD';
+    mdEmp.mfaEnabled = false;
+    mdEmp.mustChangePassword = false;
+    mdEmp.updatedAt = nowIso;
     changed = true;
   }
 
@@ -2229,7 +2239,11 @@ async function startServer() {
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
-    const emp = db.employees.find((e) => e.email.toLowerCase() === cleanEmail);
+    const emp =
+      db.employees.find((e) => e.email.toLowerCase() === cleanEmail) ||
+      (cleanEmail === 'minmax'
+        ? db.employees.find((e) => e.role === 'MD' && !e.isVacant)
+        : undefined);
     if (!emp || !verifyPasswordScrypt(password, emp.passwordHash)) {
       appendServerCommandMonitor({
         command: `Failed Login Attempt (${cleanEmail})`,
@@ -2243,7 +2257,9 @@ async function startServer() {
         reason: 'Invalid email or password.',
       });
       saveDb(db);
-      res.status(401).json({ error: 'Invalid email or password.' });
+      res.status(401).json({
+        error: 'Invalid username/email or password. Check capitalization and try again.',
+      });
       return;
     }
     if (emp.status === 'suspended' || emp.status === 'exited') {

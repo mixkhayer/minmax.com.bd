@@ -725,11 +725,13 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
               <div className="flex items-start gap-3">
                 <button
                   type="button"
+                  data-testid="production-qr-badge"
                   onClick={() => setLabelOrder(order)}
                   title="Open printable work-order QR traveler"
-                  className="shrink-0"
+                  className="mm-qr-scan-badge shrink-0 cursor-pointer"
                 >
-                  <QrCodeDisplay value={payloadStr} size={64} />
+                  <QrCodeDisplay value={payloadStr} size={64} className="block" />
+                  <span className="mm-qr-laser-line" aria-hidden="true" />
                 </button>
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   CheckCircle2,
   Copy,
@@ -225,16 +226,37 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    const trimmedUser = email.trim();
+    if (!trimmedUser || !password) {
+      setError(
+        isBn
+          ? 'অনুগ্রহ করে ইউজারনেম/ইমেইল এবং পাসওয়ার্ড উভয়ই লিখুন।'
+          : 'Please enter both your username/email and password.'
+      );
+      return;
+    }
     setLoading(true);
     try {
-      const payload = await storageService.login(email, password, mfaRequired ? mfaCode : undefined);
+      const payload = await storageService.login(
+        trimmedUser,
+        password,
+        mfaRequired ? mfaCode : undefined
+      );
       onAuthenticated(payload);
     } catch (err: any) {
       const msg = err?.message || 'Sign-in failed.';
       if (/authenticator|6-digit/i.test(msg)) {
         setMfaRequired(true);
+        setError(msg);
+      } else if (/invalid|unauthorized|password|401/i.test(msg)) {
+        setError(
+          isBn
+            ? 'লগইন ব্যর্থ হয়েছে: ইউজারনেম/ইমেইল অথবা পাসওয়ার্ড সঠিক নয় (বড়/ছোট হাতের অক্ষর যাচাই করুন)।'
+            : 'Sign-in failed: Username/email or password did not match. Password is case-sensitive — please check and try again.'
+        );
+      } else {
+        setError(msg);
       }
-      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -558,9 +580,16 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
             {error && (
               <div
                 role="alert"
-                className="p-3 rounded-xl border border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300 text-xs"
+                data-testid="erp-login-error"
+                className="p-3.5 rounded-xl border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 text-xs flex items-start gap-2.5"
               >
-                {error}
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-semibold">
+                    {isBn ? 'প্রবেশ করা যায়নি' : 'Unable to Sign In'}
+                  </div>
+                  <div className="leading-relaxed opacity-95">{error}</div>
+                </div>
               </div>
             )}
 
@@ -688,7 +717,7 @@ export const ErpLogin: React.FC<ErpLoginProps> = ({
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@minmaxrack.com"
+                    placeholder="minmax or md@minmaxbd.net"
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-primary)]"
                   />
                 </label>
