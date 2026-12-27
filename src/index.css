@@ -1842,4 +1842,171 @@ html:not(.dark):not([data-theme="dark"]) .mm-fh-stage-visual svg [fill="rgba(78,
   transition: d 180ms ease-out, stroke 200ms ease;
 }
 
+@keyframes mm-swl-card-spring {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+  58% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mm-swl-spring-pending {
+  opacity: 0;
+  transform: translateY(16px) scale(0.97);
+}
+
+.mm-swl-spring-in {
+  animation: mm-swl-card-spring 500ms cubic-bezier(0.22, 1, 0.36, 1) var(--mm-swl-delay, 0ms) both;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1.25, 0.36, 1),
+    box-shadow 220ms ease,
+    border-color 220ms ease;
+  will-change: transform, opacity;
+}
+
+.mm-swl-spring-in:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -14px rgba(40, 42, 117, 0.24);
+}
+
+.dark .mm-swl-spring-in:hover {
+  box-shadow: 0 12px 26px -14px rgba(0, 0, 0, 0.5);
+}
+
+.mm-swl-delay-0 { --mm-swl-delay: 0ms; }
+.mm-swl-delay-1 { --mm-swl-delay: 50ms; }
+.mm-swl-delay-2 { --mm-swl-delay: 100ms; }
+.mm-swl-delay-3 { --mm-swl-delay: 140ms; }
+.mm-swl-delay-4 { --mm-swl-delay: 180ms; }
+.mm-swl-delay-5 { --mm-swl-delay: 220ms; }
+.mm-swl-delay-6 { --mm-swl-delay: 260ms; }
+
+@keyframes mm-formula-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.975);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.004);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mm-formula-popover {
+  transform-origin: center;
+  animation: mm-formula-pop 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-swl-spring-pending,
+  .mm-swl-spring-in,
+  .mm-formula-popover,
+  .mm-cfg-step,
+  .mm-cfg-card-active,
+  .mm-cfg-option-row {
+    opacity: 1 !important;
+    animation: none !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+/* ==========================================================================
+   Interactive Rack Configurator — Step Highlights & Tactile Spring States
+   ========================================================================== */
+.mm-cfg-step {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1.25, 0.36, 1),
+    border-color 220ms ease,
+    background-color 220ms ease,
+    box-shadow 220ms ease,
+    color 200ms ease;
+}
+
+.mm-cfg-step:hover {
+  transform: translateY(-1.5px);
+}
+
+.mm-cfg-step-active {
+  border-color: var(--brand-interactive) !important;
+  background-color: var(--brand-tint) !important;
+  box-shadow: 0 8px 20px -12px rgba(40, 42, 117, 0.35);
+}
+
+.dark .mm-cfg-step-active {
+  box-shadow: 0 10px 22px -12px rgba(156, 217, 231, 0.22);
+}
+
+@keyframes mm-cfg-step-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(55, 95, 156, 0.38);
+  }
+  55% {
+    box-shadow: 0 0 0 5px rgba(55, 95, 156, 0.14);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(55, 95, 156, 0);
+  }
+}
+
+.mm-cfg-card-active {
+  border-color: var(--brand-interactive) !important;
+  animation: mm-cfg-step-pulse 680ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+@keyframes mm-cfg-option-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(55, 95, 156, 0.34);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(55, 95, 156, 0.14);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(55, 95, 156, 0);
+  }
+}
+
+.mm-cfg-option-row {
+  transition:
+    border-color 220ms ease,
+    background-color 220ms ease,
+    box-shadow 240ms ease,
+    transform 280ms cubic-bezier(0.22, 1.38, 0.36, 1);
+  will-change: transform;
+}
+
+.mm-cfg-option-row:hover {
+  transform: translateY(-2px) scale(1.01);
+  border-color: var(--brand-interactive);
+  box-shadow: 0 10px 22px -14px rgba(40, 42, 117, 0.32);
+}
+
+.dark .mm-cfg-option-row:hover {
+  box-shadow: 0 12px 24px -14px rgba(156, 217, 231, 0.24);
+}
+
+.mm-cfg-option-row[data-active="true"],
+.mm-cfg-option-row:focus-within {
+  border-color: var(--brand-interactive);
+  animation: mm-cfg-option-pulse 1.4s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.mm-cfg-option-row:active {
+  transform: translateY(0) scale(0.992);
+  animation: mm-cfg-option-pulse 520ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+
+
 

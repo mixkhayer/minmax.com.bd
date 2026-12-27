@@ -1,9 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calculator,
+  Check,
   CheckCircle2,
   Copy,
+  FileDown,
+  Loader2,
   Printer,
   Ruler,
   SearchCheck,
@@ -27,6 +30,7 @@ import {
 import { formatDateDDMMYYYY, formatLength, formatMass, formatMoneyLocalized } from '../../core/locale';
 import { storageService } from '../../services/storageService';
 import { RackConfigPrintSheet } from './RackConfigPrintSheet';
+import { downloadRackSpecPdf } from '../../lib/rackSpecPdfExport';
 
 interface ToolsCommonProps {
   siteData: PublicSitePayload;
@@ -61,6 +65,50 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
   const [uprightHeightMm, setUprightHeightMm] = useState<number>(Number(params.get('h')) || 6000);
   const [loadPerLevelKg, setLoadPerLevelKg] = useState<number>(Number(params.get('load')) || 2000);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
+  const [visitedSteps, setVisitedSteps] = useState<Record<number, boolean>>({ 1: true });
+  const [pdfStatus, setPdfStatus] = useState<'idle' | 'generating' | 'done' | 'error'>('idle');
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [configVisible, setConfigVisible] = useState<boolean>(
+    () => !embedded || typeof IntersectionObserver === 'undefined'
+  );
+  const sectionRef = useRef<HTMLElement>(null);
+  const step1Ref = useRef<HTMLDivElement>(null);
+  const step2Ref = useRef<HTMLDivElement>(null);
+  const step3Ref = useRef<HTMLDivElement>(null);
+  const step4Ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (configVisible || typeof IntersectionObserver === 'undefined') return;
+    const node = sectionRef.current;
+    if (!node) {
+      setConfigVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setConfigVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.08 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [configVisible]);
+
+  const springBase = configVisible ? 'mm-swl-spring-in' : 'mm-swl-spring-pending';
+
+  function activateStep(step: 1 | 2 | 3 | 4, scroll = false) {
+    setActiveStep(step);
+    setVisitedSteps((prev) => (prev[step] ? prev : { ...prev, [step]: true }));
+    if (scroll) {
+      const targetRef =
+        step === 1 ? step1Ref : step === 2 ? step2Ref : step === 3 ? step3Ref : step4Ref;
+      targetRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
 
   const [leadForm, setLeadForm] = useState({
     name: '',
@@ -122,6 +170,33 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
     setTimeout(cleanup, 15000);
   }
 
+  async function handleDownloadPdfSpec() {
+    setPdfStatus('generating');
+    setPdfError(null);
+    try {
+      await downloadRackSpecPdf({
+        company: siteData.companyProfile,
+        family,
+        bays,
+        levels,
+        bayWidthMm,
+        depthMm,
+        uprightHeightMm,
+        loadPerLevelKg,
+        output,
+        currency,
+        dimUnit,
+        weightUnit,
+        shareUrl,
+      });
+      setPdfStatus('done');
+      setTimeout(() => setPdfStatus('idle'), 3000);
+    } catch (err) {
+      setPdfError((err as Error)?.message || 'Could not generate PDF specification.');
+      setPdfStatus('error');
+    }
+  }
+
   async function handleSubmitConfigLead(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
@@ -160,14 +235,19 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
   const levelStep = Math.floor((baseLineY - topY) / levels);
 
   const outerClass = embedded
-    ? 'border-t border-[var(--border-subtle)] bg-[var(--surface-card)]/40 py-14'
-    : '';
+    ? 'border-t border-[var(--border-subtle)] bg-[var(--surface-card)]/40 py-14 scroll-mt-20'
+    : 'scroll-mt-20';
   const innerClass = embedded
     ? 'max-w-7xl mx-auto px-4 sm:px-6 space-y-8'
     : 'max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8';
 
   return (
-    <section id={embedded ? 'home-rack-configurator' : undefined} className={outerClass}>
+    <section
+      ref={sectionRef}
+      id={embedded ? 'home-rack-configurator' : undefined}
+      data-testid="rack-configurator-section"
+      className={outerClass}
+    >
       <div className={innerClass}>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-5">
           <div>
@@ -188,7 +268,7 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
               Configure bay span, levels, height, and pallet load. Outputs are preliminary sizing estimates pending Gazipur Engineering check.
             </p>
           </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center md:justify-end gap-2 shrink-0">
           {onChangeCurrency && (
             <select
               aria-label="Configurator currency"
@@ -230,20 +310,191 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
             <Printer className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Print Summary</span>
           </button>
+          <button
+            type="button"
+            data-testid="configurator-pdf-btn"
+            disabled={pdfStatus === 'generating'}
+            onClick={handleDownloadPdfSpec}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-70"
+          >
+            {pdfStatus === 'generating' ? (
+              <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" aria-hidden="true" />
+            ) : pdfStatus === 'done' ? (
+              <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <FileDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>
+              {pdfStatus === 'generating'
+                ? language === 'bn' ? 'PDF তৈরি হচ্ছে...' : 'Generating PDF...'
+                : pdfStatus === 'done'
+                ? language === 'bn' ? 'PDF ডাউনলোড হয়েছে' : 'PDF Downloaded'
+                : language === 'bn' ? 'PDF স্পেক ডাউনলোড' : 'Download PDF Spec'}
+            </span>
+          </button>
         </div>
       </div>
 
+      {pdfError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300"
+        >
+          {pdfError}
+        </div>
+      )}
+
+      {/* Interactive 4-Step Engineering Workflow Indicator */}
+      <nav
+        aria-label="Rack configurator steps"
+        data-testid="configurator-step-rail"
+        className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 ${springBase} mm-swl-delay-0`}
+      >
+        {(
+          [
+            {
+              step: 1 as const,
+              num: '01',
+              title: language === 'bn' ? 'কাঠামো প্যারামিটার' : 'Parameters',
+              meta: `${bays}B × ${levels}L · ${loadPerLevelKg} kg`,
+              done: Boolean(visitedSteps[1]),
+            },
+            {
+              step: 2 as const,
+              num: '02',
+              title: language === 'bn' ? 'ফ্রন্ট এলিভেশন' : 'Elevation',
+              meta: `${formatLength(output.totalLengthMm, dimUnit)} run`,
+              done: Boolean(visitedSteps[2]),
+            },
+            {
+              step: 3 as const,
+              num: '03',
+              title: language === 'bn' ? 'অটোমেটেড বিওএম' : 'BOM Schedule',
+              meta: `${output.bom.uprightFrames} frames · ${output.bom.pairOfBeams} prs`,
+              done: Boolean(visitedSteps[3]),
+            },
+            {
+              step: 4 as const,
+              num: '04',
+              title: language === 'bn' ? 'ইঞ্জিনিয়ারিং কোটেশন' : 'Formal Quote',
+              meta: submittedLead ? `Ref: ${submittedLead}` : language === 'bn' ? 'CRM-এ পাঠান' : 'Submit to CRM',
+              done: Boolean(submittedLead),
+            },
+          ]
+        ).map((item) => {
+          const isActive = activeStep === item.step;
+          return (
+            <button
+              key={item.step}
+              type="button"
+              data-testid={`configurator-step-${item.step}`}
+              data-active={isActive ? 'true' : 'false'}
+              aria-current={isActive ? 'step' : undefined}
+              onClick={() => activateStep(item.step, true)}
+              className={`mm-cfg-step flex items-center gap-2.5 px-3 py-2.5 rounded-lg border text-left cursor-pointer ${
+                isActive
+                  ? 'mm-cfg-step-active text-[var(--brand-interactive)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:border-[var(--brand-interactive)]/60'
+              }`}
+            >
+              <span
+                className={`w-6 h-6 rounded-full inline-flex items-center justify-center font-mono text-[10px] font-bold shrink-0 border ${
+                  item.done && item.step === 4
+                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : isActive
+                    ? 'border-[var(--brand-interactive)] bg-[var(--brand-primary)] text-white'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.done && item.step === 4 ? (
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  item.num
+                )}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold truncate text-[var(--text-primary)]">
+                  {item.title}
+                </span>
+                <span className="block text-[10px] font-mono tabular-nums truncate text-[var(--text-secondary)]">
+                  {item.meta}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left Controls */}
-        <div className="lg:col-span-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
-          <h2 className="text-sm font-display font-bold">1. Structural Parameters</h2>
+        <div
+          ref={step1Ref}
+          data-testid="configurator-panel-1"
+          onFocusCapture={() => activateStep(1)}
+          onMouseEnter={() => {
+            if (activeStep !== 4) setVisitedSteps((p) => (p[1] ? p : { ...p, 1: true }));
+          }}
+          className={`lg:col-span-5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 ${springBase} mm-swl-delay-1 ${
+            activeStep === 1 ? 'mm-cfg-card-active' : ''
+          }`}
+        >
+          <h2 className="text-sm font-display font-bold flex items-center justify-between gap-2">
+            <span>1. Structural Parameters</span>
+            <span className="font-mono text-[10px] text-[var(--brand-interactive)]">
+              {activeStep === 1 ? 'Active' : 'Step 01'}
+            </span>
+          </h2>
 
-          <label className="block text-xs space-y-1">
-            <span className="font-medium text-zinc-600 dark:text-zinc-300">Rack Family</span>
+          <div
+            data-active={activeStep === 1 ? 'true' : 'false'}
+            className="mm-cfg-option-row rounded-lg border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/70 dark:bg-zinc-900/50 p-2.5 text-xs space-y-1.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="cfg-rack-family"
+                className="font-medium text-zinc-600 dark:text-zinc-300"
+              >
+                Rack Family
+              </label>
+              <button
+                type="button"
+                data-testid="cfg-row-pdf-btn"
+                disabled={pdfStatus === 'generating'}
+                onClick={() => {
+                  activateStep(1);
+                  handleDownloadPdfSpec();
+                }}
+                title={
+                  language === 'bn'
+                    ? 'এই কনফিগারেশনের PDF স্পেক ডাউনলোড করুন'
+                    : 'Download PDF specification for this rack configuration'
+                }
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-interactive)] hover:bg-[var(--brand-tint)] text-[10.5px] font-mono font-semibold text-[var(--brand-interactive)] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-65"
+              >
+                {pdfStatus === 'generating' ? (
+                  <Loader2 className="w-3 h-3 shrink-0 animate-spin" aria-hidden="true" />
+                ) : pdfStatus === 'done' ? (
+                  <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                ) : (
+                  <FileDown className="w-3 h-3 shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {pdfStatus === 'generating'
+                    ? 'PDF...'
+                    : pdfStatus === 'done'
+                    ? 'Saved'
+                    : 'PDF Spec'}
+                </span>
+              </button>
+            </div>
             <select
+              id="cfg-rack-family"
               value={family}
-              onChange={(e) => setFamily(e.target.value as RackFamilyOption)}
-              className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900"
+              onChange={(e) => {
+                setFamily(e.target.value as RackFamilyOption);
+                activateStep(1);
+              }}
+              className="w-full px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
             >
               <option value="selective-pallet">Selective Heavy Duty Pallet Rack</option>
               <option value="double-deep-pallet">Double-Deep Pallet Rack</option>
@@ -251,7 +502,7 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
               <option value="longspan-shelving">Longspan Carton Shelving</option>
               <option value="mezzanine-platform">Multi-Tier Mezzanine System</option>
             </select>
-          </label>
+          </div>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <label className="space-y-1">
@@ -343,7 +594,15 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
 
         {/* Right Live SVG + BOM */}
         <div className="lg:col-span-7 space-y-5">
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5">
+          <div
+            ref={step2Ref}
+            data-testid="configurator-panel-2"
+            onClick={() => activateStep(2)}
+            onMouseEnter={() => setVisitedSteps((p) => (p[2] ? p : { ...p, 2: true }))}
+            className={`rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 ${springBase} mm-swl-delay-2 ${
+              activeStep === 2 ? 'mm-cfg-card-active' : ''
+            }`}
+          >
             <div className="flex items-center justify-between text-xs pb-3 border-b border-zinc-200 dark:border-zinc-800">
               <span className="font-semibold">2. Live Scaled Front Elevation</span>
               <span className="font-mono text-zinc-500">
@@ -414,25 +673,25 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
 
           {/* Metrics & BOM Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+            <div className={`p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] ${springBase} mm-swl-delay-3`}>
               <div className="text-[11px] text-zinc-500">Total Load Capacity</div>
               <div className="text-lg font-mono font-bold tabular-nums mt-0.5">
                 {formatMass(output.totalLoadCapacityKg, weightUnit)}
               </div>
             </div>
-            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+            <div className={`p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] ${springBase} mm-swl-delay-3`}>
               <div className="text-[11px] text-zinc-500">Pallet Positions</div>
               <div className="text-lg font-mono font-bold tabular-nums mt-0.5">
                 {output.estimatedPalletPositions}
               </div>
             </div>
-            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+            <div className={`p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] ${springBase} mm-swl-delay-4`}>
               <div className="text-[11px] text-zinc-500">Est. Steel Weight</div>
               <div className="text-lg font-mono font-bold tabular-nums mt-0.5">
                 {formatMass(output.estimatedSteelWeightKg, weightUnit)}
               </div>
             </div>
-            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+            <div className={`p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] ${springBase} mm-swl-delay-4`}>
               <div className="text-[11px] text-zinc-500">Indicative Band (Verify)</div>
               <div className="text-sm font-mono font-bold tabular-nums mt-1 text-[var(--brand-interactive)]">
                 {formatMoneyLocalized(output.estimatedPriceMinBdt, currency, language)} –{' '}
@@ -442,8 +701,21 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
           </div>
 
           {/* BOM Breakdown */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5">
-            <h2 className="text-sm font-display font-bold mb-3">3. Automated Bill of Materials (BOM)</h2>
+          <div
+            ref={step3Ref}
+            data-testid="configurator-panel-3"
+            onClick={() => activateStep(3)}
+            onMouseEnter={() => setVisitedSteps((p) => (p[3] ? p : { ...p, 3: true }))}
+            className={`rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 ${springBase} mm-swl-delay-5 ${
+              activeStep === 3 ? 'mm-cfg-card-active' : ''
+            }`}
+          >
+            <h2 className="text-sm font-display font-bold mb-3 flex items-center justify-between gap-2">
+              <span>3. Automated Bill of Materials (BOM)</span>
+              <span className="font-mono text-[10px] text-[var(--brand-interactive)]">
+                {activeStep === 3 ? 'Active' : 'Step 03'}
+              </span>
+            </h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
               <div>Upright Frames: <strong className="font-mono">{output.bom.uprightFrames}</strong></div>
               <div>Beam Pairs: <strong className="font-mono">{output.bom.pairOfBeams}</strong></div>
@@ -455,8 +727,21 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
           </div>
 
           {/* Request Formal Quote Form */}
-          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4">
-            <h2 className="text-sm font-display font-bold">4. Send This Configuration to MinMax Engineering (CRM)</h2>
+          <div
+            ref={step4Ref}
+            data-testid="configurator-panel-4"
+            onFocusCapture={() => activateStep(4)}
+            onClick={() => activateStep(4)}
+            className={`rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-4 ${springBase} mm-swl-delay-6 ${
+              activeStep === 4 ? 'mm-cfg-card-active' : ''
+            }`}
+          >
+            <h2 className="text-sm font-display font-bold flex items-center justify-between gap-2">
+              <span>4. Send This Configuration to MinMax Engineering (CRM)</span>
+              <span className="font-mono text-[10px] text-[var(--brand-interactive)]">
+                {submittedLead ? 'Completed' : activeStep === 4 ? 'Active' : 'Step 04'}
+              </span>
+            </h2>
 
             {submittedLead ? (
               <div className="p-4 rounded border border-emerald-500/40 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">

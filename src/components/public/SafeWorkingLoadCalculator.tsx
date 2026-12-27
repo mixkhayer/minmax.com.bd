@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -56,7 +56,32 @@ export const SafeWorkingLoadCalculator: React.FC<SafeWorkingLoadCalculatorProps>
   const isBn = language === 'bn';
   const [input, setInput] = useState<SwlCalculatorInput>(SWL_PRESETS[0].input);
   const [activePresetId, setActivePresetId] = useState<string>(SWL_PRESETS[0].id);
+  const [metricsVisible, setMetricsVisible] = useState<boolean>(
+    () => !embedded || typeof IntersectionObserver === 'undefined'
+  );
+  const metricsAnchorRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (metricsVisible || typeof IntersectionObserver === 'undefined') return;
+    const node = metricsAnchorRef.current;
+    if (!node) {
+      setMetricsVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setMetricsVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.12 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [metricsVisible]);
+
+  const springBase = metricsVisible ? 'mm-swl-spring-in' : 'mm-swl-spring-pending';
   const result = useMemo(() => calculateSafeWorkingLoad(input), [input]);
 
   const updateField = <K extends keyof SwlCalculatorInput>(key: K, value: SwlCalculatorInput[K]) => {
@@ -334,11 +359,14 @@ export const SafeWorkingLoadCalculator: React.FC<SafeWorkingLoadCalculatorProps>
           </div>
 
           {/* Results & Live Structural Visualization Column */}
-          <div className="lg:col-span-7 flex flex-col gap-4 h-full">
+          <div ref={metricsAnchorRef} className="lg:col-span-7 flex flex-col gap-4 h-full">
             {/* Two KPI Result Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Upright SWL Card */}
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3">
+              <div
+                data-testid="swl-upright-card"
+                className={`rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 ${springBase} mm-swl-delay-0`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-[11px] font-mono text-[var(--text-secondary)]">
@@ -394,7 +422,10 @@ export const SafeWorkingLoadCalculator: React.FC<SafeWorkingLoadCalculatorProps>
               </div>
 
               {/* Beam Pair SWL Card */}
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3">
+              <div
+                data-testid="swl-beam-card"
+                className={`rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-3 ${springBase} mm-swl-delay-1`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-[11px] font-mono text-[var(--text-secondary)]">
@@ -457,6 +488,7 @@ export const SafeWorkingLoadCalculator: React.FC<SafeWorkingLoadCalculatorProps>
               loadKg={input.loadPerLevelKg}
               result={result}
               language={language}
+              animateIn={metricsVisible}
             />
           </div>
         </div>

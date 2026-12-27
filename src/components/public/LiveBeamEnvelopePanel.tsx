@@ -7,6 +7,7 @@ import {
   computeBeamStressMetrics,
 } from '../../core/safeWorkingLoad';
 import { Language } from '../../core/types';
+import { BeamFormulaTooltip } from './BeamFormulaTooltip';
 
 interface LiveBeamEnvelopePanelProps {
   beam: BeamProfileSpec;
@@ -14,6 +15,7 @@ interface LiveBeamEnvelopePanelProps {
   loadKg: number;
   result: SwlCalculatorResult;
   language?: Language;
+  animateIn?: boolean;
 }
 
 const STATUS_HEX: Record<SwlCalculatorResult['beamStatus'], string> = {
@@ -28,7 +30,9 @@ export const LiveBeamEnvelopePanel: React.FC<LiveBeamEnvelopePanelProps> = ({
   loadKg,
   result,
   language = 'en',
+  animateIn = true,
 }) => {
+  const springBase = animateIn ? 'mm-swl-spring-in' : 'mm-swl-spring-pending';
   const isBn = language === 'bn';
   const [hoverBeamRatio, setHoverBeamRatio] = useState<number | null>(null);
 
@@ -110,10 +114,10 @@ export const LiveBeamEnvelopePanel: React.FC<LiveBeamEnvelopePanelProps> = ({
   return (
     <div
       data-testid="live-beam-envelope-panel"
-      className="flex-1 flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 gap-4"
+      className={`flex-1 flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 sm:p-5 gap-4 relative z-20 ${springBase} mm-swl-delay-2`}
     >
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
         <div className="min-w-0">
           <h3 className="font-display font-bold text-sm sm:text-base text-[var(--text-primary)]">
             {isBn ? 'লাইভ বিম ডিফ্লেকশন' : 'Live Beam Deflection'}
@@ -126,20 +130,24 @@ export const LiveBeamEnvelopePanel: React.FC<LiveBeamEnvelopePanelProps> = ({
           </p>
         </div>
 
-        <span
-          className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)] sm:text-right shrink-0"
-        >
-          {hoveredBeamPt
-            ? `x=${hoveredBeamPt.xMm} mm · δ=${hoveredBeamPt.deflectionMm} mm · M=${hoveredBeamPt.momentKnM} kN·m · V=${hoveredBeamPt.shearKn} kN`
-            : isBn
-            ? 'বিমের ওপর মাউস নিয়ে মান দেখুন'
-            : 'Hover along span to inspect δ(x), M(x), V(x)'}
-        </span>
+        <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
+          <BeamFormulaTooltip
+            beam={beam}
+            spanMm={spanMm}
+            loadKg={loadKg}
+            result={result}
+            stress={stress}
+            language={language}
+          />
+        </div>
       </div>
 
       {/* Live Key Structural Telemetry Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2">
+        <div
+          data-testid="swl-metric-deflection"
+          className={`rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2 ${springBase} mm-swl-delay-3`}
+        >
           <div className="text-[10px] font-mono text-[var(--text-secondary)] uppercase">Max Deflection</div>
           <div className="font-mono font-bold tabular-nums text-[var(--text-primary)] mt-0.5">
             {result.beamDeflectionMm}{' '}
@@ -148,14 +156,20 @@ export const LiveBeamEnvelopePanel: React.FC<LiveBeamEnvelopePanelProps> = ({
             </span>
           </div>
         </div>
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2">
+        <div
+          data-testid="swl-metric-moment"
+          className={`rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2 ${springBase} mm-swl-delay-4`}
+        >
           <div className="text-[10px] font-mono text-[var(--text-secondary)] uppercase">Peak Moment</div>
           <div className="font-mono font-bold tabular-nums text-[var(--text-primary)] mt-0.5">
             {stress.maxMomentKnM}{' '}
             <span className="text-[10px] font-normal text-[var(--text-secondary)]">kN·m</span>
           </div>
         </div>
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2">
+        <div
+          data-testid="swl-metric-stress"
+          className={`rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2 ${springBase} mm-swl-delay-5`}
+        >
           <div className="text-[10px] font-mono text-[var(--text-secondary)] uppercase">Bending Stress</div>
           <div className="font-mono font-bold tabular-nums text-[var(--text-primary)] mt-0.5">
             {stress.bendingStressMpa}{' '}
@@ -164,7 +178,10 @@ export const LiveBeamEnvelopePanel: React.FC<LiveBeamEnvelopePanelProps> = ({
             </span>
           </div>
         </div>
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2">
+        <div
+          data-testid="swl-metric-governing"
+          className={`rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2 ${springBase} mm-swl-delay-6`}
+        >
           <div className="text-[10px] font-mono text-[var(--text-secondary)] uppercase">Governing Check</div>
           <div className="font-mono font-bold text-[11px] mt-1 truncate" style={{ color: beamColor }}>
             {stress.governingMode === 'DEFLECTION' ? 'L/200 Deflection' : 'Bending Strength'}
@@ -178,8 +195,10 @@ export const LiveBeamEnvelopePanel: React.FC<LiveBeamEnvelopePanelProps> = ({
           <span className="font-mono font-semibold text-[var(--text-primary)]">
             Euler–Bernoulli Elastic Curve &amp; Bending Moment
           </span>
-          <span className="font-mono text-[10px] tabular-nums">
-            Ixx = {beam.ixxPairCm4} cm⁴ · Wxx = {beam.wxxPairCm3} cm³
+          <span className="font-mono text-[10px] tabular-nums sm:text-right">
+            {hoveredBeamPt
+              ? `x=${hoveredBeamPt.xMm} mm · δ=${hoveredBeamPt.deflectionMm} mm · M=${hoveredBeamPt.momentKnM} kN·m · V=${hoveredBeamPt.shearKn} kN`
+              : `Ixx = ${beam.ixxPairCm4} cm⁴ · Wxx = ${beam.wxxPairCm3} cm³ · ${isBn ? 'মাউস নিয়ে মান দেখুন' : 'Hover span to inspect'}`}
           </span>
         </div>
 
