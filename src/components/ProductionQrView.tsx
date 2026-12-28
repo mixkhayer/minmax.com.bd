@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  CheckSquare,
+  DraftingCompass,
   Factory,
   FileDown,
   Package,
@@ -9,11 +11,13 @@ import {
   QrCode,
   ScanLine,
   Search,
+  ShoppingCart,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import {
   Language,
+  ModuleId,
   ProductionStage,
   ProductionWorkOrder,
   ThemeMode,
@@ -40,15 +44,18 @@ interface ProductionQrViewProps {
   language: Language;
   theme?: ThemeMode;
   onUpdated: (payload: ErpBootstrapPayload) => void;
+  onNavigate?: (mod: ModuleId) => void;
 }
 
 export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
   data,
   theme = 'light',
   onUpdated,
+  onNavigate,
 }) => {
   const isReadOnly = data.roleCapabilities.isReadOnly;
   const orders = Array.isArray(data.productionOrders) ? data.productionOrders : [];
+  const qcRecords = Array.isArray(data.qualityInspections) ? data.qualityInspections : [];
   const scanEvents = useMemo(
     () => (Array.isArray(data.qrScanEvents) ? data.qrScanEvents : []).filter((e) => e.module === 'production'),
     [data.qrScanEvents]
@@ -356,6 +363,17 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>New Work Order</span>
+            </button>
+          )}
+          {onNavigate && (
+            <button
+              type="button"
+              data-testid="prod-open-procurement-btn"
+              onClick={() => onNavigate('procurement')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:bg-[var(--surface-elevated)] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ShoppingCart className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
+              <span>Procurement</span>
             </button>
           )}
         </div>
@@ -752,9 +770,49 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
                     </span>
                   </div>
                   <h2 className="text-sm font-display font-bold leading-snug">{order.componentName}</h2>
-                  <div className="text-[11px] text-[var(--text-secondary)]">
-                    SKU: <span className="font-mono">{order.componentSku}</span> · Quote:{' '}
-                    <span className="font-mono">{order.quoteNumber}</span> · Due: {order.dueDate}
+                  <div className="text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                    <span>SKU: <span className="font-mono">{order.componentSku}</span></span>
+                    <span>· Ref: <span className="font-mono">{order.quoteNumber}</span></span>
+                    <span>· Due: {order.dueDate}</span>
+                    {order.quoteNumber.startsWith('RD-') && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.('design-studio')}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-mono text-[10px] font-semibold cursor-pointer hover:bg-amber-500/20"
+                      >
+                        <DraftingCompass className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                        <span>{order.quoteNumber}</span>
+                      </button>
+                    )}
+                    {(() => {
+                      const linkedQc = qcRecords.filter(
+                        (q) => q.workOrderId === order.id || q.workOrderNo === order.workOrderNo
+                      );
+                      if (linkedQc.length === 0) return null;
+                      const hasFail = linkedQc.some((q) => q.result === 'fail' || q.result === 'ncr_open');
+                      const allPass = linkedQc.every((q) => q.result === 'pass' || q.result === 'capa_closed');
+                      const tone = hasFail
+                        ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                        : allPass
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        : 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300';
+                      const label = hasFail
+                        ? `QC NCR (${linkedQc.length})`
+                        : allPass
+                        ? `QC Pass (${linkedQc.length})`
+                        : `QC Pending (${linkedQc.length})`;
+                      return (
+                        <button
+                          type="button"
+                          data-testid="production-wo-qc-chip"
+                          onClick={() => onNavigate?.('quality')}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] font-semibold cursor-pointer hover:opacity-85 ${tone}`}
+                        >
+                          <CheckSquare className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
@@ -799,6 +857,16 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
                     <FileDown className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
                     <span>Batch Stickers PDF</span>
                   </button>
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('quality')}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <CheckSquare className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                      <span>QC Gate</span>
+                    </button>
+                  )}
                 </div>
                 {!isReadOnly && (
                   <button

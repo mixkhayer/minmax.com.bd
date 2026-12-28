@@ -22,6 +22,7 @@ import {
   Lock,
   Plus,
   Search,
+  ShoppingCart,
   Wallet,
   X,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import {
   FinanceEntryStatus,
   FinanceEntryType,
   Language,
+  ModuleId,
   ThemeMode,
 } from '../core/types';
 import { formatMoney } from '../core/currency';
@@ -77,6 +79,7 @@ interface FinanceModuleViewProps {
   theme?: ThemeMode;
   onUpdated: (payload: ErpBootstrapPayload) => void;
   onToggleConsolidated?: (next: boolean) => void;
+  onNavigate?: (mod: ModuleId) => void;
 }
 
 type FinanceTab =
@@ -96,6 +99,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
   theme = 'light',
   onUpdated,
   onToggleConsolidated,
+  onNavigate,
 }) => {
   const isBn = language === 'bn';
   const isMd = data.viewer.role === 'MD';
@@ -1038,6 +1042,49 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
         onRetry={lastRetryAction ? () => void lastRetryAction() : undefined}
         onDismiss={() => setActionStatus(createIdleStatus())}
       />
+
+      {(() => {
+        const procPos = data.purchaseOrders || [];
+        const procInvoices = data.vendorInvoices || [];
+        const committedPoBdt = procPos
+          .filter((p) => !['rejected', 'cancelled'].includes(p.status))
+          .reduce((s, p) => s + (p.grandTotalBdt || 0), 0);
+        const totalInvoicedBdt = procInvoices.reduce((s, i) => s + (i.invoiceAmountBdt || 0), 0);
+        const totalPaidBdt = procInvoices.reduce((s, i) => s + (i.paidAmountBdt || 0), 0);
+        const payableBdt = Math.max(0, totalInvoicedBdt - totalPaidBdt);
+        if (procPos.length === 0 && procInvoices.length === 0) return null;
+        return (
+          <div
+            data-testid="finance-procurement-sync-banner"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-4 py-2.5 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--brand-interactive)]">
+                <ShoppingCart className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{isBn ? 'প্রকিউরমেন্ট ও ভেন্ডর বিল সিঙ্ক' : 'Procurement & Vendor Payables Sync'}</span>
+              </span>
+              <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                Committed POs: <strong className="text-[var(--text-primary)]">{formatMoney(committedPoBdt, currency)}</strong>
+              </span>
+              <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                Outstanding AP: <strong className="text-rose-600 dark:text-rose-400">{formatMoney(payableBdt, currency)}</strong>
+              </span>
+              <span className="text-[11px] text-[var(--text-secondary)] hidden md:inline">
+                {isBn ? '(ভেন্ডর বিল পেমেন্ট করলে স্বয়ংক্রিয়ভাবে লেজারে যুক্ত হয়)' : '(Paid vendor invoices auto-post into this ledger)'}
+              </span>
+            </div>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('procurement')}
+                className="text-xs font-semibold text-[var(--brand-interactive)] hover:underline cursor-pointer shrink-0"
+              >
+                {isBn ? 'প্রকিউরমেন্ট খুলুন →' : 'Open Procurement →'}
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Live Balance Summary Cards (Bank, Cash, Petty Cash + Pending MD Approval) */}
       <div

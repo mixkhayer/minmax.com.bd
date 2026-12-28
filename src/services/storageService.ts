@@ -40,26 +40,43 @@ import {
   FaqEntry,
   FinanceAccount,
   FinanceEntry,
+  GoodsReceiptNote,
   IndustrySectorItem,
   InterCompanyTransaction,
   JobApplicant,
   JobOpening,
   Language,
   ManufacturingStageItem,
+  MarketBenchmarkRate,
   MeetingRecord,
   NewsUpdateItem,
   NotificationItem,
   PayrollPolicyComponent,
+  ProcurementRfq,
   ProductCategoryNode,
   ProductItem,
   ProductionStage,
   ProductionWorkOrder,
   PublicSitePayload,
+  PurchaseOrder,
+  PurchaseRequisition,
+  PurchaseRequisitionItem,
   QrScanEvent,
   QualityInspectionRecord,
   QuoteTrackingRecord,
+  PublicDesignReviewPayload,
+  RfqAiMarketAdvice,
+  VendorInvoiceRecord,
+  VendorMaterialCategory,
   RackComponentCategory,
   RackComponentItem,
+  RackDesignBomItem,
+  RackDesignChecklistItem,
+  RackDesignCosting,
+  RackDesignJob,
+  RackDesignMasterFile,
+  RackDesignRevisionCategory,
+  RackDesignSpecs,
   RackInventoryStatus,
   RequestType,
   RoleLevel,
@@ -208,8 +225,16 @@ export interface ErpBootstrapPayload {
   userLocationHistoryCount?: number;
   rackComponents: RackComponentItem[];
   productionOrders: ProductionWorkOrder[];
+  rackDesignJobs?: RackDesignJob[];
   qrScanEvents: QrScanEvent[];
   vendorReliabilities?: VendorReliabilityRecord[];
+  marketBenchmarks?: MarketBenchmarkRate[];
+  purchaseRequisitions?: PurchaseRequisition[];
+  procurementRfqs?: ProcurementRfq[];
+  purchaseOrders?: PurchaseOrder[];
+  goodsReceipts?: GoodsReceiptNote[];
+  vendorInvoices?: VendorInvoiceRecord[];
+  vendorRfqFormConfig?: import('../core/types').VendorRfqFormConfig;
   financeAccounts: FinanceAccount[];
   financeEntries: FinanceEntry[];
   qualityInspections: QualityInspectionRecord[];
@@ -2347,5 +2372,418 @@ export const storageService = {
     return apiFetch(`/api/mail-bridge/templates/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+  },
+  // Rack Design & MD Release Studio
+  async listDesignJobs(): Promise<{ jobs: RackDesignJob[] }> {
+    return apiFetch('/api/design-studio/jobs', { cache: 'no-store' });
+  },
+  async createDesignJob(payload: {
+    sourceLeadId?: string;
+    clientName: string;
+    companyName: string;
+    clientEmail?: string;
+    clientPhone?: string;
+    projectTitle: string;
+    siteLocation?: string;
+    priority?: 'normal' | 'high' | 'urgent';
+    dueDate?: string;
+    designPrompt?: string;
+    specs?: Partial<RackDesignSpecs>;
+  }): Promise<{ job: RackDesignJob; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/design-studio/jobs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async updateDesignSpecs(
+    jobId: string,
+    payload: {
+      projectTitle?: string;
+      siteLocation?: string;
+      priority?: 'normal' | 'high' | 'urgent';
+      dueDate?: string;
+      designPrompt?: string;
+      specs?: Partial<RackDesignSpecs>;
+    },
+  ): Promise<{ job: RackDesignJob; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/design-studio/jobs/${encodeURIComponent(jobId)}/update-specs`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async generateAiDesignDraft(
+    jobId: string,
+    payload: {
+      customPrompt?: string;
+      revisionFeedback?: string;
+      aspectRatio?: '16:9' | '4:3' | '1:1' | '3:2';
+      usePreviousImage?: boolean;
+    },
+  ): Promise<{ job: RackDesignJob; bootstrap: ErpBootstrapPayload; modelUsed: string }> {
+    return apiFetch(`/api/design-studio/jobs/${encodeURIComponent(jobId)}/generate-ai-draft`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async generateDesignBlueprint(
+    jobId: string,
+    payload?: { revisionContext?: string },
+  ): Promise<{ job: RackDesignJob; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/design-studio/jobs/${encodeURIComponent(jobId)}/generate-blueprint`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+  async uploadDesignDraftImage(
+    jobId: string,
+    payload: { dataUrl: string; revisionContext?: string },
+  ): Promise<{ job: RackDesignJob; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/design-studio/jobs/${encodeURIComponent(jobId)}/upload-draft`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async sendDesignToClient(
+    jobId: string,
+    payload?: { expiresInDays?: number; note?: string },
+  ): Promise<{ job: RackDesignJob; reviewUrl: string; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/design-studio/jobs/${encodeURIComponent(jobId)}/send-to-client`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+  async rotateDesignClientToken(
+    jobId: string,
+    payload?: { expiresInDays?: number },
+  ): Promise<{ job: RackDesignJob; reviewUrl: string; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/design-studio/jobs/${encodeURIComponent(jobId)}/rotate-token`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+  async uploadDesignMasterFile(
+    jobId: string,
+    payload: {
+      originalName: string;
+      fileType: RackDesignMasterFile['fileType'];
+      revisionLabel: string;
+      notes?: string;
+      dataUrl: string;
+    },
+  ): Promise<{ job: RackDesignJob; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/design-studio/jobs/${encodeURIComponent(jobId)}/master-files`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async completeDesignEngineering(
+    jobId: string,
+    payload: {
+      drawingRevision: string;
+      safetyFactor: number;
+      verifiedSteelWeightKg: number;
+      engineeringNotes?: string;
+      checklist: RackDesignChecklistItem[];
+    },
+  ): Promise<{ job: RackDesignJob; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/design-studio/jobs/${encodeURIComponent(jobId)}/complete-engineering`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async saveDesignCosting(
+    jobId: string,
+    payload: {
+      costing: RackDesignCosting;
+      bomItems: RackDesignBomItem[];
+      submitForMdApproval?: boolean;
+    },
+  ): Promise<{ job: RackDesignJob; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/design-studio/jobs/${encodeURIComponent(jobId)}/costing`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async submitMdDesignDecision(
+    jobId: string,
+    payload: {
+      decision: 'approve' | 'return_costing' | 'return_design' | 'reject';
+      note?: string;
+      overrideDiscountPct?: number | null;
+      autoReleaseToFactory?: boolean;
+    },
+  ): Promise<{ job: RackDesignJob; createdOrders: ProductionWorkOrder[]; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/design-studio/jobs/${encodeURIComponent(jobId)}/md-decision`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async releaseDesignToFactory(
+    jobId: string,
+  ): Promise<{ job: RackDesignJob; createdOrders: ProductionWorkOrder[]; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/design-studio/jobs/${encodeURIComponent(jobId)}/release-to-factory`, {
+      method: 'POST',
+    });
+  },
+  async fetchPublicDesignReview(token: string): Promise<{ review: PublicDesignReviewPayload }> {
+    return apiFetch(`/api/public/design-review/${encodeURIComponent(token)}`, { cache: 'no-store' });
+  },
+  async submitPublicDesignResponse(
+    token: string,
+    payload: {
+      action: 'request_revision' | 'approve_draft';
+      clientName: string;
+      category?: RackDesignRevisionCategory;
+      message?: string;
+    },
+  ): Promise<{ review: PublicDesignReviewPayload }> {
+    return apiFetch(`/api/public/design-review/${encodeURIComponent(token)}/respond`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  // Procurement & Smart Vendor Studio
+  async saveMarketBenchmark(payload: {
+    id?: string;
+    skuPrefix: string;
+    itemName: string;
+    category: VendorMaterialCategory;
+    unit: MarketBenchmarkRate['unit'];
+    marketMinBdt: number;
+    marketAvgBdt: number;
+    marketMaxBdt: number;
+    sourceNote?: string;
+  }): Promise<{ benchmark: MarketBenchmarkRate; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/procurement/benchmarks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async createPurchaseRequisition(payload: {
+    designJobId?: string;
+    title?: string;
+    priority?: 'normal' | 'high' | 'urgent';
+    requiredByDate?: string;
+    justification?: string;
+    sourceType?: 'design_studio' | 'low_stock' | 'manual';
+    items?: Array<{
+      sku: string;
+      name: string;
+      category?: VendorMaterialCategory;
+      unit?: PurchaseRequisitionItem['unit'];
+      requiredQty: number;
+      estimatedMarketRateBdt?: number;
+    }>;
+  }): Promise<{ requisition: PurchaseRequisition; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/procurement/requisitions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async submitPrMdDecision(
+    prId: string,
+    payload: { decision: 'approve' | 'reject'; note?: string },
+  ): Promise<{ requisition: PurchaseRequisition; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/procurement/requisitions/${encodeURIComponent(prId)}/md-decision`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async openProcurementRfq(
+    prId: string,
+  ): Promise<{ rfq: ProcurementRfq; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/procurement/requisitions/${encodeURIComponent(prId)}/open-rfq`, {
+      method: 'POST',
+    });
+  },
+  async submitRfqVendorQuote(
+    rfqId: string,
+    payload: {
+      vendorId?: string;
+      vendorName?: string;
+      vendorCode?: string;
+      unitPrices?: Record<string, number>;
+      quotedSubtotalBdt?: number;
+      freightBdt?: number;
+      freightIncluded?: boolean;
+      vatPct?: number;
+      leadTimeDays: number;
+      creditDays: number;
+      paymentTerms?: string;
+      warrantyMonths?: number;
+      quotationRef?: string;
+      notes?: string;
+    },
+  ): Promise<{ rfq: ProcurementRfq; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/procurement/rfqs/${encodeURIComponent(rfqId)}/quotes`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async runRfqAiMarketAdvisor(
+    rfqId: string,
+  ): Promise<{ advice: RfqAiMarketAdvice; rfq: ProcurementRfq; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/procurement/rfqs/${encodeURIComponent(rfqId)}/ai-advisor`, {
+      method: 'POST',
+    });
+  },
+  async awardRfqToPo(
+    rfqId: string,
+    payload: {
+      quoteId: string;
+      overrideReason?: string;
+      discountBdt?: number;
+      notes?: string;
+    },
+  ): Promise<{ po: PurchaseOrder; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/procurement/rfqs/${encodeURIComponent(rfqId)}/award-po`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async submitPoMdDecision(
+    poId: string,
+    payload: { decision: 'approve' | 'return' | 'reject'; note?: string },
+  ): Promise<{ po: PurchaseOrder; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/procurement/pos/${encodeURIComponent(poId)}/md-decision`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async issuePurchaseOrder(
+    poId: string,
+  ): Promise<{ po: PurchaseOrder; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/procurement/pos/${encodeURIComponent(poId)}/issue`, {
+      method: 'POST',
+    });
+  },
+  async recordGoodsReceipt(
+    poId: string,
+    payload: {
+      challanNo: string;
+      heatBatchNumber: string;
+      receivedDate?: string;
+      notes?: string;
+      lines: Array<{
+        sku: string;
+        receivedQty: number;
+        rejectedQty?: number;
+        binLocation?: string;
+        warehouseZone?: string;
+      }>;
+    },
+  ): Promise<{ grn: GoodsReceiptNote; po: PurchaseOrder; qcInspection: QualityInspectionRecord; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/procurement/pos/${encodeURIComponent(poId)}/grn`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async recordVendorInvoice(
+    poId: string,
+    payload: {
+      id?: string;
+      invoiceNo: string;
+      invoiceDate?: string;
+      dueDate?: string;
+      invoiceAmountBdt: number;
+      paidAmountBdt?: number;
+      paymentReference?: string;
+      notes?: string;
+    },
+  ): Promise<{ invoice: VendorInvoiceRecord; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/procurement/pos/${encodeURIComponent(poId)}/invoices`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async updateVendorRfqPortalConfig(
+    config: Partial<import('../core/types').VendorRfqFormConfig>,
+  ): Promise<{ config: import('../core/types').VendorRfqFormConfig; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch('/api/procurement/portal-config', {
+      method: 'POST',
+      body: JSON.stringify(config),
+    });
+  },
+  async publishProcurementRfqToWebsite(
+    rfqId: string,
+    payload: { publishToWebsite: boolean; publicTenderNote?: string; closingDate?: string },
+  ): Promise<{ rfq: ProcurementRfq; bootstrap: ErpBootstrapPayload }> {
+    return apiFetch(`/api/procurement/rfqs/${encodeURIComponent(rfqId)}/publish`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async getPublicVendorRfqPortal(): Promise<{
+    config: import('../core/types').VendorRfqFormConfig;
+    openRfqs: import('../core/types').PublicVendorRfqSummary[];
+  }> {
+    const res = await fetch('/api/public/vendor-rfq');
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json?.error || 'Could not load Vendor RFQ Portal.');
+    }
+    return json;
+  },
+  async submitPublicVendorRfq(
+    rfqCode: string,
+    payload: {
+      vendorName: string;
+      contactPerson: string;
+      contactEmail: string;
+      contactPhone: string;
+      unitPrices: Record<string, number>;
+      freightIncluded: boolean;
+      freightBdt: number;
+      vatPct: number;
+      leadTimeDays: number;
+      creditDays: number;
+      paymentTerms: string;
+      warrantyMonths: number;
+      quotationRef: string;
+      notes: string;
+      customFieldValues: Record<string, string>;
+      attachments: Array<{
+        docRequirementId: string;
+        docLabel: string;
+        originalName: string;
+        mimeType: string;
+        dataUrl: string;
+      }>;
+      consentGiven: boolean;
+      website_hp?: string;
+    },
+  ): Promise<{ ok: boolean; trackingRef: string; rfqCode: string; grandTotalBdt: number; attachmentCount: number }> {
+    const res = await fetch(`/api/public/vendor-rfq/${encodeURIComponent(rfqCode)}/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json?.error || 'Could not submit quotation. Please review required fields.');
+    }
+    return json;
+  },
+  async downloadProcurementAttachment(rfqId: string, storedFilename: string, originalName: string): Promise<void> {
+    const headers: Record<string, string> = {};
+    const token = getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(
+      `/api/procurement/rfqs/${encodeURIComponent(rfqId)}/attachments/${encodeURIComponent(storedFilename)}`,
+      { headers },
+    );
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson?.error || 'Failed to download attachment.');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = originalName || storedFilename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   },
 };

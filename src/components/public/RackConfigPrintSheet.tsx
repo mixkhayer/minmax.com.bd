@@ -33,6 +33,7 @@ interface RackConfigPrintSheetProps {
   dimUnit: DimensionUnit;
   weightUnit: WeightUnit;
   shareUrl: string;
+  customNotes?: string;
 }
 
 export const RackConfigPrintSheet: React.FC<RackConfigPrintSheetProps> = ({
@@ -50,6 +51,7 @@ export const RackConfigPrintSheet: React.FC<RackConfigPrintSheetProps> = ({
   dimUnit,
   weightUnit,
   shareUrl,
+  customNotes,
 }) => {
   if (typeof document === 'undefined') return null;
 
@@ -314,8 +316,15 @@ export const RackConfigPrintSheet: React.FC<RackConfigPrintSheetProps> = ({
           </table>
         </div>
 
+        {customNotes && customNotes.trim() && (
+          <div className="mt-3 px-3 py-2 border border-[#375F9C]/35 bg-[#EEF4FB] rounded text-[10px] text-slate-800">
+            <span className="font-bold text-[#282A75]">Client Engineering Notes: </span>
+            <span>{customNotes.trim()}</span>
+          </div>
+        )}
+
         {/* Footer Disclaimer & Contact */}
-        <div className="mt-5 pt-3 border-t border-slate-300 text-[9.5px] text-slate-600 space-y-1.5">
+        <div className="mt-4 pt-3 border-t border-slate-300 text-[9.5px] text-slate-600 space-y-1.5">
           <p>
             <strong className="text-slate-800">Engineering Notice:</strong> Outputs shown on this sheet are preliminary
             sizing &amp; budget estimates. Final upright gauges, box beam profiles, floor anchor sizing, seismic bracing,

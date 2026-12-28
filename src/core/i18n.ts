@@ -44,6 +44,8 @@ export const TRANSLATIONS = {
       'cctv-monitor': 'CCTV Live Bridge',
       'growth-queue': 'AI Growth Queue',
       'mail-bridge': 'Zero-Trust Mail Bridge',
+      'design-studio': 'Rack Design & Release Studio',
+      procurement: 'Procurement & Vendor Studio',
     } satisfies Record<ModuleId, string>,
     roles: {
       MD: 'Managing Director',
@@ -134,6 +136,8 @@ export const TRANSLATIONS = {
       'cctv-monitor': 'সিসিটিভি লাইভ ব্রিজ',
       'growth-queue': 'এআই গ্রোথ কিউ',
       'mail-bridge': 'জিরো-ট্রাস্ট মেইল ব্রিজ',
+      'design-studio': 'র‍্যাক ডিজাইন ও রিলিজ স্টুডিও',
+      procurement: 'প্রকিউরমেন্ট ও ভেন্ডর স্টুডিও',
     } satisfies Record<ModuleId, string>,
     roles: {
       MD: 'ব্যবস্থাপনা পরিচালক',

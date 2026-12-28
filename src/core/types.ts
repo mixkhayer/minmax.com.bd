@@ -74,7 +74,9 @@ export type ModuleId =
   | 'users-rbac'
   | 'cctv-monitor'
   | 'growth-queue'
-  | 'mail-bridge';
+  | 'mail-bridge'
+  | 'design-studio'
+  | 'procurement';
 
 export interface BaseEntity {
   id: string;
@@ -1059,8 +1061,16 @@ export interface ErpDatabaseState {
   userLocations?: UserLocationRecord[];
   rackComponents?: RackComponentItem[];
   productionOrders?: ProductionWorkOrder[];
+  rackDesignJobs?: RackDesignJob[];
   qrScanEvents?: QrScanEvent[];
   vendorReliabilities?: VendorReliabilityRecord[];
+  marketBenchmarks?: MarketBenchmarkRate[];
+  purchaseRequisitions?: PurchaseRequisition[];
+  procurementRfqs?: ProcurementRfq[];
+  purchaseOrders?: PurchaseOrder[];
+  goodsReceipts?: GoodsReceiptNote[];
+  vendorInvoices?: VendorInvoiceRecord[];
+  vendorRfqFormConfig?: VendorRfqFormConfig;
   newsUpdates?: NewsUpdateItem[];
   storageSolutions?: StorageSolutionItem[];
   industrySectors?: IndustrySectorItem[];
@@ -1525,4 +1535,574 @@ export interface ChatMessageRecord extends BaseEntity {
   channel: string;
   isMdMessage?: boolean;
 }
+
+export type RackDesignStatus =
+  | 'intake'
+  | 'ai_drafting'
+  | 'awaiting_client_review'
+  | 'client_revision'
+  | 'client_approved'
+  | 'final_design'
+  | 'costing'
+  | 'pending_md_approval'
+  | 'md_returned'
+  | 'md_approved'
+  | 'rejected'
+  | 'released_to_factory';
+
+export type RackDesignSystemType =
+  | 'Selective Pallet'
+  | 'Drive-In / Drive-Through'
+  | 'Heavy Duty Longspan'
+  | 'Cantilever'
+  | 'Mezzanine Floor'
+  | 'Slotted Angle / Shelving';
+
+export type RackDesignRevisionCategory =
+  | 'height_levels'
+  | 'aisle_width'
+  | 'capacity_beam'
+  | 'color_finish'
+  | 'safety_guards'
+  | 'layout_orientation'
+  | 'other';
+
+export interface RackDesignSpecs {
+  systemType: RackDesignSystemType;
+  warehouseLengthMm: number;
+  warehouseWidthMm: number;
+  clearHeightMm: number;
+  aisleWidthMm: number;
+  bays: number;
+  rows: number;
+  levels: number;
+  bayWidthMm: number;
+  rackDepthMm: number;
+  loadPerLevelKg: number;
+  steelGrade: 'Q235B' | 'S235JR' | 'S355JR';
+  finishColor: string;
+  deckingType: 'None (Open Pallet)' | 'Wire Mesh' | 'GI Steel Panel' | 'Timber / Plywood';
+  safetyAccessories: string[];
+  siteConstraints: string;
+}
+
+export interface RackDesignDraftVersion {
+  version: number;
+  source: 'gemini_ai' | 'blueprint_svg' | 'manual_upload';
+  promptUsed: string;
+  revisionContext?: string;
+  watermarkedFilename: string;
+  cleanFilename: string;
+  mimeType: string;
+  watermarkLabel: string;
+  createdBy: string;
+  createdByRole: string;
+  createdAt: string;
+  modelName?: string;
+}
+
+export interface RackDesignFeedbackEntry {
+  id: string;
+  version: number;
+  actor: 'client' | 'marketing' | 'design' | 'md';
+  actorName: string;
+  decision: 'revision_requested' | 'draft_approved' | 'internal_note' | 'sent_back' | 'md_approved' | 'rejected';
+  category?: RackDesignRevisionCategory;
+  message: string;
+  createdAt: string;
+}
+
+export interface RackDesignMasterFile {
+  id: string;
+  filename: string;
+  originalName: string;
+  fileType: 'DWG' | 'STEP' | 'PDF_GA' | 'SLDASM' | 'CALC_SHEET' | 'OTHER';
+  revisionLabel: string;
+  sizeBytes: number;
+  uploadedBy: string;
+  uploadedAt: string;
+  notes?: string;
+}
+
+export interface RackDesignChecklistItem {
+  id: string;
+  labelEn: string;
+  labelBn: string;
+  checked: boolean;
+  checkedBy?: string;
+  checkedAt?: string;
+}
+
+export interface RackDesignBomItem {
+  sku: string;
+  name: string;
+  qty: number;
+  unit: 'pcs' | 'sets' | 'kg';
+  unitCostBdt: number;
+  workCenter: string;
+}
+
+export interface RackDesignCosting {
+  steelWeightKg: number;
+  steelRatePerKgBdt: number;
+  powderCoatingBdt: number;
+  fabricationLaborBdt: number;
+  hardwareAccessoriesBdt: number;
+  transportInstallBdt: number;
+  overheadEngineeringBdt: number;
+  proposedSellingPriceBdt: number;
+  discountPct: number;
+  discountBdt: number;
+  vatPct: number;
+  currency: CurrencyCode;
+  paymentTerms: string;
+  deliveryDays: number;
+  validityDays: number;
+  costingNotes: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface RackDesignJob extends BaseEntity {
+  companyId: string;
+  jobCode: string;
+  sourceLeadId?: string | null;
+  sourceType: 'manual_marketing' | 'crm_lead' | 'configurator';
+  clientName: string;
+  companyName: string;
+  clientEmail: string;
+  clientPhone: string;
+  projectTitle: string;
+  siteLocation: string;
+  priority: 'normal' | 'high' | 'urgent';
+  status: RackDesignStatus;
+  specs: RackDesignSpecs;
+  designPrompt: string;
+  draftVersions: RackDesignDraftVersion[];
+  activeDraftVersion: number;
+  feedbackLog: RackDesignFeedbackEntry[];
+  clientReviewToken?: string | null;
+  clientReviewTokenExpiresAt?: string | null;
+  clientApprovedAt?: string | null;
+  clientApprovedByName?: string | null;
+  clientApprovedVersion?: number | null;
+  masterFiles: RackDesignMasterFile[];
+  engineeringChecklist: RackDesignChecklistItem[];
+  drawingRevision?: string;
+  safetyFactor?: number;
+  verifiedSteelWeightKg?: number;
+  engineeringNotes?: string;
+  engineeringCompletedBy?: string | null;
+  engineeringCompletedAt?: string | null;
+  bomItems: RackDesignBomItem[];
+  costing: RackDesignCosting;
+  mdDecisionBy?: string | null;
+  mdDecisionAt?: string | null;
+  mdDecisionNote?: string | null;
+  mdOverrideDiscountPct?: number | null;
+  releasedAt?: string | null;
+  releasedBy?: string | null;
+  linkedWorkOrderIds: string[];
+  linkedWorkOrderNos: string[];
+  assignedMarketingId?: string | null;
+  assignedMarketingName?: string | null;
+  assignedDesignerId?: string | null;
+  assignedDesignerName?: string | null;
+  dueDate?: string;
+  revisionCount: number;
+}
+
+export interface PublicDesignReviewPayload {
+  jobCode: string;
+  projectTitle: string;
+  companyName: string;
+  clientName: string;
+  siteLocation: string;
+  status: RackDesignStatus;
+  specs: RackDesignSpecs;
+  activeDraftVersion: number;
+  drafts: Array<{
+    version: number;
+    source: 'gemini_ai' | 'blueprint_svg' | 'manual_upload';
+    previewUrl: string;
+    watermarkLabel: string;
+    createdAt: string;
+    revisionContext?: string;
+  }>;
+  feedbackLog: Array<{
+    id: string;
+    version: number;
+    actor: 'client' | 'marketing';
+    actorName: string;
+    decision: 'revision_requested' | 'draft_approved';
+    category?: RackDesignRevisionCategory;
+    message: string;
+    createdAt: string;
+  }>;
+  clientApprovedAt?: string | null;
+  clientApprovedByName?: string | null;
+  clientApprovedVersion?: number | null;
+  tokenExpiresAt?: string | null;
+  /** Strictly customer-safe final quote shown ONLY after MD approval (never contains internal cost, steel rate, or margin). */
+  approvedCustomerOffer?: {
+    currency: CurrencyCode;
+    quotedSubtotalBdt: number;
+    discountPct: number;
+    discountBdt: number;
+    netBeforeVatBdt: number;
+    vatPct: number;
+    vatAmountBdt: number;
+    grandTotalBdt: number;
+    deliveryDays: number;
+    validityDays: number;
+    paymentTerms: string;
+    mdApprovedAt: string;
+  } | null;
+}
+
+/* ==========================================================================
+   Procurement & Smart Vendor Studio (PR -> RFQ -> PO -> GRN -> 3-Way Match)
+   ========================================================================== */
+
+export interface MarketBenchmarkRate extends BaseEntity {
+  companyId: string;
+  skuPrefix: string;
+  itemName: string;
+  category: VendorMaterialCategory;
+  unit: 'kg' | 'pcs' | 'sets' | 'ltr' | 'sqm';
+  marketMinBdt: number;
+  marketAvgBdt: number;
+  marketMaxBdt: number;
+  lastHistoricalPaidBdt: number | null;
+  sourceNote: string;
+  effectiveDate: string;
+}
+
+export type PurchaseRequisitionStatus =
+  | 'draft'
+  | 'submitted'
+  | 'pending_md_approval'
+  | 'approved'
+  | 'rfq_open'
+  | 'po_issued'
+  | 'received'
+  | 'closed'
+  | 'rejected';
+
+export interface PurchaseRequisitionItem {
+  id: string;
+  sku: string;
+  name: string;
+  category: VendorMaterialCategory;
+  unit: 'kg' | 'pcs' | 'sets' | 'ltr' | 'sqm';
+  requiredQty: number;
+  inStockQty: number;
+  shortfallQty: number;
+  estimatedMarketRateBdt: number;
+  estimatedTotalBdt: number;
+  workCenter?: string;
+}
+
+export interface PurchaseRequisition extends BaseEntity {
+  companyId: string;
+  prCode: string;
+  title: string;
+  sourceType: 'design_studio' | 'low_stock' | 'manual';
+  designJobId?: string | null;
+  designJobCode?: string | null;
+  clientCompanyName?: string | null;
+  priority: 'normal' | 'high' | 'urgent';
+  requiredByDate: string;
+  status: PurchaseRequisitionStatus;
+  items: PurchaseRequisitionItem[];
+  estimatedTotalBdt: number;
+  requestedById: string;
+  requestedByName: string;
+  departmentId: string;
+  justification: string;
+  requiresMdApproval: boolean;
+  mdDecisionBy?: string | null;
+  mdDecisionAt?: string | null;
+  mdDecisionNote?: string | null;
+  linkedRfqId?: string | null;
+  linkedPoId?: string | null;
+}
+
+export interface RfqVendorQuoteLine {
+  itemId: string;
+  sku: string;
+  unitPriceBdt: number;
+  lineTotalBdt: number;
+}
+
+export interface RfqVendorQuote {
+  id: string;
+  vendorId: string;
+  vendorCode: string;
+  vendorName: string;
+  unitTotalNote?: string;
+  linePrices: RfqVendorQuoteLine[];
+  quotedSubtotalBdt: number;
+  freightBdt: number;
+  freightIncluded: boolean;
+  vatPct: number;
+  grandTotalBdt: number;
+  leadTimeDays: number;
+  creditDays: number;
+  paymentTerms: string;
+  warrantyMonths: number;
+  validUntil: string;
+  quotationRef: string;
+  notes: string;
+  submittedAt: string;
+  submittedVia?: 'internal' | 'public_website';
+  trackingRef?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  contactPerson?: string;
+  customFieldValues?: Record<string, string>;
+  attachments?: RfqQuoteAttachment[];
+}
+
+export type VendorRfqFieldType = 'text' | 'email' | 'tel' | 'number' | 'select' | 'textarea';
+
+export interface VendorRfqFormField {
+  id: string;
+  labelEn: string;
+  labelBn: string;
+  type: VendorRfqFieldType;
+  required: boolean;
+  placeholder?: string;
+  options?: string[];
+  active: boolean;
+}
+
+export interface VendorRfqDocRequirement {
+  id: string;
+  labelEn: string;
+  labelBn: string;
+  description?: string;
+  required: boolean;
+  acceptedFormats: string; // e.g. ".pdf,.png,.jpg"
+  maxSizeMb: number;
+  active: boolean;
+}
+
+export interface VendorRfqFormConfig {
+  isPortalEnabled: boolean;
+  portalTitleEn: string;
+  portalTitleBn: string;
+  introNoteEn: string;
+  introNoteBn: string;
+  termsNoteEn: string;
+  termsNoteBn: string;
+  requireEmailOtpNote?: string;
+  customFields: VendorRfqFormField[];
+  documentRequirements: VendorRfqDocRequirement[];
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface RfqQuoteAttachment {
+  id: string;
+  docRequirementId: string;
+  docLabel: string;
+  originalName: string;
+  storedFilename: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
+export interface PublicVendorRfqSummary {
+  id: string;
+  rfqCode: string;
+  prCode: string;
+  title: string;
+  closingDate: string;
+  publicTenderNote?: string;
+  items: Array<{
+    id: string;
+    sku: string;
+    name: string;
+    category: VendorMaterialCategory;
+    unit: 'kg' | 'pcs' | 'sets' | 'ltr' | 'sqm';
+    orderQty: number;
+  }>;
+  quotesCount: number;
+}
+
+export interface RfqVendorScoreBreakdown {
+  quoteId: string;
+  vendorId: string;
+  vendorName: string;
+  totalScore: number; // 0..100
+  priceScore: number; // 0..100
+  reliabilityScore: number; // 0..100
+  qualityScore: number; // 0..100
+  leadTimeScore: number; // 0..100
+  creditScore: number; // 0..100
+  marketVariancePct: number; // negative = cheaper than market avg
+  marketPosition: 'below_market' | 'fair_market' | 'above_market';
+  savingsVsMarketBdt: number;
+  savingsVsHighestBdt: number;
+  onTimeDeliveryPct: number | null;
+  defectRatePct: number | null;
+  riskFlags: string[];
+  recommended: boolean;
+  rank: number;
+}
+
+export interface RfqAiMarketAdvice {
+  generatedAt: string;
+  model: string;
+  recommendedVendorName: string;
+  summary: string;
+  marketTrendNote: string;
+  negotiationTargetNote: string;
+  riskAssessment: string;
+  sources: Array<{ url: string; title?: string }>;
+}
+
+export interface ProcurementRfq extends BaseEntity {
+  companyId: string;
+  rfqCode: string;
+  prId: string;
+  prCode: string;
+  title: string;
+  designJobCode?: string | null;
+  status: 'open' | 'evaluated' | 'awarded' | 'cancelled';
+  closingDate: string;
+  items: PurchaseRequisitionItem[];
+  quotes: RfqVendorQuote[];
+  selectedQuoteId?: string | null;
+  overrideReason?: string | null;
+  aiMarketAdvice?: RfqAiMarketAdvice | null;
+  linkedPoId?: string | null;
+  publishToWebsite?: boolean;
+  publicTenderNote?: string | null;
+}
+
+export type PurchaseOrderStatus =
+  | 'draft'
+  | 'pending_md_approval'
+  | 'md_returned'
+  | 'approved'
+  | 'issued'
+  | 'partially_received'
+  | 'received'
+  | 'closed'
+  | 'rejected'
+  | 'cancelled';
+
+export interface PurchaseOrder extends BaseEntity {
+  companyId: string;
+  poCode: string;
+  prId: string;
+  prCode: string;
+  rfqId?: string | null;
+  rfqCode?: string | null;
+  designJobId?: string | null;
+  designJobCode?: string | null;
+  clientCompanyName?: string | null;
+  vendorId: string;
+  vendorCode: string;
+  vendorName: string;
+  vendorLocation: string;
+  items: Array<{
+    sku: string;
+    name: string;
+    category: VendorMaterialCategory;
+    unit: 'kg' | 'pcs' | 'sets' | 'ltr' | 'sqm';
+    orderedQty: number;
+    receivedQty: number;
+    unitPriceBdt: number;
+    lineTotalBdt: number;
+    marketBenchmarkBdt: number;
+  }>;
+  subtotalBdt: number;
+  discountBdt: number;
+  freightBdt: number;
+  vatPct: number;
+  vatAmountBdt: number;
+  grandTotalBdt: number;
+  benchmarkTotalBdt: number;
+  savingsVsMarketBdt: number;
+  deliveryDueDate: string;
+  paymentTerms: string;
+  creditDays: number;
+  status: PurchaseOrderStatus;
+  createdById: string;
+  createdByName: string;
+  isVendorOverride: boolean;
+  overrideReason?: string | null;
+  requiresMdApproval: boolean;
+  mdApprovalReasons: string[];
+  mdDecisionBy?: string | null;
+  mdDecisionAt?: string | null;
+  mdDecisionNote?: string | null;
+  issuedAt?: string | null;
+  quotationRef?: string | null;
+  notes: string;
+}
+
+export interface GoodsReceiptLineItem {
+  sku: string;
+  name: string;
+  category: VendorMaterialCategory;
+  unit: 'kg' | 'pcs' | 'sets' | 'ltr' | 'sqm';
+  orderedQty: number;
+  receivedQty: number;
+  rejectedQty: number;
+  acceptedQty: number;
+  unitPriceBdt: number;
+  acceptedValueBdt: number;
+  binLocation: string;
+  warehouseZone: string;
+}
+
+export interface GoodsReceiptNote extends BaseEntity {
+  companyId: string;
+  grnCode: string;
+  poId: string;
+  poCode: string;
+  designJobCode?: string | null;
+  vendorId: string;
+  vendorName: string;
+  challanNo: string;
+  heatBatchNumber: string;
+  receivedDate: string;
+  receivedById: string;
+  receivedByName: string;
+  onTimeDelivery: boolean;
+  lines: GoodsReceiptLineItem[];
+  totalAcceptedQty: number;
+  totalRejectedQty: number;
+  totalAcceptedValueBdt: number;
+  linkedComponentIds: string[];
+  linkedQcInspectionIds: string[];
+  notes: string;
+}
+
+export interface VendorInvoiceRecord extends BaseEntity {
+  companyId: string;
+  invoiceNo: string;
+  poId: string;
+  poCode: string;
+  vendorId: string;
+  vendorName: string;
+  invoiceDate: string;
+  dueDate: string;
+  invoiceAmountBdt: number;
+  paidAmountBdt: number;
+  paymentStatus: 'unpaid' | 'partial' | 'paid';
+  paymentReference?: string | null;
+  paidAt?: string | null;
+  recordedById: string;
+  recordedByName: string;
+  notes: string;
+  linkedFinanceEntryId?: string | null;
+}
+
+
 

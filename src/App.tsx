@@ -5,6 +5,7 @@ import {
   Cctv,
   CheckSquare,
   ClipboardList,
+  DraftingCompass,
   Factory,
   FileText,
   Globe,
@@ -22,6 +23,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  ShoppingCart,
   Sun,
   Terminal,
   TrendingUp,
@@ -193,6 +195,18 @@ const GrowthQueueView = lazy(() =>
 const MailBridgeView = lazy(() =>
   import('./components/MailBridgeView').then((m) => ({ default: m.MailBridgeView }))
 );
+const DesignStudioView = lazy(() =>
+  import('./components/DesignStudioView').then((m) => ({ default: m.DesignStudioView }))
+);
+const ProcurementStudioView = lazy(() =>
+  import('./components/ProcurementStudioView').then((m) => ({ default: m.ProcurementStudioView }))
+);
+const PublicDesignReview = lazy(() =>
+  import('./components/public/PublicDesignReview').then((m) => ({ default: m.PublicDesignReview }))
+);
+const PublicVendorRfq = lazy(() =>
+  import('./components/public/PublicVendorRfq').then((m) => ({ default: m.PublicVendorRfq }))
+);
 
 const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', icon: Home },
@@ -211,9 +225,11 @@ const PHASE1_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: 
 ];
 
 const SUITE_NAV: Array<{ id: ModuleId; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'design-studio', icon: DraftingCompass },
   { id: 'sales', icon: TrendingUp },
   { id: 'website-cms', icon: Globe },
   { id: 'finance', icon: Wallet },
+  { id: 'procurement', icon: ShoppingCart },
   { id: 'supply-chain', icon: Package },
   { id: 'production', icon: Factory },
   { id: 'quality', icon: CheckSquare },
@@ -264,6 +280,7 @@ const ERP_OFFICE_GROUPS: Array<{
     labelEn: 'Commercial & Brand',
     labelBn: 'বিক্রয়, সিআরএম ও ব্র্যান্ড',
     items: [
+      { id: 'design-studio', icon: DraftingCompass },
       { id: 'sales', icon: TrendingUp },
       { id: 'website-cms', icon: Globe },
       { id: 'brand-kit', icon: Palette },
@@ -276,6 +293,7 @@ const ERP_OFFICE_GROUPS: Array<{
     labelBn: 'অর্থ, গুদাম ও প্রশাসন',
     items: [
       { id: 'finance', icon: Wallet },
+      { id: 'procurement', icon: ShoppingCart },
       { id: 'supply-chain', icon: Package },
       { id: 'admin', icon: FileText },
       { id: 'documents', icon: FileText },
@@ -342,6 +360,8 @@ function getTitleForPublicPath(path: string, brand: string): string {
   if (path === '/configurator') return `Interactive Rack Configurator | ${brand}`;
   if (path === '/layout-planner') return `Warehouse Layout Planner & ROI | ${brand}`;
   if (path === '/quote-tracker') return `Customer Quote & Order Tracker | ${brand}`;
+  if (path.startsWith('/design-review/')) return `Client Design Review Portal | ${brand}`;
+  if (path === '/vendor-rfq' || path.startsWith('/vendor-rfq/')) return `Vendor RFQ Submission Portal | ${brand}`;
   if (path === '/clients') return `Clients & Partners | ${brand}`;
   if (path === '/projects') return `Projects Portfolio | ${brand}`;
   if (path === '/case-studies') return `Case Studies | ${brand}`;
@@ -367,6 +387,8 @@ export default function App() {
   const initialRoute = parseRouteFromPath(window.location.pathname);
   const [isAppRoute, setIsAppRoute] = useState<boolean>(initialRoute.isApp);
   const [activeModule, setActiveModule] = useState<ModuleId>(initialRoute.moduleId);
+  const [pendingDesignLeadId, setPendingDesignLeadId] = useState<string | null>(null);
+  const [pendingProcurementDesignJobId, setPendingProcurementDesignJobId] = useState<string | null>(null);
   const [publicPath, setPublicPath] = useState<string>(initialRoute.publicPath);
 
   const [siteData, setSiteData] = useState<PublicSitePayload | null>(null);
@@ -790,6 +812,26 @@ export default function App() {
       );
     } else if (publicPath === '/quote-tracker') {
       pageNode = <PublicQuoteTracker language={language} />;
+    } else if (publicPath.startsWith('/design-review/')) {
+      const reviewToken = decodeURIComponent(publicPath.replace('/design-review/', '').split('/')[0] || '');
+      pageNode = (
+        <PublicDesignReview
+          token={reviewToken}
+          language={language}
+          onNavigateHome={() => navigatePublic('/')}
+        />
+      );
+    } else if (publicPath === '/vendor-rfq' || publicPath.startsWith('/vendor-rfq/')) {
+      const code = publicPath.startsWith('/vendor-rfq/')
+        ? decodeURIComponent(publicPath.replace('/vendor-rfq/', '').split('/')[0] || '')
+        : undefined;
+      pageNode = (
+        <PublicVendorRfq
+          initialRfqCode={code}
+          language={language}
+          onNavigateHome={() => navigatePublic('/')}
+        />
+      );
     } else {
       pageNode = (
         <PublicSecondaryPages
@@ -1718,6 +1760,10 @@ export default function App() {
                 data={bootstrap}
                 language={language}
                 onUpdated={handleBootstrapUpdated}
+                onSendLeadToDesignStudio={(leadId) => {
+                  setPendingDesignLeadId(leadId);
+                  navigateApp('design-studio');
+                }}
               />
             )}
 
@@ -1811,6 +1857,7 @@ export default function App() {
                 theme={theme}
                 onUpdated={handleBootstrapUpdated}
                 onOpenNotifications={() => navigateApp('notifications')}
+                onNavigate={navigateApp}
               />
             )}
 
@@ -1820,6 +1867,7 @@ export default function App() {
                 language={language}
                 theme={theme}
                 onUpdated={handleBootstrapUpdated}
+                onNavigate={navigateApp}
               />
             )}
 
@@ -1831,6 +1879,7 @@ export default function App() {
                 theme={theme}
                 onUpdated={handleBootstrapUpdated}
                 onToggleConsolidated={(next) => handleSwitchCompany(activeCompanyId, next)}
+                onNavigate={navigateApp}
               />
             )}
 
@@ -1840,6 +1889,7 @@ export default function App() {
                 language={language}
                 theme={theme}
                 onUpdated={handleBootstrapUpdated}
+                onNavigate={navigateApp}
               />
             )}
 
@@ -1875,6 +1925,37 @@ export default function App() {
 
             {activeModule === 'mail-bridge' && (
               <MailBridgeView language={language} onBootstrapUpdated={handleBootstrapUpdated} />
+            )}
+
+            {activeModule === 'design-studio' && (
+              <ErrorBoundary fallbackTitle="Rack Design & Release Studio Error">
+                <DesignStudioView
+                  data={bootstrap}
+                  language={language}
+                  onUpdate={handleBootstrapUpdated}
+                  onNavigate={navigateApp}
+                  onOpenPublicPreview={(p) => navigatePublic(p)}
+                  initialLeadId={pendingDesignLeadId}
+                  onClearInitialLead={() => setPendingDesignLeadId(null)}
+                  onCreateProcurementPr={(designJobId) => {
+                    setPendingProcurementDesignJobId(designJobId);
+                    navigateApp('procurement');
+                  }}
+                />
+              </ErrorBoundary>
+            )}
+
+            {activeModule === 'procurement' && (
+              <ErrorBoundary fallbackTitle="Procurement & Vendor Studio Error">
+                <ProcurementStudioView
+                  data={bootstrap}
+                  language={language}
+                  onUpdate={handleBootstrapUpdated}
+                  onNavigate={navigateApp}
+                  initialDesignJobId={pendingProcurementDesignJobId}
+                  onClearInitialDesignJob={() => setPendingProcurementDesignJobId(null)}
+                />
+              </ErrorBoundary>
             )}
             </Suspense>
           </main>

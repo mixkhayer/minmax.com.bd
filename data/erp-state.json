@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "lastUpdated": "2026-12-26T14:11:26.716Z",
+  "lastUpdated": "2026-12-28T13:03:46.687Z",
   "companyProfile": {
     "brandName": "MinMax Family",
     "brandNameBn": "মিনম্যাক্স ফ্যামিলি",
@@ -5736,5 +5736,290 @@
   "mailBridgeAccounts": [],
   "mailBridgeDraftTasks": [],
   "mailBridgeCannedTemplates": [],
-  "processedClientEventIds": []
+  "processedClientEventIds": [],
+  "rackDesignJobs": [],
+  "marketBenchmarks": [
+    {
+      "id": "mbm-seed-1",
+      "companyId": "comp-rack",
+      "skuPrefix": "MM-UPR",
+      "itemName": "S235JR Upright Frame C-Channel / Frame",
+      "category": "Steel Coil & Sections",
+      "unit": "pcs",
+      "marketMinBdt": 11800,
+      "marketAvgBdt": 12900,
+      "marketMaxBdt": 14200,
+      "lastHistoricalPaidBdt": 12900,
+      "sourceNote": "Dhaka / Chattogram HR coil benchmark index",
+      "effectiveDate": "2026-12-28",
+      "createdAt": "2026-12-28T13:03:46.687Z",
+      "updatedAt": "2026-12-28T13:03:46.687Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "mbm-seed-2",
+      "companyId": "comp-rack",
+      "skuPrefix": "MM-BM",
+      "itemName": "Heavy Duty Box Beam Pair (Welded Connector)",
+      "category": "Steel Coil & Sections",
+      "unit": "pcs",
+      "marketMinBdt": 4200,
+      "marketAvgBdt": 4650,
+      "marketMaxBdt": 5200,
+      "lastHistoricalPaidBdt": 4650,
+      "sourceNote": "Local roll-forming steel market rate",
+      "effectiveDate": "2026-12-28",
+      "createdAt": "2026-12-28T13:03:46.687Z",
+      "updatedAt": "2026-12-28T13:03:46.687Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "mbm-seed-3",
+      "companyId": "comp-rack",
+      "skuPrefix": "MM-COIL",
+      "itemName": "S235JR Hot-Rolled Steel Coil (per kg)",
+      "category": "Steel Coil & Sections",
+      "unit": "kg",
+      "marketMinBdt": 118,
+      "marketAvgBdt": 126,
+      "marketMaxBdt": 138,
+      "lastHistoricalPaidBdt": 126,
+      "sourceNote": "BD industrial mill ex-factory reference",
+      "effectiveDate": "2026-12-28",
+      "createdAt": "2026-12-28T13:03:46.687Z",
+      "updatedAt": "2026-12-28T13:03:46.687Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "mbm-seed-4",
+      "companyId": "comp-rack",
+      "skuPrefix": "MM-DK",
+      "itemName": "Pre-Galvanized Wire Mesh Decking Panel",
+      "category": "Fasteners & Mesh",
+      "unit": "pcs",
+      "marketMinBdt": 1450,
+      "marketAvgBdt": 1620,
+      "marketMaxBdt": 1850,
+      "lastHistoricalPaidBdt": 1620,
+      "sourceNote": "5mm galvanized mesh Q3/Q4 quote average",
+      "effectiveDate": "2026-12-28",
+      "createdAt": "2026-12-28T13:03:46.687Z",
+      "updatedAt": "2026-12-28T13:03:46.687Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "mbm-seed-5",
+      "companyId": "comp-rack",
+      "skuPrefix": "MM-ANC",
+      "itemName": "M12 Heavy-Duty Wedge Anchor Bolt Set",
+      "category": "Fasteners & Mesh",
+      "unit": "pcs",
+      "marketMinBdt": 68,
+      "marketAvgBdt": 82,
+      "marketMaxBdt": 98,
+      "lastHistoricalPaidBdt": 82,
+      "sourceNote": "Imported zinc-plated Grade 8.8 fasteners",
+      "effectiveDate": "2026-12-28",
+      "createdAt": "2026-12-28T13:03:46.687Z",
+      "updatedAt": "2026-12-28T13:03:46.687Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "mbm-seed-6",
+      "companyId": "comp-rack",
+      "skuPrefix": "MM-SPC",
+      "itemName": "Back-to-Back Row Spacer & Safety Pin Kit",
+      "category": "Fasteners & Mesh",
+      "unit": "pcs",
+      "marketMinBdt": 210,
+      "marketAvgBdt": 255,
+      "marketMaxBdt": 310,
+      "lastHistoricalPaidBdt": 255,
+      "sourceNote": "Fabricated accessories average",
+      "effectiveDate": "2026-12-28",
+      "createdAt": "2026-12-28T13:03:46.687Z",
+      "updatedAt": "2026-12-28T13:03:46.687Z",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "mbm-seed-7",
+      "companyId": "comp-rack",
+      "skuPrefix": "MM-PWD",
+      "itemName": "Epoxy-Polyester Powder Coating (RAL 5005/2004)",
+      "category": "Coatings & Consumables",
+      "unit": "kg",
+      "marketMinBdt": 520,
+      "marketAvgBdt": 585,
+      "marketMaxBdt": 660,
+      "lastHistoricalPaidBdt": 585,
+      "sourceNote": "Industrial coating supplier benchmark",
+      "effectiveDate": "2026-12-28",
+      "createdAt": "2026-12-28T13:03:46.687Z",
+      "updatedAt": "2026-12-28T13:03:46.687Z",
+      "syncStatus": "synced"
+    }
+  ],
+  "purchaseRequisitions": [
+    {
+      "id": "pr-seed-1",
+      "companyId": "comp-rack",
+      "prCode": "PR-2026-001",
+      "title": "Gazipur Line 1 — S235JR Steel Coil & M12 Anchor Replenishment",
+      "sourceType": "low_stock",
+      "designJobId": null,
+      "designJobCode": null,
+      "clientCompanyName": "General Warehouse Buffer",
+      "priority": "high",
+      "requiredByDate": "2027-01-11",
+      "status": "rfq_open",
+      "items": [
+        {
+          "id": "pri-seed-1",
+          "sku": "MM-COIL-25MM",
+          "name": "S235JR Hot-Rolled Steel Coil (2.5mm)",
+          "category": "Steel Coil & Sections",
+          "unit": "kg",
+          "requiredQty": 4500,
+          "inStockQty": 900,
+          "shortfallQty": 3600,
+          "estimatedMarketRateBdt": 126,
+          "estimatedTotalBdt": 453600
+        },
+        {
+          "id": "pri-seed-2",
+          "sku": "MM-ANC-M12",
+          "name": "M12 Heavy-Duty Wedge Anchor Bolt Set",
+          "category": "Fasteners & Mesh",
+          "unit": "pcs",
+          "requiredQty": 400,
+          "inStockQty": 80,
+          "shortfallQty": 320,
+          "estimatedMarketRateBdt": 82,
+          "estimatedTotalBdt": 26240
+        }
+      ],
+      "estimatedTotalBdt": 479840,
+      "requestedById": "emp-scm",
+      "requestedByName": "SCM Procurement Lead",
+      "departmentId": "dept-scm",
+      "justification": "Raw coil safety stock dropped below reorder point for active pallet rack schedules.",
+      "requiresMdApproval": false,
+      "linkedRfqId": "rfq-seed-1",
+      "createdAt": "2026-12-28T13:03:46.687Z",
+      "updatedAt": "2026-12-28T13:03:46.687Z",
+      "syncStatus": "synced"
+    }
+  ],
+  "procurementRfqs": [
+    {
+      "id": "rfq-seed-1",
+      "companyId": "comp-rack",
+      "rfqCode": "RFQ-2026-001",
+      "prId": "pr-seed-1",
+      "prCode": "PR-2026-001",
+      "title": "Gazipur Line 1 — S235JR Steel Coil & M12 Anchor Replenishment",
+      "status": "evaluated",
+      "closingDate": "2027-01-11",
+      "items": [
+        {
+          "id": "pri-seed-1",
+          "sku": "MM-COIL-25MM",
+          "name": "S235JR Hot-Rolled Steel Coil (2.5mm)",
+          "category": "Steel Coil & Sections",
+          "unit": "kg",
+          "requiredQty": 4500,
+          "inStockQty": 900,
+          "shortfallQty": 3600,
+          "estimatedMarketRateBdt": 126,
+          "estimatedTotalBdt": 453600
+        },
+        {
+          "id": "pri-seed-2",
+          "sku": "MM-ANC-M12",
+          "name": "M12 Heavy-Duty Wedge Anchor Bolt Set",
+          "category": "Fasteners & Mesh",
+          "unit": "pcs",
+          "requiredQty": 400,
+          "inStockQty": 80,
+          "shortfallQty": 320,
+          "estimatedMarketRateBdt": 82,
+          "estimatedTotalBdt": 26240
+        }
+      ],
+      "quotes": [
+        {
+          "id": "q-seed-1",
+          "vendorId": "vnd-fallback-1",
+          "vendorCode": "VND-STEEL-01",
+          "vendorName": "BSRM Industrial Steel Supply",
+          "linePrices": [
+            {
+              "itemId": "pri-seed-1",
+              "sku": "MM-COIL-25MM",
+              "unitPriceBdt": 121,
+              "lineTotalBdt": 435600
+            },
+            {
+              "itemId": "pri-seed-2",
+              "sku": "MM-ANC-M12",
+              "unitPriceBdt": 80,
+              "lineTotalBdt": 25600
+            }
+          ],
+          "quotedSubtotalBdt": 461200,
+          "freightBdt": 0,
+          "freightIncluded": true,
+          "vatPct": 15,
+          "grandTotalBdt": 530380,
+          "leadTimeDays": 7,
+          "creditDays": 30,
+          "paymentTerms": "30 Days Post-GRN LC / Bank Transfer",
+          "warrantyMonths": 12,
+          "validUntil": "2027-01-18",
+          "quotationRef": "QTN-BSRM-2026-114",
+          "notes": "Mill test certificate EN 10204 3.1 included with every coil heat lot.",
+          "submittedAt": "2026-12-28T13:03:46.687Z"
+        },
+        {
+          "id": "q-seed-2",
+          "vendorId": "vnd-fallback-2",
+          "vendorCode": "VND-STEEL-02",
+          "vendorName": "AKS Cold-Roll Mills Ltd.",
+          "linePrices": [
+            {
+              "itemId": "pri-seed-1",
+              "sku": "MM-COIL-25MM",
+              "unitPriceBdt": 132,
+              "lineTotalBdt": 475200
+            },
+            {
+              "itemId": "pri-seed-2",
+              "sku": "MM-ANC-M12",
+              "unitPriceBdt": 88,
+              "lineTotalBdt": 28160
+            }
+          ],
+          "quotedSubtotalBdt": 503360,
+          "freightBdt": 14000,
+          "freightIncluded": false,
+          "vatPct": 15,
+          "grandTotalBdt": 594964,
+          "leadTimeDays": 12,
+          "creditDays": 15,
+          "paymentTerms": "50% Advance, 50% on Delivery",
+          "warrantyMonths": 6,
+          "validUntil": "2027-01-18",
+          "quotationRef": "QTN-AKS-2026-089",
+          "notes": "Freight extra from Chattogram depot.",
+          "submittedAt": "2026-12-28T13:03:46.687Z"
+        }
+      ],
+      "createdAt": "2026-12-28T13:03:46.687Z",
+      "updatedAt": "2026-12-28T13:03:46.687Z",
+      "syncStatus": "synced"
+    }
+  ],
+  "purchaseOrders": [],
+  "goodsReceipts": [],
+  "vendorInvoices": []
 }

@@ -7,6 +7,7 @@ import {
   Cctv,
   CheckSquare,
   ClipboardList,
+  DraftingCompass,
   Factory,
   FilePlus2,
   FileText,
@@ -157,6 +158,7 @@ export const OfficeDepartmentHub: React.FC<OfficeDepartmentHubProps> = ({
         metricValue: String(activeLeads),
         icon: TrendingUp,
         workflows: [
+          { module: 'design-studio', labelEn: 'Design Studio', labelBn: 'ডিজাইন স্টুডিও' },
           { module: 'sales', labelEn: 'CRM & Clients', labelBn: 'সিআরএম' },
           { module: 'website-cms', labelEn: 'Website CMS', labelBn: 'ওয়েব সিএমএস' },
           { module: 'brand-kit', labelEn: 'BrandKit', labelBn: 'ব্র্যান্ডকিট' },
@@ -177,6 +179,7 @@ export const OfficeDepartmentHub: React.FC<OfficeDepartmentHubProps> = ({
         metricValue: String(totalRackSkus),
         icon: Package,
         workflows: [
+          { module: 'procurement', labelEn: 'Procurement Studio', labelBn: 'প্রকিউরমেন্ট স্টুডিও' },
           { module: 'supply-chain', labelEn: 'Store & QR', labelBn: 'স্টোর ও কিউআর' },
           { module: 'admin', labelEn: 'Admin Desk', labelBn: 'প্রশাসন' },
           { module: 'documents', labelEn: 'Document Vault', labelBn: 'নথিপত্র' },
@@ -351,6 +354,17 @@ export const OfficeDepartmentHub: React.FC<OfficeDepartmentHubProps> = ({
             labelBn: 'এআই গ্রোথ কিউ',
             icon: Sparkles,
             onClick: () => onNavigate('growth-queue'),
+          },
+        ]
+      : []),
+    ...(canAccessModule(data.viewer as any, 'design-studio')
+      ? [
+          {
+            id: 'qa-design',
+            labelEn: 'Design Studio',
+            labelBn: 'ডিজাইন স্টুডিও',
+            icon: DraftingCompass,
+            onClick: () => onNavigate('design-studio'),
           },
         ]
       : []),

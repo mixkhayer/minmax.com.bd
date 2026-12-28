@@ -7,10 +7,12 @@ import {
   QrCode,
   ScanLine,
   Search,
+  ShoppingCart,
   Warehouse,
 } from 'lucide-react';
 import {
   Language,
+  ModuleId,
   RackComponentCategory,
   RackComponentItem,
   RackInventoryStatus,
@@ -28,6 +30,7 @@ interface SupplyChainQrViewProps {
   theme?: ThemeMode;
   onUpdated: (payload: ErpBootstrapPayload) => void;
   onOpenNotifications?: () => void;
+  onNavigate?: (mod: ModuleId) => void;
 }
 
 const CATEGORIES: RackComponentCategory[] = [
@@ -69,6 +72,7 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
   theme = 'light',
   onUpdated,
   onOpenNotifications,
+  onNavigate,
 }) => {
   const isReadOnly = data.roleCapabilities.isReadOnly;
   const components = Array.isArray(data.rackComponents) ? data.rackComponents : [];
@@ -248,6 +252,17 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
               <span>Register Rack Component</span>
             </button>
           )}
+          {onNavigate && (
+            <button
+              type="button"
+              data-testid="scm-open-procurement-btn"
+              onClick={() => onNavigate('procurement')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--brand-primary)]/40 bg-[var(--brand-tint)] text-[var(--brand-interactive)] hover:opacity-90 font-semibold cursor-pointer"
+            >
+              <ShoppingCart className="w-4 h-4" aria-hidden="true" />
+              <span>Order Material (PR)</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -268,8 +283,19 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
             <span>Low-Stock Alerts</span>
             {lowStockCount > 0 && <AlertTriangle className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />}
           </div>
-          <div className="text-2xl font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
-            {lowStockCount}
+          <div className="flex items-end justify-between gap-2 mt-1">
+            <div className="text-2xl font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
+              {lowStockCount}
+            </div>
+            {lowStockCount > 0 && onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('procurement')}
+                className="text-[11px] font-semibold text-[var(--brand-interactive)] hover:underline cursor-pointer"
+              >
+                Replenish →
+              </button>
+            )}
           </div>
         </div>
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">

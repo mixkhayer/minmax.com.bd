@@ -60,6 +60,9 @@ import {
   extractDataUrlMimeAndBuffer,
   processClientLogoBuffer,
 } from './src/server/logoProcessor';
+import { registerDesignStudioRoutes } from './src/server/designStudioRoutes';
+import { registerProcurementRoutes } from './src/server/procurementRoutes';
+import { sanitizeDesignJobForViewer } from './src/core/rackDesignStudio';
 import { sanitizeCareerFormConfig, validateCareerSubmission } from './src/core/careerValidation';
 import { DEFAULT_BRAND_KIT, DEFAULT_CAREER_FORM_CONFIG, LEGACY_301_REDIRECTS } from './src/config/company';
 import {
@@ -306,8 +309,15 @@ function loadOrSeedDb(): ErpDatabaseState {
           'userLocations',
           'rackComponents',
           'productionOrders',
+          'rackDesignJobs',
           'qrScanEvents',
           'vendorReliabilities',
+          'marketBenchmarks',
+          'purchaseRequisitions',
+          'procurementRfqs',
+          'purchaseOrders',
+          'goodsReceipts',
+          'vendorInvoices',
           'financeAccounts',
           'financeEntries',
           'qualityInspections',
@@ -1240,8 +1250,18 @@ function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', c
     userLocationHistoryCount: canViewTrackedLocations(viewer) ? allUserLocations.length : 0,
     rackComponents: Array.isArray(db.rackComponents) ? db.rackComponents : [],
     productionOrders: Array.isArray(db.productionOrders) ? db.productionOrders : [],
+    rackDesignJobs: Array.isArray(db.rackDesignJobs)
+      ? db.rackDesignJobs.map((j) => sanitizeDesignJobForViewer(j, viewer))
+      : [],
     qrScanEvents: Array.isArray(db.qrScanEvents) ? db.qrScanEvents : [],
     vendorReliabilities: Array.isArray(db.vendorReliabilities) ? db.vendorReliabilities : [],
+    marketBenchmarks: Array.isArray(db.marketBenchmarks) ? db.marketBenchmarks : [],
+    purchaseRequisitions: Array.isArray(db.purchaseRequisitions) ? db.purchaseRequisitions : [],
+    procurementRfqs: Array.isArray(db.procurementRfqs) ? db.procurementRfqs : [],
+    purchaseOrders: Array.isArray(db.purchaseOrders) ? db.purchaseOrders : [],
+    goodsReceipts: Array.isArray(db.goodsReceipts) ? db.goodsReceipts : [],
+    vendorInvoices: Array.isArray(db.vendorInvoices) ? db.vendorInvoices : [],
+    vendorRfqFormConfig: db.vendorRfqFormConfig,
     financeAccounts: filterByCompanyScope(
       Array.isArray(db.financeAccounts) ? db.financeAccounts : [],
       activeCompanyId,
@@ -1918,6 +1938,26 @@ async function startServer() {
       saveDb(db);
     }
     res.json({ ok: true, downloadCount: target ? target.downloadCount + 1 : 0 });
+  });
+
+  // Rack Design & MD Release Studio (AI Watermarked Drafts, Client Review Portal, Vault, MD Gate & Factory Release)
+  registerDesignStudioRoutes({
+    app,
+    db,
+    saveDb,
+    authMiddleware,
+    buildScopedBootstrap,
+    checkRateLimit,
+  });
+
+  // Procurement & Smart Vendor Studio (PR -> RFQ + AI Market Advisor -> PO + MD Gate -> GRN -> Supply Chain & Incoming QC -> 3-Way Match)
+  registerProcurementRoutes({
+    app,
+    db,
+    saveDb,
+    authMiddleware,
+    buildScopedBootstrap,
+    checkRateLimit,
   });
 
   // Google Maps Geocoding Server Proxy (avoids CORS & hides REST queries cleanly)

@@ -409,6 +409,9 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
     (l) => l.status === 'new' || l.status === 'qualified'
   ).length;
   const pendingMdApprovals = requests.filter((r) => r.status === 'pending');
+  const pendingProcurementMdCount =
+    (data.purchaseRequisitions || []).filter((p) => p.status === 'pending_md_approval').length +
+    (data.purchaseOrders || []).filter((p) => p.status === 'pending_md_approval').length;
   const displayedPendingMd = pendingMdApprovals.slice(0, visiblePendingCount);
 
   const totalTeamMembers = employees.filter((e) => e.status === 'active').length;
@@ -446,6 +449,21 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
         cta: isBn ? 'ইনবক্স খুলুন' : 'Open Approvals',
         onClick: () => onNavigate('requests'),
         icon: Clock,
+      });
+    }
+
+    if (isMd && pendingProcurementMdCount > 0) {
+      cards.push({
+        id: 'proc-md',
+        title: isBn
+          ? `${pendingProcurementMdCount}টি প্রকিউরমেন্ট অনুমোদন বাকি`
+          : `Approve ${pendingProcurementMdCount} Procurement PR/PO${pendingProcurementMdCount === 1 ? '' : 's'}`,
+        desc: isBn
+          ? 'বড় বাজেটের কাঁচামাল ক্রয় ও ভেন্ডর ওভাররাইডে MD স্বাক্ষর প্রয়োজন।'
+          : 'High-value raw material purchases or vendor overrides await MD sign-off.',
+        cta: isBn ? 'প্রকিউরমেন্ট খুলুন' : 'Open Procurement',
+        onClick: () => onNavigate('procurement'),
+        icon: ShieldCheck,
       });
     }
 
@@ -503,6 +521,7 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
   }, [
     pendingMyApproval.length,
     pendingMdApprovals.length,
+    pendingProcurementMdCount,
     isMd,
     isBn,
     viewer,

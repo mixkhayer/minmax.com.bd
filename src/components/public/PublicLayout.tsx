@@ -649,6 +649,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                   { path: '/process', label: 'Manufacturing Process & QC' },
                   { path: '/case-studies', label: 'Case Studies & Projects' },
                   { path: '/complaints', label: 'Consumer Care & SLA' },
+                  { path: '/vendor-rfq', label: language === 'bn' ? 'ভেন্ডর RFQ পোর্টাল' : 'Vendor RFQ Portal' },
                   { path: '/career', label: 'Careers' },
                 ].map((link) => (
                   <li key={link.path}>

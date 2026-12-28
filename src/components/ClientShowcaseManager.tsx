@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  DraftingCompass,
   ExternalLink,
   Layers,
   Plus,
@@ -40,6 +41,7 @@ interface ClientShowcaseManagerProps {
   data: ErpBootstrapPayload;
   language: Language;
   onUpdated: (payload: ErpBootstrapPayload) => void;
+  onSendLeadToDesignStudio?: (leadId: string) => void;
 }
 
 const QUOTE_STAGES: QuoteStage[] = [
@@ -55,6 +57,7 @@ const QUOTE_STAGES: QuoteStage[] = [
 export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
   data,
   onUpdated,
+  onSendLeadToDesignStudio,
 }) => {
   const canManage = data.roleCapabilities.canManageClientShowcase;
   const [tab, setTab] = useState<'clients' | 'leads' | 'quotes'>('clients');
@@ -953,10 +956,13 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                 <th className="py-3 px-4">Requirement Summary</th>
                 <th className="py-3 px-4">Est. Value</th>
                 <th className="py-3 px-4">Stage</th>
+                {onSendLeadToDesignStudio && <th className="py-3 px-4 text-right">Design Studio</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {data.leads.map((lead) => (
+              {data.leads.map((lead) => {
+                const linkedJob = (data.rackDesignJobs || []).find((j) => j.sourceLeadId === lead.id);
+                return (
                 <tr key={lead.id}>
                   <td className="py-3 px-4 font-mono">
                     <div className="font-semibold text-[var(--text-primary)]">{lead.leadNumber}</div>
@@ -993,8 +999,26 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                       <option value="lost">Lost</option>
                     </select>
                   </td>
+                  {onSendLeadToDesignStudio && (
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        data-testid="lead-to-design-btn"
+                        onClick={() => onSendLeadToDesignStudio(lead.id)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border font-mono text-[11px] font-semibold cursor-pointer ${
+                          linkedJob
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+                            : 'border-[var(--brand-interactive)]/40 bg-[var(--brand-tint)] text-[var(--brand-interactive)] hover:opacity-90'
+                        }`}
+                      >
+                        <DraftingCompass className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>{linkedJob ? linkedJob.jobCode : 'Create Job'}</span>
+                      </button>
+                    </td>
+                  )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

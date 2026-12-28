@@ -13,7 +13,9 @@ import {
   CheckCircle2,
   CheckSquare,
   Download,
+  DraftingCompass,
   ExternalLink,
+  Factory,
   FileText,
   Plus,
   Search,
@@ -23,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   Language,
+  ModuleId,
   QcInspectionStage,
   QcResultStatus,
   QualityInspectionRecord,
@@ -57,6 +60,7 @@ interface QualityControlViewProps {
   language: Language;
   theme?: ThemeMode;
   onUpdated: (payload: ErpBootstrapPayload) => void;
+  onNavigate?: (mod: ModuleId) => void;
 }
 
 const QC_STAGES: QcInspectionStage[] = [
@@ -87,6 +91,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
   data,
   theme = 'light',
   onUpdated,
+  onNavigate,
 }) => {
   const canManageQc =
     !data.roleCapabilities.isReadOnly &&
@@ -514,8 +519,50 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
                   </td>
                   <td className="py-2.5 px-4">
                     <div className="font-mono font-semibold">{rec.componentSku}</div>
-                    <div className="text-[11px] text-[var(--text-secondary)] font-mono">
-                      Batch: {rec.batchNo} · WO: {rec.workOrderNo}
+                    <div className="text-[11px] text-[var(--text-secondary)] font-mono flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <span>Batch: {rec.batchNo} · WO: {rec.workOrderNo}</span>
+                      {(() => {
+                        const matchedGrn = (data.goodsReceipts || []).find(
+                          (g) => g.linkedQcInspectionIds.includes(rec.id) || g.heatBatchNumber === rec.batchNo
+                        );
+                        if (rec.stage === 'Incoming Steel' || matchedGrn) {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate?.('procurement')}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-[10px] font-mono text-emerald-700 dark:text-emerald-300 cursor-pointer hover:bg-emerald-500/20"
+                            >
+                              <span>{matchedGrn ? `${matchedGrn.grnCode} · ${matchedGrn.poCode}` : 'Procurement GRN'}</span>
+                            </button>
+                          );
+                        }
+                        const wo = data.productionOrders.find(
+                          (o) => o.id === rec.workOrderId || o.workOrderNo === rec.workOrderNo
+                        );
+                        if (!wo) return null;
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onNavigate?.('production')}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[10px] font-mono text-[var(--brand-interactive)] hover:bg-[var(--brand-tint)] cursor-pointer"
+                            >
+                              <Factory className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                              <span>{wo.stage}</span>
+                            </button>
+                            {wo.quoteNumber.startsWith('RD-') && (
+                              <button
+                                type="button"
+                                onClick={() => onNavigate?.('design-studio')}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-[10px] font-mono text-amber-800 dark:text-amber-300 cursor-pointer hover:bg-amber-500/20"
+                              >
+                                <DraftingCompass className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                                <span>{wo.quoteNumber}</span>
+                              </button>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   </td>
                   <td className="py-2.5 px-4 whitespace-nowrap">{rec.stage}</td>

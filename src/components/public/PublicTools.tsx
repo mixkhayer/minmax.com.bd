@@ -4,13 +4,17 @@ import {
   Calculator,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
+  ExternalLink,
   FileDown,
   Loader2,
   Printer,
+  QrCode,
   Ruler,
   SearchCheck,
   Send,
+  ShieldCheck,
   Sliders,
 } from 'lucide-react';
 import {
@@ -30,6 +34,7 @@ import {
 import { formatDateDDMMYYYY, formatLength, formatMass, formatMoneyLocalized } from '../../core/locale';
 import { storageService } from '../../services/storageService';
 import { RackConfigPrintSheet } from './RackConfigPrintSheet';
+import { ConfiguratorQrModal } from './ConfiguratorQrModal';
 import { downloadRackSpecPdf } from '../../lib/rackSpecPdfExport';
 
 interface ToolsCommonProps {
@@ -50,6 +55,7 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
   language,
   dimUnit,
   weightUnit,
+  onNavigate,
   onChangeCurrency,
   onToggleUnits,
   embedded = false,
@@ -64,6 +70,10 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
   const [depthMm, setDepthMm] = useState<number>(Number(params.get('depth')) || 1100);
   const [uprightHeightMm, setUprightHeightMm] = useState<number>(Number(params.get('h')) || 6000);
   const [loadPerLevelKg, setLoadPerLevelKg] = useState<number>(Number(params.get('load')) || 2000);
+  const [customNotes, setCustomNotes] = useState<string>(() => params.get('notes') || '');
+  const [activeCertTooltip, setActiveCertTooltip] = useState<string | null>(null);
+  const [tolerancesOpen, setTolerancesOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
   const [visitedSteps, setVisitedSteps] = useState<Record<number, boolean>>({ 1: true });
@@ -150,6 +160,48 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
     return `${window.location.origin}/configurator?${q}`;
   }, [family, bays, levels, bayWidthMm, depthMm, uprightHeightMm, loadPerLevelKg]);
 
+  const vendorRfqPath = useMemo(() => {
+    const familyLabelMap: Record<RackFamilyOption, string> = {
+      'selective-pallet': 'Selective Heavy Duty Pallet Rack',
+      'double-deep-pallet': 'Double-Deep Pallet Rack',
+      'drive-in-pallet': 'Drive-In High-Density Pallet Rack',
+      'longspan-shelving': 'Longspan Carton Shelving',
+      'mezzanine-platform': 'Multi-Tier Mezzanine System',
+    };
+    const q = new URLSearchParams({
+      src: 'configurator',
+      family,
+      familyLabel: familyLabelMap[family],
+      bays: String(bays),
+      levels: String(levels),
+      bw: String(bayWidthMm),
+      depth: String(depthMm),
+      h: String(uprightHeightMm),
+      load: String(loadPerLevelKg),
+      steelKg: String(output.estimatedSteelWeightKg),
+      frames: String(output.bom.uprightFrames),
+      beams: String(output.bom.pairOfBeams),
+      anchors: String(output.bom.anchorBolts),
+      deflectionMm: (bayWidthMm / 200).toFixed(1),
+      proofLoadKg: String(Math.round(loadPerLevelKg * 1.25)),
+      ...(customNotes.trim() ? { notes: customNotes.trim() } : {}),
+    });
+    return `/vendor-rfq?${q.toString()}`;
+  }, [
+    family,
+    bays,
+    levels,
+    bayWidthMm,
+    depthMm,
+    uprightHeightMm,
+    loadPerLevelKg,
+    output.estimatedSteelWeightKg,
+    output.bom.uprightFrames,
+    output.bom.pairOfBeams,
+    output.bom.anchorBolts,
+    customNotes,
+  ]);
+
   function copyShareUrl() {
     navigator.clipboard?.writeText(shareUrl).catch(() => {});
     setCopiedLink(true);
@@ -188,6 +240,7 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
         dimUnit,
         weightUnit,
         shareUrl,
+        customNotes: customNotes.trim() || undefined,
       });
       setPdfStatus('done');
       setTimeout(() => setPdfStatus('idle'), 3000);
@@ -213,7 +266,9 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
         productInterest: family,
         estimatedValueBdt: Math.round((output.estimatedPriceMinBdt + output.estimatedPriceMaxBdt) / 2),
         configSummary: summary,
-        notes: 'Submitted directly from Interactive Rack Configurator',
+        notes: customNotes.trim()
+          ? `Submitted from Interactive Rack Configurator | Client Engineering Notes: ${customNotes.trim()}`
+          : 'Submitted directly from Interactive Rack Configurator',
         consentGiven: leadForm.consentGiven,
         website_hp: leadForm.website_hp,
       });
@@ -456,36 +511,72 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
               >
                 Rack Family
               </label>
-              <button
-                type="button"
-                data-testid="cfg-row-pdf-btn"
-                disabled={pdfStatus === 'generating'}
-                onClick={() => {
-                  activateStep(1);
-                  handleDownloadPdfSpec();
-                }}
-                title={
-                  language === 'bn'
-                    ? 'এই কনফিগারেশনের PDF স্পেক ডাউনলোড করুন'
-                    : 'Download PDF specification for this rack configuration'
-                }
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-interactive)] hover:bg-[var(--brand-tint)] text-[10.5px] font-mono font-semibold text-[var(--brand-interactive)] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-65"
-              >
-                {pdfStatus === 'generating' ? (
-                  <Loader2 className="w-3 h-3 shrink-0 animate-spin" aria-hidden="true" />
-                ) : pdfStatus === 'done' ? (
-                  <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
-                ) : (
-                  <FileDown className="w-3 h-3 shrink-0" aria-hidden="true" />
-                )}
-                <span>
-                  {pdfStatus === 'generating'
-                    ? 'PDF...'
-                    : pdfStatus === 'done'
-                    ? 'Saved'
-                    : 'PDF Spec'}
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="cfg-row-rfq-btn"
+                  onClick={() => {
+                    activateStep(1);
+                    onNavigate(vendorRfqPath);
+                  }}
+                  title={
+                    language === 'bn'
+                      ? 'এই স্পেসিফিকেশন সরাসরি ভেন্ডর RFQ পোর্টালে পাঠান'
+                      : 'Send selected engineering specs directly to the Vendor RFQ Submission portal'
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-[10.5px] font-mono font-semibold text-sky-700 dark:text-sky-300 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{language === 'bn' ? 'ভেন্ডর RFQ' : 'Vendor RFQ'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="cfg-row-qr-btn"
+                  onClick={() => {
+                    activateStep(1);
+                    setQrModalOpen(true);
+                  }}
+                  title={
+                    language === 'bn'
+                      ? 'ফ্যাক্টরি ফ্লোর স্ক্যানের জন্য স্ট্রাকচার্ড QR কোড জেনারেট করুন'
+                      : 'Generate scannable factory floor QR spec label'
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-[10.5px] font-mono font-semibold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <QrCode className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{language === 'bn' ? 'ফ্যাক্টরি QR' : 'Factory QR'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="cfg-row-pdf-btn"
+                  disabled={pdfStatus === 'generating'}
+                  onClick={() => {
+                    activateStep(1);
+                    handleDownloadPdfSpec();
+                  }}
+                  title={
+                    language === 'bn'
+                      ? 'এই কনফিগারেশনের PDF স্পেক ডাউনলোড করুন'
+                      : 'Download PDF specification for this rack configuration'
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-interactive)] hover:bg-[var(--brand-tint)] text-[10.5px] font-mono font-semibold text-[var(--brand-interactive)] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-65"
+                >
+                  {pdfStatus === 'generating' ? (
+                    <Loader2 className="w-3 h-3 shrink-0 animate-spin" aria-hidden="true" />
+                  ) : pdfStatus === 'done' ? (
+                    <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <FileDown className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>
+                    {pdfStatus === 'generating'
+                      ? 'PDF...'
+                      : pdfStatus === 'done'
+                      ? 'Saved'
+                      : 'PDF Spec'}
+                  </span>
+                </button>
+              </div>
             </div>
             <select
               id="cfg-rack-family"
@@ -502,6 +593,221 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
               <option value="longspan-shelving">Longspan Carton Shelving</option>
               <option value="mezzanine-platform">Multi-Tier Mezzanine System</option>
             </select>
+
+            {/* Engineering Certification Badges with Detail Tooltips */}
+            <div
+              data-testid="cfg-row-cert-badges"
+              className="flex flex-wrap items-center gap-1.5 pt-1 relative"
+              onMouseLeave={() => setActiveCertTooltip(null)}
+            >
+              {(
+                [
+                  {
+                    id: 'iso-9001',
+                    label: 'ISO 9001',
+                    tone: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                    title: 'ISO 9001:2015 Quality Management',
+                    detailEn: 'Documented QC checks covering steel coil traceability, robotic weld penetration, and 60–80 µm powder coating DFT.',
+                    detailBn: 'স্টিল কয়েল ট্রেসিবিলিটি, রোবোটিক ওয়েল্ডিং এবং ৬০–৮০ মাইক্রন পাউডার কোটিং মান নিয়ন্ত্রণ নিশ্চিত।',
+                  },
+                  {
+                    id: 'ce-mark',
+                    label: 'CE',
+                    tone: 'border-[var(--brand-interactive)]/35 bg-[var(--brand-tint)] text-[var(--brand-interactive)]',
+                    title: 'CE Structural Conformity',
+                    detailEn: 'Industrial steel racking designed with EN 15512 / FEM 10.2.02 principles for safe warehouse load handling.',
+                    detailBn: 'নিরাপদ ওয়্যারহাউস লোড হ্যান্ডলিংয়ের জন্য EN 15512 / FEM 10.2.02 নীতিমালায় নকশাকৃত।',
+                  },
+                  {
+                    id: 'fea-load',
+                    label: 'FEA Load Certified',
+                    tone: 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300',
+                    title: 'FEA Structural & Deflection Verified',
+                    detailEn: 'Beam deflection checked to <= L/200 under full UDL with upright buckling factor of safety >= 1.50.',
+                    detailBn: 'পূর্ণ লোডে বিম ডিফ্লেকশন L/200 সীমায় এবং আপরাইট সেফটি ফ্যাক্টর >= ১.৫০ যাচাইকৃত।',
+                  },
+                ] as const
+              ).map((cert) => {
+                const isOpen = activeCertTooltip === cert.id;
+                return (
+                  <div key={cert.id} className="relative">
+                    <button
+                      type="button"
+                      data-testid={`cfg-cert-badge-${cert.id}`}
+                      aria-expanded={isOpen}
+                      aria-describedby={isOpen ? `cfg-cert-tip-${cert.id}` : undefined}
+                      onMouseEnter={() => setActiveCertTooltip(cert.id)}
+                      onFocus={() => setActiveCertTooltip(cert.id)}
+                      onBlur={() => setActiveCertTooltip((curr) => (curr === cert.id ? null : curr))}
+                      onClick={() => setActiveCertTooltip((curr) => (curr === cert.id ? null : cert.id))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') setActiveCertTooltip(null);
+                      }}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] font-semibold leading-tight whitespace-nowrap cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-interactive)]/50 ${cert.tone}`}
+                    >
+                      <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>{cert.label}</span>
+                    </button>
+                    {isOpen && (
+                      <div
+                        id={`cfg-cert-tip-${cert.id}`}
+                        role="tooltip"
+                        data-testid={`cfg-cert-tooltip-${cert.id}`}
+                        className="absolute left-0 bottom-full mb-1.5 z-40 w-64 max-w-[72vw] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-lg p-2.5 text-left space-y-1 pointer-events-none"
+                      >
+                        <div className="text-[11px] font-semibold text-zinc-900 dark:text-zinc-100 leading-tight">
+                          {cert.title}
+                        </div>
+                        <p className="text-[10.5px] leading-snug text-zinc-600 dark:text-zinc-300 font-sans">
+                          {language === 'bn' ? cert.detailBn : cert.detailEn}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Inline Editable Custom Engineering Notes */}
+            <div className="pt-1.5 border-t border-zinc-200/80 dark:border-zinc-700/70 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="cfg-custom-notes"
+                  className="text-[10.5px] font-medium text-zinc-600 dark:text-zinc-300"
+                >
+                  {language === 'bn'
+                    ? 'বিশেষ ইঞ্জিনিয়ারিং নোট (ঐচ্ছিক)'
+                    : 'Custom Engineering Notes (Optional)'}
+                </label>
+                <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-400 tabular-nums">
+                  {customNotes.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomNotes('')}
+                      className="text-[var(--brand-interactive)] hover:underline cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <span>{customNotes.length}/220</span>
+                </div>
+              </div>
+              <input
+                id="cfg-custom-notes"
+                data-testid="cfg-custom-notes-input"
+                type="text"
+                maxLength={220}
+                value={customNotes}
+                onChange={(e) => {
+                  setCustomNotes(e.target.value);
+                  activateStep(1);
+                }}
+                placeholder={
+                  language === 'bn'
+                    ? 'যেমন: কোল্ড স্টোরেজ -25°C, গ্যালভানাইজড ফিনিশ, M12 অ্যাঙ্কর'
+                    : 'e.g. Cold storage -25°C, galvanized finish, M12 anchors'
+                }
+                className="w-full px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] text-[var(--text-primary)] placeholder:text-zinc-400 dark:placeholder:text-zinc-500"
+              />
+            </div>
+
+            {/* Expandable Accordion: Detailed Material Tolerances & Load Test Parameters */}
+            <div className="pt-1.5 border-t border-zinc-200/80 dark:border-zinc-700/70">
+              <button
+                type="button"
+                data-testid="cfg-tolerances-toggle"
+                aria-expanded={tolerancesOpen}
+                aria-controls="cfg-tolerances-panel"
+                onClick={() => {
+                  setTolerancesOpen((prev) => !prev);
+                  activateStep(1);
+                }}
+                className="w-full flex items-center justify-between gap-2 py-1 text-left text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:text-[var(--brand-interactive)] transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Ruler className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                  <span>
+                    {language === 'bn'
+                      ? 'মেটেরিয়াল টলারেন্স ও লোড টেস্ট প্যারামিটার'
+                      : 'Material Tolerances & Load Test Parameters'}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform duration-200 ${
+                    tolerancesOpen ? 'rotate-180 text-[var(--brand-interactive)]' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {tolerancesOpen && (
+                <div
+                  id="cfg-tolerances-panel"
+                  data-testid="cfg-tolerances-panel"
+                  className="mt-2 rounded-md border border-zinc-200 dark:border-zinc-700/80 bg-white dark:bg-zinc-900/90 p-2.5 space-y-2.5 text-[10.5px]"
+                >
+                  <div className="grid grid-cols-2 gap-2 font-mono">
+                    <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
+                      <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
+                        Steel Grade &amp; Coil
+                      </div>
+                      <div className="font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                        S235JR / SS400
+                      </div>
+                      <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
+                        Gauge Tol: ±0.08 mm CRCA
+                      </div>
+                    </div>
+                    <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
+                      <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
+                        Max Deflection (L/200)
+                      </div>
+                      <div className="font-bold text-[var(--brand-interactive)] mt-0.5 tabular-nums">
+                        ≤ {(bayWidthMm / 200).toFixed(1)} mm
+                      </div>
+                      <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
+                        At {loadPerLevelKg.toLocaleString()} kg UDL
+                      </div>
+                    </div>
+                    <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
+                      <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
+                        Proof Load Test (1.25×)
+                      </div>
+                      <div className="font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
+                        {Math.round(loadPerLevelKg * 1.25).toLocaleString()} kg
+                      </div>
+                      <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
+                        Residual &lt; 0.5 mm post-hold
+                      </div>
+                    </div>
+                    <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
+                      <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
+                        Coating &amp; Weld Spec
+                      </div>
+                      <div className="font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                        60–80 µm DFT
+                      </div>
+                      <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
+                        AWS D1.1 · Punch ±0.5 mm
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-zinc-200/70 dark:border-zinc-700/60 text-[10px] font-mono text-zinc-600 dark:text-zinc-300">
+                    <span>
+                      Upright FoS: <strong>≥ 1.50</strong> · Anchor: <strong>M12 (65 Nm)</strong> · Est. Steel: <strong>{output.estimatedSteelWeightKg.toLocaleString()} kg</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(vendorRfqPath)}
+                      className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer"
+                    >
+                      <span>{language === 'bn' ? 'RFQ পোর্টালে কোট করুন →' : 'Quote in Vendor RFQ →'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
@@ -744,11 +1050,33 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
             </h2>
 
             {submittedLead ? (
-              <div className="p-4 rounded border border-emerald-500/40 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>
-                  Received inside MinMax ERP CRM! Reference: <strong className="font-mono">{submittedLead}</strong>. Our sales engineer will send a formal CAD layout and quote.
-                </span>
+              <div className="p-4 rounded border border-emerald-500/40 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-2 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    {language === 'bn' ? (
+                      <>
+                        MinMax ERP CRM-এ সংরক্ষিত! রেফারেন্স:{' '}
+                        <strong className="font-mono">{submittedLead}</strong>। আপনার র‍্যাক স্পেক ও নোট{' '}
+                        <strong>Rack Design &amp; Release Studio</strong>-তে এক-ক্লিকে ইম্পোর্টের জন্য প্রস্তুত।
+                      </>
+                    ) : (
+                      <>
+                        Received inside MinMax ERP CRM! Reference:{' '}
+                        <strong className="font-mono">{submittedLead}</strong>. Full rack specs &amp; notes are queued for one-click intake inside{' '}
+                        <strong>Rack Design &amp; Release Studio</strong>.
+                      </>
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQrModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-emerald-600/40 bg-white dark:bg-zinc-900 text-emerald-700 dark:text-emerald-300 font-mono font-semibold cursor-pointer shrink-0 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+                >
+                  <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{language === 'bn' ? 'QR লেবেল' : 'Factory QR Label'}</span>
+                </button>
               </div>
             ) : (
               <form onSubmit={handleSubmitConfigLead} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -831,6 +1159,22 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
         dimUnit={dimUnit}
         weightUnit={weightUnit}
         shareUrl={shareUrl}
+        customNotes={customNotes.trim() || undefined}
+      />
+      <ConfiguratorQrModal
+        open={qrModalOpen}
+        onClose={() => setQrModalOpen(false)}
+        language={language}
+        companyName={siteData.companyProfile.mainLegalEntity}
+        family={family}
+        bays={bays}
+        levels={levels}
+        bayWidthMm={bayWidthMm}
+        depthMm={depthMm}
+        uprightHeightMm={uprightHeightMm}
+        loadPerLevelKg={loadPerLevelKg}
+        output={output}
+        customNotes={customNotes.trim() || undefined}
       />
     </section>
   );

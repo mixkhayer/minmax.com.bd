@@ -41,6 +41,8 @@ const ALL_MODULES: ModuleId[] = [
   'supply-chain',
   'production',
   'quality',
+  'design-studio',
+  'procurement',
   'sales',
   'hr',
   'admin',

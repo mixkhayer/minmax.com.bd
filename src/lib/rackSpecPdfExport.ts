@@ -24,6 +24,7 @@ export interface RackSpecPdfParams {
   dimUnit: DimensionUnit;
   weightUnit: WeightUnit;
   shareUrl: string;
+  customNotes?: string;
 }
 
 const FAMILY_LABELS: Record<RackFamilyOption, string> = {
@@ -118,6 +119,7 @@ export async function buildRackSpecPdf(params: RackSpecPdfParams): Promise<jsPDF
     dimUnit,
     weightUnit,
     shareUrl,
+    customNotes,
   } = params;
 
   const doc = new jsPDF({
@@ -526,7 +528,18 @@ export async function buildRackSpecPdf(params: RackSpecPdfParams): Promise<jsPDF
   doc.setFontSize(6.2);
   doc.setTextColor(...BLUE);
   const urlLines = doc.splitTextToSize(shareUrl, contentW - 38);
-  doc.text(urlLines.slice(0, 2), margin + 3.5, y + 22.8);
+  doc.text(urlLines.slice(0, 1), margin + 3.5, y + 20.6);
+
+  if (customNotes && customNotes.trim()) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(...NAVY);
+    const noteLine = doc.splitTextToSize(
+      pdfSafeText(`Client Notes: ${customNotes.trim()}`),
+      contentW - 38
+    );
+    doc.text(noteLine.slice(0, 1), margin + 3.5, y + 25.4);
+  }
 
   if (qrDataUrl) {
     doc.setFillColor(255, 255, 255);
