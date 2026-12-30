@@ -731,35 +731,56 @@ export function validateSafeWebhookUrl(rawUrl: string): WebhookUrlValidationResu
     return { valid: false, reason: 'Webhook endpoint URL must not include embedded credentials.' };
   }
   const host = parsed.hostname.toLowerCase();
+  const bareHost = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
   if (
-    !host ||
-    host === 'localhost' ||
-    host === '0.0.0.0' ||
-    host === '::1' ||
-    host === '[::1]' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal')
+    !bareHost ||
+    bareHost === 'localhost' ||
+    bareHost === '0.0.0.0' ||
+    bareHost === '::' ||
+    bareHost === '::1' ||
+    bareHost.endsWith('.localhost') ||
+    bareHost.endsWith('.local') ||
+    bareHost.endsWith('.internal')
   ) {
     return { valid: false, reason: 'Webhook endpoint cannot target loopback or local/internal hosts.' };
   }
+
+  const isPrivateIpv4 = (a: number, b: number): boolean =>
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168);
+
   // Block literal IPv4 private, loopback, and link-local ranges
-  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  const ipv4Match = bareHost.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4Match) {
-    const [, aStr, bStr] = ipv4Match;
-    const a = Number(aStr);
-    const b = Number(bStr);
-    if (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    ) {
+    if (isPrivateIpv4(Number(ipv4Match[1]), Number(ipv4Match[2]))) {
       return { valid: false, reason: 'Webhook endpoint cannot target private or link-local IP addresses.' };
     }
   }
+
+  // Block IPv6 link-local (fe80::/10), ULA (fc00::/7), and IPv4-mapped IPv6 (::ffff:a.b.c.d or ::ffff:xxxx:yyyy)
+  if (bareHost.includes(':')) {
+    if (/^(fe[89ab]|fc|fd)/i.test(bareHost)) {
+      return { valid: false, reason: 'Webhook endpoint cannot target private or link-local IPv6 addresses.' };
+    }
+    const mappedDotted = bareHost.match(/^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/i);
+    if (mappedDotted && isPrivateIpv4(Number(mappedDotted[1]), Number(mappedDotted[2]))) {
+      return { valid: false, reason: 'Webhook endpoint cannot target IPv4-mapped private IP addresses.' };
+    }
+    const mappedHex = bareHost.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+    if (mappedHex) {
+      const high = parseInt(mappedHex[1], 16);
+      const a = (high >> 8) & 0xff;
+      const b = high & 0xff;
+      if (isPrivateIpv4(a, b)) {
+        return { valid: false, reason: 'Webhook endpoint cannot target IPv4-mapped private IP addresses.' };
+      }
+    }
+  }
+
   return { valid: true, normalizedUrl: parsed.toString() };
 }
 

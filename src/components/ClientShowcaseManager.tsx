@@ -956,7 +956,7 @@ export const ClientShowcaseManager: React.FC<ClientShowcaseManagerProps> = ({
                 <th className="py-3 px-4">Requirement Summary</th>
                 <th className="py-3 px-4">Est. Value</th>
                 <th className="py-3 px-4">Stage</th>
-                {onSendLeadToDesignStudio && <th className="py-3 px-4 text-right">Design Studio</th>}
+                {onSendLeadToDesignStudio && <th className="py-3 px-4 text-right">Design &amp; Release</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">

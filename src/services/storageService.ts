@@ -144,6 +144,9 @@ export interface MailBridgeMePayload {
   canAdminTokens: boolean;
 }
 import { logCommandFlow } from '../core/commandMonitor';
+import { createOfflineReplayMutex } from '../core/offlineAuth';
+
+const sharedOfflineReplayMutex = createOfflineReplayMutex();
 
 export interface OrgNodeSummary {
   id: string;
@@ -263,6 +266,15 @@ export interface UiPreferences {
 }
 
 let hasActiveCookieSession = false;
+const inFlightSessionChecks = new Map<
+  string,
+  Promise<
+    | { status: 'ok'; bootstrap: ErpBootstrapPayload; rbacProfile: any }
+    | { status: 'revoked'; httpStatus: number; reason: string }
+    | { status: 'offline' }
+  >
+>();
+const inFlightBootstrapFetches = new Map<string, Promise<ErpBootstrapPayload>>();
 let authRevokedHandler: ((reason: string, httpStatus: number) => void) | null = null;
 
 function clearLegacyTokenStorage(): void {
@@ -610,46 +622,59 @@ export const storageService = {
     | { status: 'revoked'; httpStatus: number; reason: string }
     | { status: 'offline' }
   > {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const q = new URLSearchParams({ companyId, consolidated: String(consolidated) }).toString();
-      const res = await fetch(`/api/auth/session?${q}`, {
-        method: 'GET',
-        credentials: 'same-origin',
-        headers: {
-          'X-Requested-With': 'MinMaxERP',
-          'X-Company-Id': companyId,
-          'X-Consolidated-Mode': String(consolidated),
-        },
-        signal: controller.signal,
-      });
-      if (res.status === 401 || res.status === 403) {
-        hasActiveCookieSession = false;
-        clearLegacyTokenStorage();
-        let reason = 'Session expired or revoked.';
-        try {
-          const data = (await res.json()) as { error?: string };
-          if (data?.error) reason = data.error;
-        } catch {
-          // ignore
+    const key = `${companyId}::${consolidated}`;
+    const existing = inFlightSessionChecks.get(key);
+    if (existing) return existing;
+
+    const reqPromise = (async () => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const q = new URLSearchParams({ companyId, consolidated: String(consolidated) }).toString();
+        const res = await fetch(`/api/auth/session?${q}`, {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: {
+            'X-Requested-With': 'MinMaxERP',
+            'X-Company-Id': companyId,
+            'X-Consolidated-Mode': String(consolidated),
+          },
+          signal: controller.signal,
+        });
+        if (res.status === 401 || res.status === 403) {
+          hasActiveCookieSession = false;
+          clearLegacyTokenStorage();
+          let reason = 'Session expired or revoked.';
+          try {
+            const data = (await res.json()) as { error?: string };
+            if (data?.error) reason = data.error;
+          } catch {
+            // ignore
+          }
+          return { status: 'revoked' as const, httpStatus: res.status, reason };
         }
-        return { status: 'revoked', httpStatus: res.status, reason };
+        if (!res.ok) {
+          return { status: 'offline' as const };
+        }
+        const data = (await res.json()) as {
+          ok: boolean;
+          bootstrap: ErpBootstrapPayload;
+          rbacProfile: any;
+        };
+        hasActiveCookieSession = true;
+        return { status: 'ok' as const, bootstrap: data.bootstrap, rbacProfile: data.rbacProfile };
+      } catch {
+        return { status: 'offline' as const };
+      } finally {
+        window.clearTimeout(timer);
       }
-      if (!res.ok) {
-        return { status: 'offline' };
-      }
-      const data = (await res.json()) as {
-        ok: boolean;
-        bootstrap: ErpBootstrapPayload;
-        rbacProfile: any;
-      };
-      hasActiveCookieSession = true;
-      return { status: 'ok', bootstrap: data.bootstrap, rbacProfile: data.rbacProfile };
-    } catch {
-      return { status: 'offline' };
+    })();
+
+    inFlightSessionChecks.set(key, reqPromise);
+    try {
+      return await reqPromise;
     } finally {
-      window.clearTimeout(timer);
+      inFlightSessionChecks.delete(key);
     }
   },
 
@@ -659,13 +684,17 @@ export const storageService = {
     label: string;
     payload: Record<string, unknown>;
   }): Promise<{ httpStatus: number; status: 'SYNCED' | 'CONFLICT' | 'REVOKED' | 'PENDING_SYNC'; duplicate?: boolean; error?: string }> {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
     try {
       const res = await fetch('/api/offline/sync', {
         method: 'POST',
         credentials: 'same-origin',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
           'X-Requested-With': 'MinMaxERP',
+          'Idempotency-Key': item.client_event_id,
         },
         body: JSON.stringify({
           client_event_id: item.client_event_id,
@@ -692,9 +721,24 @@ export const storageService = {
         return { httpStatus: res.status, status: 'CONFLICT', error: data.error || `Rejected (${res.status}).` };
       }
       return { httpStatus: res.status, status: 'PENDING_SYNC', error: data.error || 'Temporary server error.' };
-    } catch {
-      return { httpStatus: 0, status: 'PENDING_SYNC', error: 'Network unavailable.' };
+    } catch (err) {
+      const isTimeout = err instanceof Error && err.name === 'AbortError';
+      return {
+        httpStatus: 0,
+        status: 'PENDING_SYNC',
+        error: isTimeout ? 'Sync request timed out.' : 'Network unavailable.',
+      };
+    } finally {
+      window.clearTimeout(timer);
     }
+  },
+
+  isOfflineReplayLocked(): boolean {
+    return sharedOfflineReplayMutex.isLocked();
+  },
+
+  runWithOfflineReplayMutex<T>(task: () => Promise<T>): Promise<{ ran: boolean; value?: T }> {
+    return sharedOfflineReplayMutex.runExclusive(task);
   },
 
   async changePassword(currentPassword: string, newPassword: string): Promise<ErpBootstrapPayload> {
@@ -764,8 +808,17 @@ export const storageService = {
   },
 
   async fetchBootstrap(companyId = 'comp-rack', consolidated = false): Promise<ErpBootstrapPayload> {
+    const key = `${companyId}::${consolidated}`;
+    const existing = inFlightBootstrapFetches.get(key);
+    if (existing) return existing;
     const q = new URLSearchParams({ companyId, consolidated: String(consolidated) }).toString();
-    return apiFetch(`/api/bootstrap?${q}`);
+    const reqPromise = apiFetch<ErpBootstrapPayload>(`/api/bootstrap?${q}`);
+    inFlightBootstrapFetches.set(key, reqPromise);
+    try {
+      return await reqPromise;
+    } finally {
+      inFlightBootstrapFetches.delete(key);
+    }
   },
 
   // BrandKit & Company Profile

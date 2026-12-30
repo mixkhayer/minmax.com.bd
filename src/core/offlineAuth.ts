@@ -93,3 +93,44 @@ export function buildQuickReplyContent(params: {
   const body = cleanSig ? `${baseBody}\n\n--\n${cleanSig}` : baseBody;
   return { subject, body };
 }
+
+export function isQaOfflineToggleEnabled(
+  env?: { VITE_ENABLE_QA_OFFLINE_TOGGLE?: string; VITE_APP_ENV?: string },
+): boolean {
+  const source =
+    env ??
+    (typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string | undefined> }).env
+      ? (import.meta as { env?: Record<string, string | undefined> }).env
+      : {});
+  const appEnv = String(source?.VITE_APP_ENV || '').trim().toLowerCase();
+  if (appEnv === 'production') return false;
+  return String(source?.VITE_ENABLE_QA_OFFLINE_TOGGLE || 'false').trim().toLowerCase() === 'true';
+}
+
+export interface OfflineReplayMutex {
+  isLocked(): boolean;
+  runExclusive<T>(task: () => Promise<T>): Promise<{ ran: boolean; value?: T }>;
+}
+
+/**
+ * Shared single-flight replay mutex preventing concurrent offline sync loops
+ * across App.tsx, EmployeeHome.tsx, and MailBridgeView.tsx.
+ */
+export function createOfflineReplayMutex(): OfflineReplayMutex {
+  let locked = false;
+  return {
+    isLocked: () => locked,
+    async runExclusive<T>(task: () => Promise<T>): Promise<{ ran: boolean; value?: T }> {
+      if (locked) {
+        return { ran: false };
+      }
+      locked = true;
+      try {
+        const value = await task();
+        return { ran: true, value };
+      } finally {
+        locked = false;
+      }
+    },
+  };
+}

@@ -611,7 +611,7 @@ export const DesignStudioView: React.FC<DesignStudioViewProps> = ({
             {bn ? 'মার্কেটিং → এআই খসড়া → ক্লায়েন্ট → ফাইনাল CAD → এমডি → কারখানা' : 'AI Concept · Client Review · CAD Vault · MD Release'}
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-            {bn ? 'র‍্যাক ডিজাইন ও রিলিজ স্টুডিও' : 'Rack Design & Release Studio'}
+            {bn ? 'র‍্যাক ডিজাইন ও রিলিজ' : 'Rack Design & Release'}
           </h1>
         </div>
         <div className="flex items-center gap-2 shrink-0">

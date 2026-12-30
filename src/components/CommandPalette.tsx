@@ -238,7 +238,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   className="w-full text-left px-3 py-2 rounded-xl text-sm text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] flex items-center justify-between transition-colors"
                 >
                   <span>{copy.modules[m]}</span>
-                  <span className="text-xs font-mono text-[var(--text-secondary)]">/app/{m}</span>
+                  <span className="text-xs font-mono text-[var(--text-secondary)]">/core/{m}</span>
                 </button>
               ))}
             </div>

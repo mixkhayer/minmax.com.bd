@@ -43,10 +43,10 @@ export const DEFAULT_HEADER_CONTROL: HeaderControlConfig = {
   showTopTrustStrip: true,
   trustStripBadgeEn: 'ISO 9001:2015 · 14001:2015 · 45001:2018 Certified · Gazipur Steel Fabrication Plant',
   trustStripBadgeBn: 'আইএসও ৯০০১:২০১৫ · ১৪০০১:২০১৫ · ৪৫০০১:২০১৮ সনদপ্রাপ্ত · গাজীপুর উৎপাদন কারখানা',
-  ctaLabelEn: 'Contact Us',
-  ctaLabelBn: 'যোগাযোগ করুন',
+  ctaLabelEn: 'Get Quote',
+  ctaLabelBn: 'কোটেশন নিন',
   ctaPath: '/contact',
-  showErpPortalButton: true,
+  showErpPortalButton: false,
 };
 
 export const DEFAULT_HERO_SECTION: HomeHeroSectionConfig = {

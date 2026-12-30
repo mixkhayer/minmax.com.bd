@@ -12,35 +12,35 @@ export interface SampledBrandSwatch {
 export const SAMPLED_LOGO_SWATCHES: SampledBrandSwatch[] = [
   {
     token: '--brand-deep',
-    label: 'Deep Navy (Logo Left Body & Right Ring)',
-    hex: '#282A75',
-    rgb: 'rgb(40, 42, 117)',
-    hsl: 'hsl(238, 49%, 31%)',
-    origin: 'Inner oval left gradient & outer ring right arc',
+    label: 'Deep Navy (Primary Brand Anchor)',
+    hex: '#1E3A8A',
+    rgb: 'rgb(30, 58, 138)',
+    hsl: 'hsl(224, 64%, 33%)',
+    origin: 'Core industrial brand navy for headings, CTAs, and active states',
   },
   {
     token: '--brand-primary',
-    label: 'Royal Blue (Logo Center Body & Ring Mid)',
-    hex: '#375F9C',
-    rgb: 'rgb(55, 95, 156)',
-    hsl: 'hsl(216, 48%, 41%)',
-    origin: 'Core gradient center & upper/lower outer ring',
+    label: 'Deep Navy (Primary Interactive)',
+    hex: '#1E3A8A',
+    rgb: 'rgb(30, 58, 138)',
+    hsl: 'hsl(224, 64%, 33%)',
+    origin: 'High-contrast WCAG AA primary surface and button color',
   },
   {
     token: '--brand-bright',
-    label: 'Cerulean Blue (Logo Right Body & Left Ring)',
-    hex: '#498FCC',
-    rgb: 'rgb(73, 143, 204)',
-    hsl: 'hsl(208, 56%, 54%)',
-    origin: 'Inner oval right glow & outer ring left arc',
+    label: 'Steel Blue (Accent & Focus Ring)',
+    hex: '#3B82F6',
+    rgb: 'rgb(59, 130, 246)',
+    hsl: 'hsl(217, 91%, 60%)',
+    origin: 'Interactive highlights, progress bars, and keyboard focus rings',
   },
   {
     token: '--brand-light',
-    label: 'Ice Cyan Swoosh (Logo Right Crescent)',
-    hex: '#9CD9E7',
-    rgb: 'rgb(156, 217, 231)',
-    hsl: 'hsl(191, 61%, 76%)',
-    origin: 'Right curved light-blue swoosh accent',
+    label: 'Ice Cyan (Dark-Mode Interactive & Tint)',
+    hex: '#BAE6FD',
+    rgb: 'rgb(186, 230, 253)',
+    hsl: 'hsl(200, 95%, 86%)',
+    origin: 'High-contrast dark-mode links and subtle light highlight accents',
   },
   {
     token: '--brand-white',
@@ -73,26 +73,26 @@ export const LOGO_BRAND_ASSETS = {
 };
 
 export const DEFAULT_LOGO_PALETTE: BrandKitConfig['colors'] = {
-  primary: '#375F9C',   // Sampled royal blue core (6.45:1 contrast with white text)
-  secondary: '#282A75', // Sampled deep navy (12.16:1 contrast with white text)
-  accent: '#282A75',    // Matched MinMax deep navy primary-emphasis CTA (12.16:1 contrast with white text)
-  neutral: '#0A1020',   // Logo-matched deep midnight navy neutral
+  primary: '#1E3A8A',   // Deep Navy (8.6:1+ contrast with white text)
+  secondary: '#1E3A8A', // Deep Navy secondary anchor
+  accent: '#1E3A8A',    // Deep Navy emphasis CTA
+  neutral: '#0A1020',   // Deep midnight navy neutral
   success: '#15803D',   // Distinct WCAG AA emerald green
   warning: '#B45309',   // Distinct WCAG AA industrial amber
   danger: '#B91C1C',    // Distinct WCAG AA safety crimson
 };
 
 export const BRAND_BLUE_SCALE: Record<50 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900, string> = {
-  50: '#F1F7FC',
-  100: '#E1EEF8',
-  200: '#C3DDF0',
-  300: '#9CD9E7', // exact sampled swoosh blue
-  400: '#498FCC', // exact sampled bright blue
-  500: '#375F9C', // exact sampled primary royal blue
-  600: '#2E4F86',
-  700: '#282A75', // exact sampled deep navy
-  800: '#1D2059',
-  900: '#12153D',
+  50: '#F0F9FF',
+  100: '#E0F2FE',
+  200: '#BAE6FD', // Ice Cyan
+  300: '#BAE6FD', // Ice Cyan highlight
+  400: '#3B82F6', // Steel Blue
+  500: '#1E3A8A', // Deep Navy
+  600: '#1E3A8A',
+  700: '#172554',
+  800: '#10192E',
+  900: '#090F1E',
 };
 
 export function hexToRgb(hex: string): { r: number; g: number; b: number } {
@@ -224,22 +224,28 @@ export function computeWcagContrastPairs(colors: BrandKitConfig['colors']): Wcag
 export function applyBrandCssVariables(colors: BrandKitConfig['colors'], theme: ThemeMode): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const primaryHover = mixHex(colors.primary, '#0A1020', 0.25);
-  const accentHover = mixHex(colors.accent, '#0A1020', 0.25);
-  const primaryTintLight = mixHex(colors.primary, '#FFFFFF', 0.9);
-  const primaryTintDark = mixHex(colors.primary, '#0D1528', 0.72);
+  // Normalize legacy default royal blue (#375F9C) to the standardized Deep Navy (#1E3A8A)
+  const resolvedPrimary = colors.primary?.toUpperCase() === '#375F9C' ? '#1E3A8A' : (colors.primary || '#1E3A8A');
+  const resolvedAccent = colors.accent?.toUpperCase() === '#282A75' ? '#1E3A8A' : (colors.accent || '#1E3A8A');
+  const primaryHover = mixHex(resolvedPrimary, '#0A1020', 0.25);
+  const accentHover = mixHex(resolvedAccent, '#0A1020', 0.25);
+  const primaryTintLight = '#E0F2FE';
+  const primaryTintDark = '#162442';
 
-  root.style.setProperty('--brand-primary', colors.primary);
+  root.style.setProperty('--brand-deep', '#1E3A8A');
+  root.style.setProperty('--brand-primary', resolvedPrimary);
   root.style.setProperty('--brand-primary-hover', primaryHover);
-  root.style.setProperty('--brand-secondary', colors.secondary);
-  root.style.setProperty('--brand-accent', colors.accent);
+  root.style.setProperty('--brand-bright', '#3B82F6');
+  root.style.setProperty('--brand-light', '#BAE6FD');
+  root.style.setProperty('--brand-secondary', colors.secondary?.toUpperCase() === '#282A75' ? '#1E3A8A' : colors.secondary);
+  root.style.setProperty('--brand-accent', resolvedAccent);
   root.style.setProperty('--brand-accent-hover', accentHover);
   root.style.setProperty('--brand-success', colors.success);
   root.style.setProperty('--brand-warning', colors.warning);
   root.style.setProperty('--brand-danger', colors.danger);
 
   if (theme === 'dark') {
-    root.style.setProperty('--brand-interactive', '#9CD9E7');
+    root.style.setProperty('--brand-interactive', '#BAE6FD');
     root.style.setProperty('--brand-tint', primaryTintDark);
     root.style.setProperty('--surface-canvas', '#090F1E');
     root.style.setProperty('--surface-sidebar', '#090F1E');
@@ -249,7 +255,7 @@ export function applyBrandCssVariables(colors: BrandKitConfig['colors'], theme: 
     root.style.setProperty('--text-primary', '#F8FAFC');
     root.style.setProperty('--text-secondary', '#CBD5E1');
   } else {
-    root.style.setProperty('--brand-interactive', colors.primary);
+    root.style.setProperty('--brand-interactive', resolvedPrimary);
     root.style.setProperty('--brand-tint', primaryTintLight);
     root.style.setProperty('--surface-canvas', '#F4F8FC');
     root.style.setProperty('--surface-sidebar', '#F4F8FC');

@@ -89,7 +89,7 @@ export const LogoTestSheet: React.FC<LogoTestSheetProps> = ({ data, onBackToBran
         <div>
           <div className="font-semibold">Admin Access Only</div>
           <p className="text-xs mt-1">
-            The Logo QA Test Sheet (/app/brand/test) is restricted to Managing Director, Director, and IT Admin roles.
+            The Logo QA Test Sheet (/core/brand/test) is restricted to Managing Director, Director, and IT Admin roles.
           </p>
         </div>
       </div>

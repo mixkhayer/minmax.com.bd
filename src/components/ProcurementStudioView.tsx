@@ -531,12 +531,12 @@ export const ProcurementStudioView: React.FC<ProcurementStudioViewProps> = ({
             <span>{bn ? 'PR → RFQ → AI দর তুলনা → PO (MD) → GRN → QC' : 'PR → RFQ → AI Market Match → PO (MD Gate) → GRN → QC'}</span>
           </div>
           <h1 className="text-2xl font-display font-bold text-[var(--text-primary)] tracking-tight">
-            {bn ? 'প্রকিউরমেন্ট ও ভেন্ডর স্টুডিও' : 'Procurement & Vendor Studio'}
+            {bn ? 'প্রকিউরমেন্ট ও ভেন্ডর' : 'Procurement & Vendor'}
           </h1>
           <p className="text-xs text-[var(--text-secondary)] max-w-2xl">
             {bn
-              ? `ডিজাইন স্টুডিওর BOM ঘাটতি থেকে কাঁচামাল ক্রয়, বাজার দর তুলনা, ৳${PROCUREMENT_MD_APPROVAL_THRESHOLD_BDT.toLocaleString('en-US')}-এর উপরে MD অনুমোদন, অটো স্টক আপডেট, Incoming QC ও ৩-ওয়ে বিল ম্যাচিং।`
-              : `Raw material purchasing from Design Studio BOM shortfalls, market benchmark scoring, MD approval above ৳${PROCUREMENT_MD_APPROVAL_THRESHOLD_BDT.toLocaleString('en-US')}, auto store GRN, Incoming QC gates, and 3-way invoice matching.`}
+              ? `ডিজাইন ও রিলিজের BOM ঘাটতি থেকে কাঁচামাল ক্রয়, বাজার দর তুলনা, ৳${PROCUREMENT_MD_APPROVAL_THRESHOLD_BDT.toLocaleString('en-US')}-এর উপরে MD অনুমোদন, অটো স্টক আপডেট, Incoming QC ও ৩-ওয়ে বিল ম্যাচিং।`
+              : `Raw material purchasing from Design & Release BOM shortfalls, market benchmark scoring, MD approval above ৳${PROCUREMENT_MD_APPROVAL_THRESHOLD_BDT.toLocaleString('en-US')}, auto store GRN, Incoming QC gates, and 3-way invoice matching.`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">

@@ -28,6 +28,7 @@ import { t } from '../core/i18n';
 import { canAccessModule, canActOnApprovalStep } from '../core/rbac';
 import { computeAccountBalances } from '../core/financeLogic';
 import { formatMoney } from '../core/currency';
+import { isQaOfflineToggleEnabled } from '../core/offlineAuth';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import { DailyScheduleCalendarPanel } from './DailyScheduleCalendarPanel';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -307,7 +308,10 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
     setPinStatusMsg('Offline vault & PIN cleared from this device.');
   };
 
+  const qaOfflineToggleEnabled = isQaOfflineToggleEnabled();
+
   const handleQueueSyncNote = async () => {
+    if (!qaOfflineToggleEnabled) return;
     const label = `Snapshot note by ${viewer.nameEn} (${new Date().toLocaleTimeString()})`;
     const item = await enqueueMutation({
       kind: 'note',
@@ -320,20 +324,22 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
   const handleMarkSynced = async () => {
     setSyncingQueue(true);
     try {
-      const pending = (await listMutations()).filter((q) => q.status === 'PENDING_SYNC');
-      for (const item of pending) {
-        const res = await storageService.replayOfflineMutation(item);
-        if (res.status === 'REVOKED') {
-          await clearOfflineVault();
-          setOfflinePinMeta(null);
-          setOfflineQueue([]);
-          setPinStatusMsg('Session revoked by server. Offline cache cleared.');
-          return;
+      await storageService.runWithOfflineReplayMutex(async () => {
+        const pending = (await listMutations()).filter((q) => q.status === 'PENDING_SYNC');
+        for (const item of pending) {
+          const res = await storageService.replayOfflineMutation(item);
+          if (res.status === 'REVOKED') {
+            await clearOfflineVault();
+            setOfflinePinMeta(null);
+            setOfflineQueue([]);
+            setPinStatusMsg('Session revoked by server. Offline cache cleared.');
+            return;
+          }
+          await updateMutationStatus(item.client_event_id, res.status, res.error);
         }
-        await updateMutationStatus(item.client_event_id, res.status, res.error);
-      }
-      const refreshed = await listMutations();
-      setOfflineQueue(refreshed);
+        const refreshed = await listMutations();
+        setOfflineQueue(refreshed);
+      });
     } finally {
       setSyncingQueue(false);
     }
@@ -366,18 +372,55 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
     return map;
   }, [departments, isBn]);
 
-  const pendingMyApproval = requests.filter(
-    (req) =>
-      req.status === 'pending' &&
-      req.steps.some(
-        (step) => canActOnApprovalStep(viewer as any, req, step, employees as any).allowed
-      )
-  );
+  const {
+    pendingMyApproval,
+    mySubmitted,
+    myPendingSubmitted,
+    pendingMdApprovals,
+    resolvedRequests,
+  } = useMemo(() => {
+    const myAppr: typeof requests = [];
+    const mine: typeof requests = [];
+    const myPend: typeof requests = [];
+    const mdPend: typeof requests = [];
+    let resolved = 0;
 
-  const mySubmitted = requests.filter((req) => req.requesterId === viewer.id);
-  const myPendingSubmitted = mySubmitted.filter((r) => r.status === 'pending');
-  const unreadNotifs = notifications.filter((n) => !n.read);
-  const viewerDept = departments.find((d) => d.id === viewer.departmentId);
+    for (const req of requests || []) {
+      if (req.status === 'pending') {
+        mdPend.push(req);
+        if (
+          req.steps.some(
+            (step) => canActOnApprovalStep(viewer as any, req, step, employees as any).allowed
+          )
+        ) {
+          myAppr.push(req);
+        }
+      } else {
+        resolved += 1;
+      }
+      if (req.requesterId === viewer.id) {
+        mine.push(req);
+        if (req.status === 'pending') myPend.push(req);
+      }
+    }
+
+    return {
+      pendingMyApproval: myAppr,
+      mySubmitted: mine,
+      myPendingSubmitted: myPend,
+      pendingMdApprovals: mdPend,
+      resolvedRequests: resolved,
+    };
+  }, [requests, viewer, employees]);
+
+  const unreadNotifs = useMemo(
+    () => (notifications || []).filter((n) => !n.read),
+    [notifications]
+  );
+  const viewerDept = useMemo(
+    () => (departments || []).find((d) => d.id === viewer.departmentId),
+    [departments, viewer.departmentId]
+  );
 
   const { totalHqBalance, totalFactoryBalance, consolidatedNet } = useMemo(() => {
     const summary = computeAccountBalances(financeAccounts || [], financeEntries || []);
@@ -397,36 +440,70 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
     };
   }, [financeAccounts, financeEntries]);
 
-  const activeProductionCount = (productionOrders || []).filter((p) => p.stage !== 'Completed').length;
-  const completedProductionCount = (productionOrders || []).filter((p) => p.stage === 'Completed').length;
-  const openQcCount = (qualityInspections || []).filter(
-    (q) => q.result === 'fail' || q.result === 'ncr_open'
-  ).length;
-  const totalQcCount = (qualityInspections || []).length;
-  const qcPassPct =
-    totalQcCount === 0 ? 100 : Math.round(((totalQcCount - openQcCount) / totalQcCount) * 100);
-  const activeLeadsCount = (leads || []).filter(
-    (l) => l.status === 'new' || l.status === 'qualified'
-  ).length;
-  const pendingMdApprovals = requests.filter((r) => r.status === 'pending');
-  const pendingProcurementMdCount =
-    (data.purchaseRequisitions || []).filter((p) => p.status === 'pending_md_approval').length +
-    (data.purchaseOrders || []).filter((p) => p.status === 'pending_md_approval').length;
-  const displayedPendingMd = pendingMdApprovals.slice(0, visiblePendingCount);
+  const { activeProductionCount, completedProductionCount } = useMemo(() => {
+    let active = 0;
+    let completed = 0;
+    for (const p of productionOrders || []) {
+      if (p.stage === 'Completed') completed += 1;
+      else active += 1;
+    }
+    return { activeProductionCount: active, completedProductionCount: completed };
+  }, [productionOrders]);
 
-  const totalTeamMembers = employees.filter((e) => e.status === 'active').length;
-  const resolvedRequests = requests.filter((r) => r.status !== 'pending').length;
-  const monthlyProgressPct =
-    requests.length === 0 && (productionOrders || []).length === 0
-      ? 0
-      : Math.min(
-          100,
-          Math.round(
-            ((resolvedRequests + completedProductionCount) /
-              Math.max(1, requests.length + (productionOrders || []).length)) *
-              100
-          )
-        );
+  const { openQcCount, totalQcCount, qcPassPct } = useMemo(() => {
+    const list = qualityInspections || [];
+    let open = 0;
+    for (const q of list) {
+      if (q.result === 'fail' || q.result === 'ncr_open') open += 1;
+    }
+    const total = list.length;
+    return {
+      openQcCount: open,
+      totalQcCount: total,
+      qcPassPct: total === 0 ? 100 : Math.round(((total - open) / total) * 100),
+    };
+  }, [qualityInspections]);
+
+  const activeLeadsCount = useMemo(() => {
+    let count = 0;
+    for (const l of leads || []) {
+      if (l.status === 'new' || l.status === 'qualified') count += 1;
+    }
+    return count;
+  }, [leads]);
+
+  const pendingProcurementMdCount = useMemo(() => {
+    let count = 0;
+    for (const p of data.purchaseRequisitions || []) {
+      if (p.status === 'pending_md_approval') count += 1;
+    }
+    for (const p of data.purchaseOrders || []) {
+      if (p.status === 'pending_md_approval') count += 1;
+    }
+    return count;
+  }, [data.purchaseRequisitions, data.purchaseOrders]);
+
+  const displayedPendingMd = useMemo(
+    () => pendingMdApprovals.slice(0, visiblePendingCount),
+    [pendingMdApprovals, visiblePendingCount]
+  );
+
+  const totalTeamMembers = useMemo(() => {
+    let count = 0;
+    for (const e of employees || []) {
+      if (e.status === 'active') count += 1;
+    }
+    return count;
+  }, [employees]);
+
+  const monthlyProgressPct = useMemo(() => {
+    const total = (requests || []).length + (productionOrders || []).length;
+    if (total === 0) return 0;
+    return Math.min(
+      100,
+      Math.round(((resolvedRequests + completedProductionCount) / Math.max(1, total)) * 100)
+    );
+  }, [requests, productionOrders, resolvedRequests, completedProductionCount]);
 
   const todayFocusCards = useMemo(() => {
     const cards: Array<{
@@ -1281,13 +1358,15 @@ export const EmployeeHome: React.FC<EmployeeHomeProps> = ({
             Idempotent offline mutation queue stored in IndexedDB with unique event IDs. Raw passwords are never cached.
           </p>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void handleQueueSyncNote()}
-              className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-canvas)]"
-            >
-              Queue Offline Note
-            </button>
+            {qaOfflineToggleEnabled && (
+              <button
+                type="button"
+                onClick={() => void handleQueueSyncNote()}
+                className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-canvas)]"
+              >
+                Queue Offline Note
+              </button>
+            )}
             {offlineQueue.some((q) => q.status === 'PENDING_SYNC') && (
               <button
                 type="button"

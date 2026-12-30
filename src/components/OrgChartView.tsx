@@ -11,6 +11,17 @@ import {
 } from 'lucide-react';
 import { Language } from '../core/types';
 import { t } from '../core/i18n';
+import {
+  isObsoleteOrDummyUnit,
+  partitionAssignableDepartments,
+  validateDepartmentAssignment,
+  validateDepartmentCreation,
+} from '../core/orgValidation';
+import {
+  classifyDepartmentTier,
+  groupDepartmentsByTier,
+  type OrgTierKey,
+} from '../core/employeeDirectoryMetrics';
 import { ErpBootstrapPayload, OrgNodeSummary } from '../services/storageService';
 
 interface OrgChartViewProps {
@@ -83,9 +94,58 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
     descriptionEn: '',
   });
 
+  const deptPartition = useMemo(
+    () => partitionAssignableDepartments(data.departments || []),
+    [data.departments]
+  );
+
+  const orgDeptHeadcounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const node of data.orgNodes) {
+      counts.set(node.departmentId, (counts.get(node.departmentId) || 0) + 1);
+    }
+    return counts;
+  }, [data.orgNodes]);
+
+  const tieredDepartments = useMemo(
+    () => groupDepartmentsByTier(data.departments || [], orgDeptHeadcounts),
+    [data.departments, orgDeptHeadcounts]
+  );
+
+  const tierLabelMap = useMemo(() => {
+    const map = new Map<OrgTierKey, { en: string; bn: string }>();
+    for (const group of tieredDepartments) {
+      map.set(group.key, { en: group.labelEn, bn: group.labelBn });
+    }
+    return map;
+  }, [tieredDepartments]);
+
+  const totalActiveTierDepts = useMemo(
+    () => tieredDepartments.reduce((sum, g) => sum + g.items.length, 0),
+    [tieredDepartments]
+  );
+
+  const supervisorTierGroups = useMemo(() => {
+    const eligible = data.orgNodes.filter((n) => n.role !== 'EXTERNAL_AUDITOR');
+    const byDept = new Map<string, OrgNodeSummary[]>();
+    for (const node of eligible) {
+      const list = byDept.get(node.departmentId) || [];
+      list.push(node);
+      byDept.set(node.departmentId, list);
+    }
+    const groups = tieredDepartments
+      .map((tier) => ({
+        key: tier.key,
+        label: language === 'bn' ? tier.labelBn : tier.labelEn,
+        nodes: tier.items.flatMap(({ dept }) => byDept.get(dept.id) || []),
+      }))
+      .filter((g) => g.nodes.length > 0);
+    return groups;
+  }, [data.orgNodes, tieredDepartments, language]);
+
   const [showNewSub, setShowNewSub] = useState(false);
   const [subForm, setSubForm] = useState({
-    departmentId: data.departments[0]?.id ?? '',
+    departmentId: deptPartition.assignable[0]?.id ?? '',
     code: '',
     nameEn: '',
     nameBn: '',
@@ -94,8 +154,51 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
   const [reassignTarget, setReassignTarget] = useState<OrgNodeSummary | null>(null);
   const [newSupId, setNewSupId] = useState<string>('');
   const [newDeptId, setNewDeptId] = useState<string>('');
+  const [newSubDeptId, setNewSubDeptId] = useState<string>('');
 
   const [delegateIdInput, setDelegateIdInput] = useState<string>('');
+  const [reportingChainOpen, setReportingChainOpen] = useState<boolean>(true);
+
+  const newDeptValidation = useMemo(
+    () =>
+      validateDepartmentCreation({
+        code: deptForm.code,
+        nameEn: deptForm.nameEn,
+        nameBn: deptForm.nameBn,
+        descriptionEn: deptForm.descriptionEn,
+      }),
+    [deptForm]
+  );
+
+  const newSubParentCheck = useMemo(() => {
+    const parent = data.departments.find((d) => d.id === subForm.departmentId);
+    return parent ? isObsoleteOrDummyUnit(parent) : isObsoleteOrDummyUnit({ id: subForm.departmentId });
+  }, [data.departments, subForm.departmentId]);
+
+  const newSubValidation = useMemo(
+    () =>
+      validateDepartmentCreation({
+        code: subForm.code,
+        nameEn: subForm.nameEn,
+        nameBn: subForm.nameBn,
+      }),
+    [subForm]
+  );
+
+  const reassignValidation = useMemo(() => {
+    if (!reassignTarget) return { valid: true as const };
+    return validateDepartmentAssignment({
+      departmentId: newDeptId,
+      subDepartmentId: newSubDeptId || null,
+      departments: data.departments || [],
+      subDepartments: data.subDepartments || [],
+    });
+  }, [reassignTarget, newDeptId, newSubDeptId, data.departments, data.subDepartments]);
+
+  const reassignSubOptions = useMemo(
+    () => (data.subDepartments || []).filter((sd) => sd.departmentId === newDeptId),
+    [data.subDepartments, newDeptId]
+  );
 
   const childrenMap = useMemo(() => {
     const map = new Map<string, OrgNodeSummary[]>();
@@ -164,6 +267,16 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
   async function handleSubmitNewDept(e: React.FormEvent) {
     e.preventDefault();
     setStatusError(null);
+    const check = validateDepartmentCreation({
+      code: deptForm.code,
+      nameEn: deptForm.nameEn,
+      nameBn: deptForm.nameBn,
+      descriptionEn: deptForm.descriptionEn,
+    });
+    if (!check.valid) {
+      setStatusError(check.error || 'Cannot create an obsolete, dummy, or non-department unit.');
+      return;
+    }
     setBusy(true);
     try {
       await onCreateDepartment({
@@ -187,6 +300,23 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
   async function handleSubmitNewSub(e: React.FormEvent) {
     e.preventDefault();
     setStatusError(null);
+    const parentDept = data.departments.find((d) => d.id === subForm.departmentId);
+    const parentCheck = parentDept
+      ? isObsoleteOrDummyUnit(parentDept)
+      : isObsoleteOrDummyUnit({ id: subForm.departmentId });
+    if (parentCheck.blocked) {
+      setStatusError(parentCheck.reason || 'Select a valid active parent department.');
+      return;
+    }
+    const subCheck = validateDepartmentCreation({
+      code: subForm.code,
+      nameEn: subForm.nameEn,
+      nameBn: subForm.nameBn,
+    });
+    if (!subCheck.valid) {
+      setStatusError(subCheck.error || 'Invalid sub-department name or code.');
+      return;
+    }
     setBusy(true);
     try {
       await onCreateSubDepartment({
@@ -197,7 +327,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
         leadEmployeeId: null,
       });
       setShowNewSub(false);
-      setSubForm({ departmentId: data.departments[0]?.id ?? '', code: '', nameEn: '', nameBn: '' });
+      setSubForm({ departmentId: deptPartition.assignable[0]?.id ?? '', code: '', nameEn: '', nameBn: '' });
     } catch (err) {
       setStatusError((err as Error).message);
     } finally {
@@ -209,12 +339,23 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
     e.preventDefault();
     if (!reassignTarget) return;
     setStatusError(null);
+    const check = validateDepartmentAssignment({
+      departmentId: newDeptId,
+      subDepartmentId: newSubDeptId || null,
+      departments: data.departments || [],
+      subDepartments: data.subDepartments || [],
+    });
+    if (!check.valid) {
+      setStatusError(check.error || 'Cannot assign employee to an obsolete, dummy, or invalid unit.');
+      return;
+    }
     setBusy(true);
     try {
       await onReassignSupervisor({
         employeeId: reassignTarget.id,
         newSupervisorId: newSupId || null,
-        newDepartmentId: newDeptId || undefined,
+        newDepartmentId: newDeptId,
+        newSubDepartmentId: newSubDeptId || null,
       });
       setReassignTarget(null);
     } catch (err) {
@@ -308,9 +449,11 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setStatusError(null);
                   setReassignTarget(node);
                   setNewSupId(node.supervisorId ?? '');
                   setNewDeptId(node.departmentId);
+                  setNewSubDeptId(node.subDepartmentId ?? '');
                 }}
                 aria-label={`Reassign supervisor for ${node.nameEn}`}
                 className="px-2 py-1 rounded border border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)] text-[var(--text-secondary)]"
@@ -334,10 +477,12 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
   const chainOfCommand = useMemo(() => {
     if (!selectedNode) return [];
     const byId = new Map(data.orgNodes.map((n) => [n.id, n]));
+    const visited = new Set<string>();
     const chain: OrgNodeSummary[] = [];
     let cur: OrgNodeSummary | undefined = selectedNode;
     let safety = 0;
-    while (cur && safety < 20) {
+    while (cur && !visited.has(cur.id) && safety < 20) {
+      visited.add(cur.id);
       chain.unshift(cur);
       cur = cur.supervisorId ? byId.get(cur.supervisorId) : undefined;
       safety++;
@@ -357,7 +502,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           <button
             type="button"
             onClick={expandAll}
@@ -404,7 +549,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Tree */}
         <div className="lg:col-span-8 space-y-3">
-          <div className="relative">
+          <div className="relative print:hidden">
             <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-2.5" aria-hidden="true" />
             <input
               type="text"
@@ -417,7 +562,7 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
           </div>
 
           {canEdit && (
-            <div className="text-xs text-[var(--text-secondary)]">
+            <div className="text-xs text-[var(--text-secondary)] print:hidden">
               Drag any employee node onto another supervisor to change reporting lines, or click Reassign.
             </div>
           )}
@@ -430,7 +575,11 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
         {/* Right Inspector & Department Overview */}
         <div className="lg:col-span-4 space-y-4">
           {selectedNode && (
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4">
+            <div
+              key={selectedNode.id}
+              data-testid="org-inspector-drawer"
+              className="mm-view-enter rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-4"
+            >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-start gap-3 min-w-0">
                   {(selectedNode.photoDataUrl ||
@@ -526,23 +675,98 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                 )}
               </div>
 
-              {/* Chain of Command Path */}
+              {/* Reporting-Chain Drawer (Smooth Expand / Collapse) */}
               <div className="pt-3 border-t border-[var(--border-subtle)]">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] mb-2">
-                  <GitBranch className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
-                  <span>Chain of Command Path</span>
+                <button
+                  type="button"
+                  data-testid="reporting-chain-toggle"
+                  aria-expanded={reportingChainOpen}
+                  aria-controls="org-reporting-chain-panel"
+                  onClick={() => setReportingChainOpen((prev) => !prev)}
+                  className="w-full flex items-center justify-between gap-2 py-1 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-bright)]"
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <GitBranch className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {language === 'bn' ? 'রিপোর্টিং চেইন' : 'Chain of Command Path'}
+                    </span>
+                    <span className="font-mono tabular-nums text-[11px] font-normal text-[var(--text-secondary)] shrink-0">
+                      ({chainOfCommand.length})
+                    </span>
+                  </span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`w-4 h-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                      reportingChainOpen ? 'rotate-180' : 'rotate-0'
+                    }`}
+                  />
+                </button>
+                <div
+                  id="org-reporting-chain-panel"
+                  data-testid="reporting-chain-panel"
+                  aria-hidden={!reportingChainOpen}
+                  className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                    reportingChainOpen
+                      ? 'grid-rows-[1fr] opacity-100 mt-2'
+                      : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <ol className="space-y-1.5 text-xs pl-1 pb-1">
+                      {chainOfCommand.map((item, idx) => {
+                        const nodeDept = deptMap.get(item.departmentId);
+                        const nodeTierKey = nodeDept
+                          ? classifyDepartmentTier(nodeDept)
+                          : 'other';
+                        const nodeTier = tierLabelMap.get(nodeTierKey);
+                        const isBlockedDept = nodeDept
+                          ? isObsoleteOrDummyUnit(nodeDept).blocked
+                          : false;
+                        return (
+                          <li
+                            key={item.id}
+                            style={{
+                              transitionDelay: reportingChainOpen ? `${Math.min(idx * 35, 175)}ms` : '0ms',
+                            }}
+                            className={`flex items-start justify-between gap-2 text-[var(--text-secondary)] transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                              reportingChainOpen
+                                ? 'translate-y-0 opacity-100'
+                                : '-translate-y-1.5 opacity-0'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2 min-w-0">
+                              <span className="font-mono tabular-nums text-zinc-400 w-4 shrink-0 pt-0.5">
+                                {idx + 1}.
+                              </span>
+                              <div className="min-w-0">
+                                <div
+                                  className={`truncate ${
+                                    item.id === selectedNode.id
+                                      ? 'font-semibold text-[var(--text-primary)]'
+                                      : ''
+                                  }`}
+                                >
+                                  {language === 'bn' ? item.nameBn || item.nameEn : item.nameEn}
+                                </div>
+                                <div className="text-[10px] font-mono text-zinc-400 truncate">
+                                  {item.role}
+                                  {nodeDept?.code ? ` · ${nodeDept.code}` : ''}
+                                  {nodeTier ? ` · ${language === 'bn' ? nodeTier.bn : nodeTier.en}` : ''}
+                                  {isBlockedDept ? ' · Blocked Unit' : ''}
+                                </div>
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                    <p className="mt-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 px-2.5 py-1.5 text-[10px] leading-relaxed text-[var(--text-secondary)]">
+                      {language === 'bn'
+                        ? 'টিম রিপোর্টিং সক্রিয় বিভাগীয় স্তর অনুযায়ী। ছুটি (HR), বিল/খরচ ও অগ্রিম (Accounts/MD) অনুমোদন রুল ইঞ্জিন দিয়ে স্বয়ংক্রিয়ভাবে রাউট হয়।'
+                        : 'Line reporting follows active departmental tiers. Leave (HR), PR/expense & advances (Accounts/MD) auto-route via Approval Rules.'}
+                    </p>
+                  </div>
                 </div>
-                <ol className="space-y-1.5 text-xs">
-                  {chainOfCommand.map((item, idx) => (
-                    <li key={item.id} className="flex items-center gap-2 text-[var(--text-secondary)]">
-                      <span className="font-mono text-zinc-400">{idx + 1}.</span>
-                      <span className={item.id === selectedNode.id ? 'font-semibold text-[var(--text-primary)]' : ''}>
-                        {item.nameEn}
-                      </span>
-                      <span className="text-zinc-400">({item.role})</span>
-                    </li>
-                  ))}
-                </ol>
               </div>
 
               {/* Delegation Control (for MD/IT Admin or self) */}
@@ -588,70 +812,98 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
             </div>
           )}
 
-          {/* Department Summary List */}
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
+          {/* Department Summary List (Strictly Aligned to Active Organizational Tiers) */}
+          <div
+            data-testid="org-active-tiers-summary"
+            className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5"
+          >
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--text-primary)]">
                 <Building2 className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
                 <span>
                   {language === 'bn'
-                    ? `মূল বিভাগ (${data.departments.length})`
-                    : `Main Departments (${data.departments.length})`}
+                    ? `সক্রিয় বিভাগীয় স্তর (${totalActiveTierDepts})`
+                    : `Main Departments (${totalActiveTierDepts})`}
                 </span>
               </div>
               <span className="text-[11px] font-mono text-[var(--text-secondary)]">
                 {data.subDepartments.length} {language === 'bn' ? 'সাব-বিভাগ' : 'sub-depts'}
               </span>
             </div>
-            <div className="divide-y divide-[var(--border-subtle)] max-h-96 overflow-y-auto no-scrollbar text-xs">
-              {data.departments.map((d) => {
-                const deptStaff = data.orgNodes.filter((n) => n.departmentId === d.id);
-                const headNode = d.headEmployeeId
-                  ? data.orgNodes.find((n) => n.id === d.headEmployeeId)
-                  : undefined;
-                const subs = data.subDepartments.filter((s) => s.departmentId === d.id);
-                return (
-                  <div key={d.id} className="py-2.5 space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-medium text-[var(--text-primary)] truncate">
-                          {language === 'bn' ? d.nameBn : d.nameEn}
-                        </div>
-                        <div className="text-[var(--text-secondary)] font-mono text-[11px]">
-                          {d.code} · {d.costCenterCode}
-                        </div>
-                        <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                          {headNode
-                            ? `${language === 'bn' ? 'প্রধান:' : 'Head:'} ${language === 'bn' ? headNode.nameBn || headNode.nameEn : headNode.nameEn}`
-                            : language === 'bn'
-                              ? 'প্রধান: নির্ধারিত হয়নি'
-                              : 'Head: Unassigned'}
-                        </div>
-                      </div>
-                      <span className="font-mono tabular-nums text-[var(--text-primary)] shrink-0">
-                        {language === 'bn' ? `${deptStaff.length} জন` : `${deptStaff.length} staff`}
-                      </span>
-                    </div>
-                    {subs.length > 0 && (
-                      <ul className="pl-3 border-l border-[var(--border-subtle)] space-y-0.5 text-[11px] text-[var(--text-secondary)]">
-                        {subs.map((sd) => {
-                          const sdCount = deptStaff.filter((n) => n.subDepartmentId === sd.id).length;
-                          return (
-                            <li key={sd.id} className="flex items-center justify-between gap-2">
-                              <span className="truncate">{language === 'bn' ? sd.nameBn || sd.nameEn : sd.nameEn}</span>
-                              {sdCount > 0 && (
-                                <span className="font-mono tabular-nums text-[var(--text-primary)] shrink-0">
-                                  {sdCount}
-                                </span>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
+            <div className="space-y-4 max-h-96 overflow-y-auto no-scrollbar text-xs">
+              {tieredDepartments.map((tier) => (
+                <div
+                  key={tier.key}
+                  data-testid={`org-tier-${tier.key}`}
+                  className="space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-1">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--brand-interactive)]">
+                      {language === 'bn' ? tier.labelBn : tier.labelEn}
+                    </span>
+                    <span className="text-[11px] font-mono tabular-nums text-[var(--text-secondary)]">
+                      {language === 'bn' ? `${tier.totalHeadcount} জন` : `${tier.totalHeadcount} staff`}
+                    </span>
                   </div>
-                );
-              })}
+                  <div className="divide-y divide-[var(--border-subtle)]/70">
+                    {tier.items.map(({ dept: d, headcount }) => {
+                      const deptStaff = data.orgNodes.filter((n) => n.departmentId === d.id);
+                      const headNode = d.headEmployeeId
+                        ? data.orgNodes.find((n) => n.id === d.headEmployeeId)
+                        : undefined;
+                      const subs = data.subDepartments.filter((s) => s.departmentId === d.id);
+                      return (
+                        <div key={d.id} className="py-2 space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-medium text-[var(--text-primary)] truncate">
+                                {language === 'bn' ? d.nameBn : d.nameEn}
+                              </div>
+                              <div className="text-[var(--text-secondary)] font-mono text-[11px]">
+                                {d.code} · {d.costCenterCode}
+                              </div>
+                              <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                                {headNode
+                                  ? `${language === 'bn' ? 'প্রধান:' : 'Head:'} ${language === 'bn' ? headNode.nameBn || headNode.nameEn : headNode.nameEn}`
+                                  : language === 'bn'
+                                    ? 'প্রধান: নির্ধারিত হয়নি'
+                                    : 'Head: Unassigned'}
+                              </div>
+                            </div>
+                            <span className="font-mono tabular-nums text-[var(--text-primary)] shrink-0">
+                              {language === 'bn' ? `${headcount} জন` : `${headcount} staff`}
+                            </span>
+                          </div>
+                          {subs.length > 0 && (
+                            <ul className="pl-3 border-l border-[var(--border-subtle)] space-y-0.5 text-[11px] text-[var(--text-secondary)]">
+                              {subs.map((sd) => {
+                                const sdCount = deptStaff.filter((n) => n.subDepartmentId === sd.id).length;
+                                return (
+                                  <li key={sd.id} className="flex items-center justify-between gap-2">
+                                    <span className="truncate">{language === 'bn' ? sd.nameBn || sd.nameEn : sd.nameEn}</span>
+                                    {sdCount > 0 && (
+                                      <span className="font-mono tabular-nums text-[var(--text-primary)] shrink-0">
+                                        {sdCount}
+                                      </span>
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              {deptPartition.blocked.length > 0 && (
+                <div className="pt-2 border-t border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)]">
+                  {language === 'bn'
+                    ? `${deptPartition.blocked.length}টি অব্যবহৃত/ব্লকড ইউনিট সক্রিয় স্তর থেকে বাদ দেওয়া হয়েছে।`
+                    : `${deptPartition.blocked.length} obsolete/blocked unit(s) excluded from active tiers.`}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -700,11 +952,24 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                 className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               />
             </label>
+            {(statusError || ((deptForm.code.trim() || deptForm.nameEn.trim()) && !newDeptValidation.valid)) && (
+              <div
+                role="alert"
+                data-testid="new-dept-validation-error"
+                className="p-2.5 rounded-md border border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400 text-xs"
+              >
+                {statusError || newDeptValidation.error}
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowNewDept(false)} className="px-4 py-2 text-xs rounded border border-[var(--border-subtle)]">
+              <button type="button" onClick={() => { setStatusError(null); setShowNewDept(false); }} className="px-4 py-2 text-xs rounded border border-[var(--border-subtle)]">
                 Cancel
               </button>
-              <button type="submit" disabled={busy} className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white">
+              <button
+                type="submit"
+                disabled={busy || !newDeptValidation.valid}
+                className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white disabled:opacity-50 disabled:cursor-not-allowed"
+              >
                 Save Department
               </button>
             </div>
@@ -720,13 +985,33 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
             <label className="block text-xs">
               Parent Department
               <select
+                data-testid="new-sub-dept-select"
                 value={subForm.departmentId}
                 onChange={(e) => setSubForm({ ...subForm, departmentId: e.target.value })}
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                aria-invalid={newSubParentCheck.blocked}
+                className={`mt-1 w-full px-3 py-2 text-sm rounded border bg-[var(--surface-elevated)] ${
+                  newSubParentCheck.blocked ? 'border-red-500/70 text-red-600 dark:text-red-400' : 'border-[var(--border-subtle)]'
+                }`}
               >
-                {data.departments.map((d) => (
-                  <option key={d.id} value={d.id}>{d.nameEn}</option>
+                {tieredDepartments.map((tier) => (
+                  <optgroup
+                    key={tier.key}
+                    label={`${language === 'bn' ? tier.labelBn : tier.labelEn} (${tier.totalHeadcount})`}
+                  >
+                    {tier.items.map(({ dept: d, headcount }) => (
+                      <option key={d.id} value={d.id}>
+                        {language === 'bn' ? d.nameBn : d.nameEn} ({d.code} · {headcount})
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
+                {deptPartition.blocked.length > 0 && (
+                  <optgroup label="Blocked (Obsolete / Dummy / Non-Dept)">
+                    {deptPartition.blocked.map(({ unit }) => (
+                      <option key={unit.id} value={unit.id} disabled>{unit.nameEn} — Blocked</option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
             <label className="block text-xs">
@@ -748,11 +1033,24 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                 className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               />
             </label>
+            {(statusError || newSubParentCheck.blocked || ((subForm.code.trim() || subForm.nameEn.trim()) && !newSubValidation.valid)) && (
+              <div
+                role="alert"
+                data-testid="new-sub-validation-error"
+                className="p-2.5 rounded-md border border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400 text-xs"
+              >
+                {statusError || newSubParentCheck.reason || newSubValidation.error}
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowNewSub(false)} className="px-4 py-2 text-xs rounded border border-[var(--border-subtle)]">
+              <button type="button" onClick={() => { setStatusError(null); setShowNewSub(false); }} className="px-4 py-2 text-xs rounded border border-[var(--border-subtle)]">
                 Cancel
               </button>
-              <button type="submit" disabled={busy} className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white">
+              <button
+                type="submit"
+                disabled={busy || newSubParentCheck.blocked || !newSubValidation.valid}
+                className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white disabled:opacity-50 disabled:cursor-not-allowed"
+              >
                 Save Section
               </button>
             </div>
@@ -775,32 +1073,110 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
                 onChange={(e) => setNewSupId(e.target.value)}
                 className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
               >
-                {data.orgNodes
-                  .filter((n) => n.id !== reassignTarget.id && n.role !== 'EXTERNAL_AUDITOR')
-                  .map((n) => (
-                    <option key={n.id} value={n.id}>
-                      {n.nameEn} ({n.positionTitleEn})
-                    </option>
-                  ))}
+                {supervisorTierGroups.map((group) => (
+                  <optgroup key={group.key} label={group.label}>
+                    {group.nodes
+                      .filter((n) => n.id !== reassignTarget.id)
+                      .map((n) => (
+                        <option key={n.id} value={n.id}>
+                          [{deptMap.get(n.departmentId)?.code || '—'}] {n.nameEn} ({n.positionTitleEn})
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
               </select>
             </label>
             <label className="block text-xs">
               Department
               <select
+                data-testid="reassign-dept-select"
                 value={newDeptId}
-                onChange={(e) => setNewDeptId(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                onChange={(e) => {
+                  setNewDeptId(e.target.value);
+                  setNewSubDeptId('');
+                }}
+                aria-invalid={Boolean(reassignValidation.departmentError)}
+                className={`mt-1 w-full px-3 py-2 text-sm rounded border bg-[var(--surface-elevated)] ${
+                  reassignValidation.departmentError
+                    ? 'border-red-500/70 text-red-600 dark:text-red-400'
+                    : 'border-[var(--border-subtle)]'
+                }`}
               >
-                {data.departments.map((d) => (
-                  <option key={d.id} value={d.id}>{d.nameEn}</option>
+                {!newDeptId && <option value="">Select a main department...</option>}
+                {newDeptId && !deptMap.has(newDeptId) && (
+                  <option value={newDeptId} disabled>
+                    {newDeptId} — Missing / Obsolete (Reassign Required)
+                  </option>
+                )}
+                {tieredDepartments.map((tier) => (
+                  <optgroup
+                    key={tier.key}
+                    label={`${language === 'bn' ? tier.labelBn : tier.labelEn} (${tier.totalHeadcount})`}
+                  >
+                    {tier.items.map(({ dept: d, headcount }) => (
+                      <option key={d.id} value={d.id}>
+                        {language === 'bn' ? d.nameBn : d.nameEn} ({d.code} · {headcount})
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
+                {deptPartition.blocked.length > 0 && (
+                  <optgroup label="Blocked (Obsolete / Dummy / Non-Dept)">
+                    {deptPartition.blocked.map(({ unit }) => (
+                      <option key={unit.id} value={unit.id} disabled>{unit.nameEn} — Blocked</option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
+            <label className="block text-xs">
+              Sub-Department / Section
+              <select
+                data-testid="reassign-subdept-select"
+                value={newSubDeptId}
+                onChange={(e) => setNewSubDeptId(e.target.value)}
+                aria-invalid={Boolean(reassignValidation.subDepartmentError)}
+                className={`mt-1 w-full px-3 py-2 text-sm rounded border bg-[var(--surface-elevated)] ${
+                  reassignValidation.subDepartmentError
+                    ? 'border-red-500/70 text-red-600 dark:text-red-400'
+                    : 'border-[var(--border-subtle)]'
+                }`}
+              >
+                <option value="">None / Direct Report</option>
+                {newSubDeptId && !reassignSubOptions.some((sd) => sd.id === newSubDeptId) && (
+                  <option value={newSubDeptId} disabled>
+                    {newSubDeptId} — Invalid / Mismatched
+                  </option>
+                )}
+                {reassignSubOptions.map((sd) => {
+                  const sdCheck = isObsoleteOrDummyUnit(sd);
+                  return (
+                    <option key={sd.id} value={sd.id} disabled={sdCheck.blocked}>
+                      {sd.nameEn}{sdCheck.blocked ? ' — Blocked' : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+            {(statusError || !reassignValidation.valid) && (
+              <div
+                role="alert"
+                data-testid="reassign-validation-error"
+                className="p-2.5 rounded-md border border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400 text-xs"
+              >
+                {statusError || reassignValidation.error}
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setReassignTarget(null)} className="px-4 py-2 text-xs rounded border border-[var(--border-subtle)]">
+              <button type="button" onClick={() => { setStatusError(null); setReassignTarget(null); }} className="px-4 py-2 text-xs rounded border border-[var(--border-subtle)]">
                 Cancel
               </button>
-              <button type="submit" disabled={busy} className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white">
+              <button
+                type="submit"
+                disabled={busy || !reassignValidation.valid}
+                data-testid="confirm-reassign-btn"
+                className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white disabled:opacity-50 disabled:cursor-not-allowed"
+              >
                 Update Reporting Line
               </button>
             </div>

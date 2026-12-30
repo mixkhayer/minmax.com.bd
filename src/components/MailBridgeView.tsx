@@ -55,7 +55,7 @@ import {
   TemplateUsageAction,
 } from '../core/mailBridge';
 import { buildQuickReplyContent, sanitizePlainText } from '../core/offlineAuth';
-import { enqueueMutation } from '../lib/offlineAuthCache';
+import { enqueueMutation, updateMutationStatus } from '../lib/offlineAuthCache';
 import {
   ErpBootstrapPayload,
   MailBridgeMePayload,
@@ -651,8 +651,14 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
         },
       });
       if (typeof navigator !== 'undefined' && navigator.onLine) {
-        const res = await storageService.replayOfflineMutation(mutation);
-        if (res.status === 'SYNCED') {
+        const lockedRun = await storageService.runWithOfflineReplayMutex(async () => {
+          const res = await storageService.replayOfflineMutation(mutation);
+          await updateMutationStatus(mutation.client_event_id, res.status, res.error);
+          return res;
+        });
+        if (!lockedRun.ran) {
+          setNotice(`Saved Offline (Pending Sync) — "${subject}" will sync with the active replay batch.`);
+        } else if (lockedRun.value?.status === 'SYNCED') {
           setNotice(`Reply draft "${subject}" logged securely to the Mail Bridge audit trail.`);
         } else {
           setNotice(`Saved Offline (Pending Sync) — "${subject}" will sync automatically on reconnect.`);

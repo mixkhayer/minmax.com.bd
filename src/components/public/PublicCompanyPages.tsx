@@ -368,7 +368,7 @@ export const PublicCompanyPages: React.FC<CompanyPageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('/career')}
-            className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white whitespace-nowrap"
+            className="px-4 py-2 text-xs font-semibold rounded bg-[var(--brand-primary)] text-white whitespace-nowrap print:hidden"
           >
             Open Positions ({siteData.jobOpenings.length}) →
           </button>

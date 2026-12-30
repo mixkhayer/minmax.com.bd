@@ -19,6 +19,11 @@ import {
   ORG_UNITS,
 } from './src/core/zeroTrustAuth';
 import {
+  isObsoleteOrDummyUnit,
+  validateDepartmentAssignment,
+  validateDepartmentCreation,
+} from './src/core/orgValidation';
+import {
   buildOtpAuthUri,
   generateBase32Secret,
   generateTempPassword,
@@ -931,13 +936,37 @@ function ensureStandardDepartmentsAndHierarchy(): void {
     }
   }
 
+  // Standardize legacy default brand palette to #1E3A8A Deep Navy
+  if (db.brandKit?.colors) {
+    if (db.brandKit.colors.primary?.toUpperCase() === '#375F9C') {
+      db.brandKit.colors.primary = '#1E3A8A';
+      changed = true;
+    }
+    if (db.brandKit.colors.secondary?.toUpperCase() === '#282A75') {
+      db.brandKit.colors.secondary = '#1E3A8A';
+      changed = true;
+    }
+    if (db.brandKit.colors.accent?.toUpperCase() === '#282A75') {
+      db.brandKit.colors.accent = '#1E3A8A';
+      changed = true;
+    }
+  }
+
   if (changed) saveDb(db);
 }
 
 ensureStandardDepartmentsAndHierarchy();
 
-function enforceClientPermissionExpirations(): void {
-  const nowIso = new Date().toISOString();
+let lastClientPermissionSweepAt = 0;
+const CLIENT_PERMISSION_SWEEP_INTERVAL_MS = 30_000;
+
+function enforceClientPermissionExpirations(force = false): void {
+  const nowMs = Date.now();
+  if (!force && nowMs - lastClientPermissionSweepAt < CLIENT_PERMISSION_SWEEP_INTERVAL_MS) {
+    return;
+  }
+  lastClientPermissionSweepAt = nowMs;
+  const nowIso = new Date(nowMs).toISOString();
   let changed = false;
   db.clients = db.clients.map((cli) => {
     if (cli.status === 'published' && (cli.confidentialNda || isPermissionExpired(cli, nowIso))) {
@@ -1173,18 +1202,19 @@ function buildRbacProfile(emp: Employee) {
 }
 
 function isCookieCsrfValid(req: Request): boolean {
-  const xrw = String(req.headers['x-requested-with'] || '').trim();
-  if (xrw === 'MinMaxERP') return true;
   const origin = String(req.headers.origin || '').trim();
-  if (!origin) return false;
-  try {
-    const originHost = new URL(origin).host.toLowerCase();
-    const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
-    const directHost = String(req.headers.host || '').trim().toLowerCase();
-    return Boolean((forwardedHost && originHost === forwardedHost) || (directHost && originHost === directHost));
-  } catch {
-    return false;
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
+      const directHost = String(req.headers.host || '').trim().toLowerCase();
+      return Boolean((forwardedHost && originHost === forwardedHost) || (directHost && originHost === directHost));
+    } catch {
+      return false;
+    }
   }
+  const xrw = String(req.headers['x-requested-with'] || '').trim();
+  return xrw === 'MinMaxERP';
 }
 
 function extractSessionToken(req: Request): { token: string | null; viaCookie: boolean } {
@@ -1332,10 +1362,11 @@ function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', c
     : caps.canManageClientShowcase
     ? db.auditLogs.filter((l) => l.action === 'CLIENT_SHOWCASE' || l.entityType === 'ClientShowcase')
     : [];
-  const visibleAuditLogs = canViewTrackedLocations(viewer)
+  const canSeeLocations = canViewTrackedLocations(viewer);
+  const visibleAuditLogs = canSeeLocations
     ? rawAuditLogs
     : rawAuditLogs.filter((l) => l.entityType !== 'UserLocation');
-  const allUserLocations = Array.isArray(db.userLocations) ? db.userLocations : [];
+  const allUserLocations = canSeeLocations && Array.isArray(db.userLocations) ? db.userLocations : [];
 
   return {
     viewer: sanitizeEmployeeForViewer(viewer, viewer),
@@ -1383,8 +1414,8 @@ function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', c
     jobApplicants: caps.canManageWebsiteCms || viewer.departmentId === 'dept-hr' ? db.jobApplicants : [],
     careerFormConfig: db.careerFormConfig || DEFAULT_CAREER_FORM_CONFIG,
     faqs: db.faqs,
-    userLocations: canViewTrackedLocations(viewer) ? getLatestLocationsPerEmployee(allUserLocations) : [],
-    userLocationHistoryCount: canViewTrackedLocations(viewer) ? allUserLocations.length : 0,
+    userLocations: canSeeLocations ? getLatestLocationsPerEmployee(allUserLocations) : [],
+    userLocationHistoryCount: canSeeLocations ? allUserLocations.length : 0,
     rackComponents: Array.isArray(db.rackComponents) ? db.rackComponents : [],
     productionOrders: Array.isArray(db.productionOrders) ? db.productionOrders : [],
     rackDesignJobs: Array.isArray(db.rackDesignJobs)
@@ -1734,7 +1765,7 @@ async function startServer() {
   // robots.txt & dynamic sitemap.xml
   app.get('/robots.txt', (_req, res) => {
     res.type('text/plain').send(
-      `User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /api\nSitemap: ${BASE_URL}/sitemap.xml\n`
+      `User-agent: *\nAllow: /\nDisallow: /core\nDisallow: /app\nDisallow: /api\nSitemap: ${BASE_URL}/sitemap.xml\n`
     );
   });
 
@@ -2930,22 +2961,37 @@ async function startServer() {
 
   app.post('/api/offline/sync', authMiddleware, (req: AuthedRequest, res) => {
     const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ status: 'REVOKED', error: 'Read-only role cannot sync offline mutations.' });
+      return;
+    }
     const body = (req.body || {}) as {
       client_event_id?: string;
       kind?: string;
       label?: string;
       payload?: Record<string, unknown>;
     };
-    const eventId = String(body.client_event_id || '').trim().slice(0, 128);
+    const bodyEventId = String(body.client_event_id || '').trim().slice(0, 128);
+    const headerIdemKey = String(req.headers['idempotency-key'] || '').trim().slice(0, 128);
+    if (bodyEventId && headerIdemKey && bodyEventId !== headerIdemKey) {
+      res.status(400).json({
+        status: 'CONFLICT',
+        code: 'IDEMPOTENCY_KEY_MISMATCH',
+        error: 'Idempotency-Key header does not match client_event_id.',
+      });
+      return;
+    }
+    const eventId = bodyEventId || headerIdemKey;
     if (!eventId) {
       res.status(400).json({ status: 'CONFLICT', error: 'client_event_id is required.' });
       return;
     }
 
+    const scopedEventKey = `${viewer.companyId || 'default'}:${viewer.id}:${eventId}`;
     if (!Array.isArray(db.processedClientEventIds)) {
       db.processedClientEventIds = [];
     }
-    if (db.processedClientEventIds.includes(eventId)) {
+    if (db.processedClientEventIds.includes(scopedEventKey)) {
       res.json({ status: 'SYNCED', duplicate: true, client_event_id: eventId });
       return;
     }
@@ -2967,7 +3013,16 @@ async function startServer() {
           res.status(409).json({ status: 'CONFLICT', error: 'Request title is missing.' });
           return;
         }
-        const numericAmount = Number(payload.amount || 0);
+        const rawAmount = payload.amount;
+        const numericAmount = rawAmount === undefined || rawAmount === null || rawAmount === '' ? 0 : Number(rawAmount);
+        if (!Number.isFinite(numericAmount) || numericAmount < 0) {
+          res.status(400).json({
+            status: 'CONFLICT',
+            code: 'INVALID_AMOUNT',
+            error: 'Request amount must be a finite non-negative number.',
+          });
+          return;
+        }
         const curr = (String(payload.currency || 'BDT') as CurrencyCode);
         const amountBdt = convertToBdt(numericAmount, curr, db.exchangeRates);
         const priorityRaw = String(payload.priority || 'normal');
@@ -3033,7 +3088,7 @@ async function startServer() {
         return;
       }
 
-      db.processedClientEventIds = [...db.processedClientEventIds.slice(-4999), eventId];
+      db.processedClientEventIds = [...db.processedClientEventIds.slice(-4999), scopedEventKey];
       appendServerCommandMonitor({
         command: `Offline Sync (${kind})`,
         actionTaken: `SYNCED ${eventId}`,
@@ -5761,8 +5816,14 @@ async function startServer() {
       return;
     }
     const { companyId, code, nameEn, nameBn, costCenterCode, annualBudgetBdt, headEmployeeId, descriptionEn } = req.body;
-    if (!code || !nameEn) {
-      res.status(400).json({ error: 'Department code and English name are required.' });
+    const deptCreateCheck = validateDepartmentCreation({
+      code: String(code || ''),
+      nameEn: String(nameEn || ''),
+      nameBn: nameBn ? String(nameBn) : undefined,
+      descriptionEn: descriptionEn ? String(descriptionEn) : undefined,
+    });
+    if (!deptCreateCheck.valid) {
+      res.status(400).json({ error: deptCreateCheck.error, code: deptCreateCheck.code });
       return;
     }
     const now = new Date().toISOString();
@@ -5804,6 +5865,23 @@ async function startServer() {
     const { companyId, departmentId, code, nameEn, nameBn, leadEmployeeId } = req.body;
     if (!departmentId || !code || !nameEn) {
       res.status(400).json({ error: 'Department, code, and name are required.' });
+      return;
+    }
+    const parentDept = db.departments.find((d) => d.id === departmentId);
+    const parentCheck = parentDept
+      ? isObsoleteOrDummyUnit(parentDept)
+      : isObsoleteOrDummyUnit({ id: String(departmentId) });
+    if (parentCheck.blocked) {
+      res.status(400).json({ error: parentCheck.reason, code: parentCheck.code });
+      return;
+    }
+    const subCreateCheck = validateDepartmentCreation({
+      code: String(code),
+      nameEn: String(nameEn),
+      nameBn: nameBn ? String(nameBn) : undefined,
+    });
+    if (!subCreateCheck.valid) {
+      res.status(400).json({ error: subCreateCheck.error, code: subCreateCheck.code });
       return;
     }
     const now = new Date().toISOString();
@@ -5859,10 +5937,27 @@ async function startServer() {
       res.status(400).json({ error: 'Invalid reporting line: would create a circular hierarchy loop.' });
       return;
     }
+    const targetDeptId = newDepartmentId || emp.departmentId;
+    const targetSubDeptId =
+      newSubDepartmentId !== undefined
+        ? newSubDepartmentId
+        : newDepartmentId && newDepartmentId !== emp.departmentId
+          ? null
+          : emp.subDepartmentId;
+    const assignCheck = validateDepartmentAssignment({
+      departmentId: targetDeptId,
+      subDepartmentId: targetSubDeptId || null,
+      departments: db.departments,
+      subDepartments: db.subDepartments,
+    });
+    if (!assignCheck.valid) {
+      res.status(400).json({ error: assignCheck.error, code: assignCheck.code });
+      return;
+    }
     const oldVal = { supervisorId: emp.supervisorId, departmentId: emp.departmentId, subDepartmentId: emp.subDepartmentId };
     emp.supervisorId = newSupervisorId ?? emp.supervisorId;
-    if (newDepartmentId) emp.departmentId = newDepartmentId;
-    if (newSubDepartmentId !== undefined) emp.subDepartmentId = newSubDepartmentId;
+    emp.departmentId = targetDeptId;
+    emp.subDepartmentId = targetSubDeptId || null;
     emp.updatedAt = new Date().toISOString();
     db.auditLogs = appendAuditLog(db.auditLogs, {
       actorId: viewer.id,
@@ -6821,6 +6916,21 @@ async function startServer() {
       res.status(400).json({
         error: 'Full Name, Work Email, Designation, and Department are required.',
         code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+    const targetSubDeptId =
+      body.subDepartmentId !== undefined ? body.subDepartmentId : existing?.subDepartmentId ?? null;
+    const empDeptCheck = validateDepartmentAssignment({
+      departmentId,
+      subDepartmentId: targetSubDeptId || null,
+      departments: db.departments,
+      subDepartments: db.subDepartments,
+    });
+    if (!empDeptCheck.valid) {
+      res.status(400).json({
+        error: empDeptCheck.error,
+        code: empDeptCheck.code || 'INVALID_DEPARTMENT',
       });
       return;
     }
@@ -9637,7 +9747,7 @@ async function startServer() {
         const templatePath = path.resolve(process.cwd(), 'index.html');
         let html = fs.readFileSync(templatePath, 'utf-8');
         html = await vite.transformIndexHtml(req.originalUrl, html);
-        if (!req.originalUrl.startsWith('/app')) {
+        if (!/^\/(?:core|app)(?:\/|$)/.test(req.path)) {
           html = injectRouteSeoIntoHtml(html, req.path);
         }
         res.status(200).set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-cache' }).end(html);
@@ -9665,7 +9775,7 @@ async function startServer() {
       if (req.path.startsWith('/api')) return next();
       const htmlPath = path.join(distPath, 'index.html');
       let html = fs.readFileSync(htmlPath, 'utf-8');
-      if (!req.path.startsWith('/app')) {
+      if (!/^\/(?:core|app)(?:\/|$)/.test(req.path)) {
         html = injectRouteSeoIntoHtml(html, req.path);
       }
       res.status(200).set({ 'Content-Type': 'text/html' }).end(html);

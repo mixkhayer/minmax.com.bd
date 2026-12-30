@@ -8,6 +8,7 @@ import {
   MessageCircle,
   Moon,
   Phone,
+  Send,
   ShieldCheck,
   Sun,
   X,
@@ -64,7 +65,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   dimUnit: _dimUnit,
   weightUnit: _weightUnit,
   onNavigate,
-  onEnterErp,
+  onEnterErp: _onEnterErp,
   onToggleLanguage: _onToggleLanguage,
   onChangeCurrency: _onChangeCurrency,
   onToggleTheme,
@@ -342,7 +343,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       <header
         ref={headerRef}
         onMouseLeave={() => setOpenMenu(null)}
-        className={`sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--surface-card)]/95 backdrop-blur-sm transition-all ${
+        className={`sticky top-0 z-40 print:hidden border-b border-[var(--border-subtle)] bg-[var(--surface-card)]/95 backdrop-blur-sm transition-all ${
           scrolled ? 'h-16 shadow-sm' : 'h-16 lg:h-[76px]'
         }`}
       >
@@ -469,17 +470,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
             </a>
           </nav>
 
-          <div className="flex items-center gap-3 sm:gap-5 shrink-0">
-            {headerCfg.showErpPortalButton !== false && (
-              <button
-                type="button"
-                data-testid="public-header-erp-btn"
-                onClick={onEnterErp}
-                className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-[var(--brand-interactive)] transition-colors whitespace-nowrap shrink-0"
-              >
-                {copy.publicNav.erpPortal}
-              </button>
-            )}
+          <div className="flex items-center shrink-0">
             <a
               href={headerCfg.ctaPath || '/contact'}
               data-testid="public-header-cta"
@@ -487,9 +478,11 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 e.preventDefault();
                 go(headerCfg.ctaPath || '/contact');
               }}
-              className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-xs font-semibold rounded-md bg-[#0F172A] dark:bg-slate-100 text-white dark:text-[#0F172A] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-md text-white border border-[#BAE6FD]/25 shadow-sm hover:opacity-90 active:scale-95 transition-all whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-bright)]"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
             >
-              {language === 'bn' ? headerCfg.ctaLabelBn : headerCfg.ctaLabelEn}
+              <Send className="w-3.5 h-3.5 shrink-0 mm-quote-icon-float" aria-hidden="true" />
+              <span>{language === 'bn' ? 'কোটেশন নিন' : 'Get Quote'}</span>
             </a>
           </div>
         </div>
@@ -572,7 +565,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       <main id="main-content" className="flex-1">{children}</main>
 
       {/* Unique, Clean Architectural Footer */}
-      <footer className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] pt-14 pb-24 md:pb-12">
+      <footer className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] pt-14 pb-20 md:pb-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
           {/* Top Editorial Brand & CTA Band */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-9 border-b border-[var(--border-subtle)]">
@@ -809,10 +802,10 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
         onNavigate={go}
       />
 
-      {/* Public Website Floating WhatsApp Widget (Hidden on phone since sticky bar has WhatsApp; bottom-right on tablet/desktop) */}
+      {/* Public Website Floating WhatsApp Widget (Desktop lg+ only; phone & tablet share the right-side animated pair) */}
       <div
         data-testid="floating-whatsapp-widget"
-        className="hidden md:flex fixed right-4 bottom-20 z-40 flex-col items-end gap-2 no-print print:hidden"
+        className="hidden lg:flex fixed right-4 bottom-20 z-40 flex-col items-end gap-2 no-print print:hidden"
       >
         {whatsappOpen && (
           <div
@@ -899,32 +892,32 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       {/* Right-Side Scroll Up / Down Control */}
       <ScrollUpDownControl routeKey={currentPath} />
 
-      {/* Mobile Sticky Bottom Thumb-Friendly CTA Bar */}
-      <div className="fixed bottom-0 inset-x-0 z-40 md:hidden print:hidden border-t border-[var(--border-subtle)] bg-white/95 dark:bg-[#12151C]/95 backdrop-blur-md px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-3 gap-2 text-xs font-semibold">
-        <a
-          href={waTarget.telUrl}
-          className="inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-md border border-[var(--border-subtle)] text-slate-900 dark:text-slate-100 active:scale-[0.98] transition-transform"
-        >
-          <Phone className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
-          <span>Call</span>
-        </a>
-        <a
-          href={waTarget.waUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-md border border-emerald-600/40 text-emerald-700 dark:text-emerald-400 active:scale-[0.98] transition-transform"
-        >
-          <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>WhatsApp</span>
-        </a>
-        <button
-          type="button"
-          onClick={() => go('/contact')}
-          className="inline-flex items-center justify-center min-h-[40px] rounded-md text-white active:scale-[0.98] transition-transform"
-          style={{ backgroundColor: 'var(--brand-accent)' }}
-        >
-          Get Quote
-        </button>
+      {/* Mobile & Tablet Right-Side Floating WhatsApp FAB */}
+      <div
+        data-testid="mobile-floating-cta-stack"
+        className="fixed right-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 flex flex-col items-end lg:hidden print:hidden"
+      >
+        <div className="relative flex items-center justify-center">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-full border border-emerald-400/70 bg-emerald-500/15 mm-wa-ring-1"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-full border border-emerald-400/55 bg-emerald-500/10 mm-wa-ring-2"
+          />
+          <a
+            href={waTarget.waUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="mobile-floating-whatsapp-btn"
+            aria-label={`WhatsApp Chat ${waTarget.displayNumber}`}
+            title={`WhatsApp ${waTarget.displayNumber}`}
+            className="relative z-10 h-12 w-12 rounded-full bg-[#15803D] hover:bg-[#166534] text-white shadow-xl border border-emerald-400/50 flex items-center justify-center active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+          >
+            <MessageCircle className="w-6 h-6 mm-wa-icon-nudge" aria-hidden="true" />
+          </a>
+        </div>
       </div>
 
       {/* Compact Cookie Consent Banner */}
@@ -932,7 +925,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
         <div
           role="region"
           aria-label="Cookie Consent"
-          className="fixed bottom-[64px] md:bottom-6 right-2.5 md:right-20 left-2.5 md:left-auto md:max-w-sm z-40 print:hidden rounded-lg border border-[var(--border-subtle)] bg-white/95 dark:bg-[#181C26]/95 backdrop-blur-md shadow-lg px-3 py-2.5 md:p-3.5 text-xs flex flex-col sm:flex-row sm:items-center md:flex-col md:items-stretch gap-2"
+          className="fixed bottom-[132px] md:bottom-6 left-2.5 right-2.5 md:left-6 md:right-auto md:max-w-sm z-40 print:hidden rounded-lg border border-[var(--border-subtle)] bg-white/95 dark:bg-[#10192E]/95 backdrop-blur-md shadow-lg px-3 py-2.5 md:p-3.5 text-xs flex flex-col sm:flex-row sm:items-center md:flex-col md:items-stretch gap-2"
         >
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="font-semibold text-slate-900 dark:text-slate-100 text-[11.5px]">
@@ -1092,14 +1085,13 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  onEnterErp();
-                }}
-                className="w-full py-2.5 rounded text-white text-xs font-semibold"
+                data-testid="mobile-drawer-quote-btn"
+                onClick={() => go(headerCfg.ctaPath || '/contact')}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-md text-white text-xs font-semibold"
                 style={{ backgroundColor: 'var(--brand-primary)' }}
               >
-                {copy.publicNav.erpPortal}
+                <Send className="w-3.5 h-3.5 shrink-0 mm-quote-icon-float" aria-hidden="true" />
+                <span>{language === 'bn' ? 'কোটেশন নিন' : 'Get Quote'}</span>
               </button>
             </div>
           </div>

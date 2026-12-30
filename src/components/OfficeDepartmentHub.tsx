@@ -50,9 +50,9 @@ const CANONICAL_DEPT_ORDER = [
   'dept-accounts',
   'dept-sales',
   'dept-eng',
+  'dept-scm',
   'dept-prod',
   'dept-qc',
-  'dept-scm',
 ];
 
 export const OfficeDepartmentHub: React.FC<OfficeDepartmentHubProps> = ({
@@ -64,21 +64,63 @@ export const OfficeDepartmentHub: React.FC<OfficeDepartmentHubProps> = ({
   const isBn = language === 'bn';
   const [unitFilter, setUnitFilter] = useState<'all' | 'hq' | 'factory'>('all');
 
-  const pendingApprovals = (data.requests || []).filter((r) => r.status === 'pending').length;
-  const activeOrders = (data.productionOrders || []).filter((o) => o.stage !== 'Completed').length;
-  const openNcrCount = (data.qualityInspections || []).filter(
-    (q) => q.result === 'fail' || q.result === 'ncr_open'
-  ).length;
-  const activeLeads = (data.leads || []).filter(
-    (l) => l.status === 'new' || l.status === 'qualified'
-  ).length;
-  const totalAccounts = (data.financeAccounts || []).length;
-  const totalRackSkus = (data.rackComponents || []).length;
-  const totalRackJobs = (data.rackDesignJobs || []).length;
-  const openJobsCount = (data.jobOpenings || []).filter((j) => j.publishedToWeb).length;
-  const openPrCount = (data.purchaseRequisitions || []).filter(
-    (p) => p.status !== 'closed' && p.status !== 'received'
-  ).length;
+  const {
+    pendingApprovals,
+    activeOrders,
+    openNcrCount,
+    activeLeads,
+    totalAccounts,
+    totalRackSkus,
+    totalRackJobs,
+    openJobsCount,
+    openPrCount,
+  } = useMemo(() => {
+    let pending = 0;
+    for (const r of data.requests || []) {
+      if (r.status === 'pending') pending += 1;
+    }
+    let orders = 0;
+    for (const o of data.productionOrders || []) {
+      if (o.stage !== 'Completed') orders += 1;
+    }
+    let ncr = 0;
+    for (const q of data.qualityInspections || []) {
+      if (q.result === 'fail' || q.result === 'ncr_open') ncr += 1;
+    }
+    let leads = 0;
+    for (const l of data.leads || []) {
+      if (l.status === 'new' || l.status === 'qualified') leads += 1;
+    }
+    let jobs = 0;
+    for (const j of data.jobOpenings || []) {
+      if (j.publishedToWeb) jobs += 1;
+    }
+    let prs = 0;
+    for (const p of data.purchaseRequisitions || []) {
+      if (p.status !== 'closed' && p.status !== 'received') prs += 1;
+    }
+    return {
+      pendingApprovals: pending,
+      activeOrders: orders,
+      openNcrCount: ncr,
+      activeLeads: leads,
+      totalAccounts: (data.financeAccounts || []).length,
+      totalRackSkus: (data.rackComponents || []).length,
+      totalRackJobs: (data.rackDesignJobs || []).length,
+      openJobsCount: jobs,
+      openPrCount: prs,
+    };
+  }, [
+    data.requests,
+    data.productionOrders,
+    data.qualityInspections,
+    data.leads,
+    data.financeAccounts,
+    data.rackComponents,
+    data.rackDesignJobs,
+    data.jobOpenings,
+    data.purchaseRequisitions,
+  ]);
 
   const employeeMap = useMemo(
     () => new Map((data.employees || []).map((e) => [e.id, e])),
@@ -190,14 +232,14 @@ export const OfficeDepartmentHub: React.FC<OfficeDepartmentHubProps> = ({
         locationEn: 'HQ & Gazipur Plant',
         locationBn: 'এইচকিউ ও গাজীপুর প্ল্যান্ট',
         summaryEn:
-          'Rack Design & Release Studio (CAD), FEA load ratings, tolerances, and internal BOM releases.',
+          'Rack Design & Release (CAD), FEA load ratings, tolerances, and internal BOM releases.',
         summaryBn:
-          'র‍্যাক ডিজাইন ও রিলিজ স্টুডিও, লোড ক্যালকুলেশন, টলারেন্স ও বিওএম রিলিজ।',
+          'র‍্যাক ডিজাইন ও রিলিজ, লোড ক্যালকুলেশন, টলারেন্স ও বিওএম রিলিজ।',
         primaryModule: 'design-studio',
         metricValue: isBn ? `${totalRackJobs} ডিজাইন` : `${totalRackJobs} jobs`,
         icon: DraftingCompass,
         workflows: [
-          { module: 'design-studio', labelEn: 'Design Studio', labelBn: 'ডিজাইন স্টুডিও' },
+          { module: 'design-studio', labelEn: 'Design & Release', labelBn: 'ডিজাইন ও রিলিজ' },
           { module: 'org-chart', labelEn: 'Team Structure', labelBn: 'টিম কাঠামো' },
         ],
       },
@@ -247,7 +289,7 @@ export const OfficeDepartmentHub: React.FC<OfficeDepartmentHubProps> = ({
           : `${totalRackSkus} SKUs · ${openPrCount} PR`,
         icon: Package,
         workflows: [
-          { module: 'procurement', labelEn: 'Procurement Studio', labelBn: 'প্রকিউরমেন্ট স্টুডিও' },
+          { module: 'procurement', labelEn: 'Procurement', labelBn: 'প্রকিউরমেন্ট' },
           { module: 'supply-chain', labelEn: 'Store & QR', labelBn: 'স্টোর ও কিউআর' },
         ],
       },
@@ -395,8 +437,8 @@ export const OfficeDepartmentHub: React.FC<OfficeDepartmentHubProps> = ({
       ? [
           {
             id: 'qa-design',
-            labelEn: 'Design Studio',
-            labelBn: 'ডিজাইন স্টুডিও',
+            labelEn: 'Design & Release',
+            labelBn: 'ডিজাইন ও রিলিজ',
             icon: DraftingCompass,
             onClick: () => onNavigate('design-studio'),
           },
@@ -435,11 +477,11 @@ export const OfficeDepartmentHub: React.FC<OfficeDepartmentHubProps> = ({
           <p className="text-xs text-[var(--text-secondary)]">
             {isBn
               ? 'যোগাযোগ, আইটি ও নিরাপত্তা মূল Management Office-এর অধীনে; ডিজাইন আলাদা Engineering বিভাগে সাজানো হয়েছে।'
-              : 'Comms, IT & RBAC sit under Management Office, and Design Studio sits under Engineering & Design.'}
+              : 'Comms, IT & RBAC sit under Management Office, and Design & Release sits under Engineering & Design.'}
           </p>
         </div>
 
-        <div className="inline-flex items-center p-1 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-xs shrink-0 self-start md:self-auto">
+        <div className="inline-flex items-center p-1 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-xs shrink-0 self-start md:self-auto print:hidden">
           {(
             [
               { id: 'all', labelEn: 'All Units', labelBn: 'সব ইউনিট' },
@@ -465,7 +507,7 @@ export const OfficeDepartmentHub: React.FC<OfficeDepartmentHubProps> = ({
 
       {/* Daily Quick Action Strip */}
       {quickActions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1 whitespace-nowrap">
             {isBn ? 'দ্রুত কাজ:' : 'Quick start:'}
           </span>

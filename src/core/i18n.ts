@@ -16,7 +16,7 @@ export const TRANSLATIONS = {
       erpPortal: 'ERP Portal',
     },
     modules: {
-      home: 'Employee Home',
+      home: 'Dashboard',
       'org-chart': 'Org Chart & Hierarchy',
       employees: 'Employees Directory',
       requests: 'Requests & Approvals',
@@ -44,8 +44,8 @@ export const TRANSLATIONS = {
       'cctv-monitor': 'CCTV Live Bridge',
       'growth-queue': 'AI Growth Queue',
       'mail-bridge': 'Zero-Trust Mail Bridge',
-      'design-studio': 'Rack Design & Release Studio',
-      procurement: 'Procurement & Vendor Studio',
+      'design-studio': 'Rack Design & Release',
+      procurement: 'Procurement & Vendor',
     } satisfies Record<ModuleId, string>,
     roles: {
       MD: 'Managing Director',
@@ -108,7 +108,7 @@ export const TRANSLATIONS = {
       erpPortal: 'ইআরপি পোর্টাল',
     },
     modules: {
-      home: 'কর্মী ড্যাশবোর্ড',
+      home: 'ড্যাশবোর্ড',
       'org-chart': 'অর্গ চার্ট ও পদক্রম',
       employees: 'কর্মী তালিকা',
       requests: 'আবেদন ও অনুমোদন',
@@ -136,8 +136,8 @@ export const TRANSLATIONS = {
       'cctv-monitor': 'সিসিটিভি লাইভ ব্রিজ',
       'growth-queue': 'এআই গ্রোথ কিউ',
       'mail-bridge': 'জিরো-ট্রাস্ট মেইল ব্রিজ',
-      'design-studio': 'র‍্যাক ডিজাইন ও রিলিজ স্টুডিও',
-      procurement: 'প্রকিউরমেন্ট ও ভেন্ডর স্টুডিও',
+      'design-studio': 'র‍্যাক ডিজাইন ও রিলিজ',
+      procurement: 'প্রকিউরমেন্ট ও ভেন্ডর',
     } satisfies Record<ModuleId, string>,
     roles: {
       MD: 'ব্যবস্থাপনা পরিচালক',

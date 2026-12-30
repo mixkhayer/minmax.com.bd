@@ -1,18 +1,34 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Activity,
+  Building2,
   Download,
   Edit3,
+  GitBranch,
   Lock,
   Plus,
   Search,
   Upload,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { CurrencyCode, Employee, Language, RoleLevel } from '../core/types';
 import { t } from '../core/i18n';
 import { formatMoney } from '../core/currency';
 import { SanitizedEmployee } from '../core/rbac';
+import {
+  isObsoleteOrDummyUnit,
+  partitionAssignableDepartments,
+  validateDepartmentAssignment,
+} from '../core/orgValidation';
+import {
+  classifyDepartmentTier,
+  computeHeadcountGrowthTrend,
+  computeWeeklyAttendanceTrend,
+  groupDepartmentsByTier,
+  type OrgTierKey,
+} from '../core/employeeDirectoryMetrics';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import {
   ActionStatusState,
@@ -29,6 +45,7 @@ import {
 } from '../lib/actionStatus';
 import { ActionStatusNotice } from './ActionStatusNotice';
 import { UploadProgressModal } from './UploadProgressModal';
+import { MiniSparkline } from './MiniSparkline';
 
 interface EmployeeDirectoryProps {
   data: ErpBootstrapPayload;
@@ -108,10 +125,23 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
 
   const deptMap = useMemo(() => new Map(data.departments.map((d) => [d.id, d])), [data.departments]);
 
+  const deptPartition = useMemo(
+    () => partitionAssignableDepartments(data.departments || []),
+    [data.departments]
+  );
+
+  const assignableDeptIds = useMemo(
+    () => new Set(deptPartition.assignable.map((d) => d.id)),
+    [deptPartition.assignable]
+  );
+
+  const effectiveDeptFilter =
+    deptFilter !== 'ALL' && assignableDeptIds.has(deptFilter) ? deptFilter : 'ALL';
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.employees.filter((e) => {
-      if (deptFilter !== 'ALL' && e.departmentId !== deptFilter) return false;
+      if (effectiveDeptFilter !== 'ALL' && e.departmentId !== effectiveDeptFilter) return false;
       if (roleFilter !== 'ALL' && e.role !== roleFilter) return false;
       if (!q) return true;
       return (
@@ -122,19 +152,122 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
         e.positionTitleEn.toLowerCase().includes(q)
       );
     });
-  }, [data.employees, search, deptFilter, roleFilter]);
+  }, [data.employees, search, effectiveDeptFilter, roleFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  const departmentHeadcounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const emp of data.employees) {
+      if (emp.status === 'exited') continue;
+      counts.set(emp.departmentId, (counts.get(emp.departmentId) || 0) + 1);
+    }
+    return counts;
+  }, [data.employees]);
+
+  const tieredDepartments = useMemo(
+    () => groupDepartmentsByTier(data.departments || [], departmentHeadcounts),
+    [data.departments, departmentHeadcounts]
+  );
+
+  const tierLabelByKey = useMemo(() => {
+    const map = new Map<OrgTierKey, { en: string; bn: string }>();
+    for (const group of tieredDepartments) {
+      map.set(group.key, { en: group.labelEn, bn: group.labelBn });
+    }
+    return map;
+  }, [tieredDepartments]);
+
+  const selectedEmpChain = useMemo(() => {
+    if (!selectedEmp) return [];
+    const byId = new Map(data.orgNodes.map((n) => [n.id, n]));
+    const start = byId.get(selectedEmp.id);
+    if (!start) return [];
+    const visited = new Set<string>();
+    const chain = [];
+    let cur: typeof start | undefined = start;
+    let safety = 0;
+    while (cur && !visited.has(cur.id) && safety < 20) {
+      visited.add(cur.id);
+      chain.unshift(cur);
+      cur = cur.supervisorId ? byId.get(cur.supervisorId) : undefined;
+      safety += 1;
+    }
+    return chain;
+  }, [selectedEmp, data.orgNodes]);
+
+  const directoryKpis = useMemo(() => {
+    const scopeEmps = filtered;
+    const totalActive = scopeEmps.filter((e) => e.status === 'active').length;
+    const onLeave = scopeEmps.filter((e) => e.status === 'on_leave' || e.onLeave).length;
+    const totalAllActive = data.employees.filter((e) => e.status === 'active').length;
+
+    const deptCounts = new Map<string, number>();
+    for (const emp of scopeEmps) {
+      if (emp.status === 'exited') continue;
+      deptCounts.set(emp.departmentId, (deptCounts.get(emp.departmentId) || 0) + 1);
+    }
+    const breakdown = deptPartition.assignable
+      .map((dept) => ({
+        id: dept.id,
+        code: dept.code,
+        name: language === 'bn' ? dept.nameBn : dept.nameEn,
+        count: deptCounts.get(dept.id) || 0,
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 4);
+    const maxDeptCount = Math.max(1, ...breakdown.map((b) => b.count));
+
+    const scopedIds = new Set(scopeEmps.map((e) => e.id));
+    const records = (data.attendanceRecords || []).filter((r) => scopedIds.has(r.employeeId));
+    const attendedCount = records.filter(
+      (r) => r.status === 'Present' || r.status === 'Late' || r.status === 'Early Out'
+    ).length;
+    const attendanceRate =
+      records.length > 0 ? Math.round((attendedCount / records.length) * 1000) / 10 : null;
+
+    const headcountTrend = computeHeadcountGrowthTrend(scopeEmps, 6);
+    const attendanceTrend = computeWeeklyAttendanceTrend(records);
+    const deptSparkPoints = breakdown.map((item) => ({
+      label: item.code,
+      value: item.count,
+      detail: `${item.name}: ${item.count}`,
+    }));
+
+    return {
+      totalActive,
+      onLeave,
+      totalAllActive,
+      breakdown,
+      maxDeptCount,
+      attendanceRate,
+      attendanceTotalLogs: records.length,
+      attendanceAttendedLogs: attendedCount,
+      headcountTrend,
+      attendanceTrend,
+      deptSparkPoints,
+    };
+  }, [filtered, data.employees, data.attendanceRecords, deptPartition.assignable, language]);
 
   const filteredSubDepts = useMemo(() => {
     if (!editForm) return [];
     return (data.subDepartments || []).filter((sd) => sd.departmentId === editForm.departmentId);
   }, [data.subDepartments, editForm]);
 
+  const assignmentValidation = useMemo(() => {
+    if (!editForm) return { valid: true as const };
+    return validateDepartmentAssignment({
+      departmentId: editForm.departmentId,
+      subDepartmentId: editForm.subDepartmentId || null,
+      departments: data.departments || [],
+      subDepartments: data.subDepartments || [],
+    });
+  }, [editForm, data.departments, data.subDepartments]);
+
   function openCreateModal() {
     if (!canEditEmployees) return;
-    const defaultDept = data.departments[0]?.id || 'dept-prod';
+    const defaultDept = deptPartition.assignable[0]?.id || '';
     setEditForm({
       companyId: data.activeCompanyId || 'comp-rack',
       employeeCode: `MM-${String(data.employees.length + 101).padStart(3, '0')}`,
@@ -305,6 +438,23 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
       return;
     }
 
+    const deptValidation = validateDepartmentAssignment({
+      departmentId: editForm.departmentId,
+      subDepartmentId: editForm.subDepartmentId || null,
+      departments: data.departments || [],
+      subDepartments: data.subDepartments || [],
+    });
+    if (!deptValidation.valid) {
+      setSaveStatus(
+        createFailedStatus(
+          deptValidation.error || 'Selected department or sub-department is invalid.',
+          deptValidation.code || 'INVALID_DEPARTMENT',
+          false
+        )
+      );
+      return;
+    }
+
     setSaveStatus(createProgressStatus(35, 'Validating HR & company context...'));
     try {
       const payload: Partial<Employee> = {
@@ -353,24 +503,45 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
   }
 
   function exportCsv() {
-    const headers = ['Code', 'Name', 'Email', 'Department', 'Role', 'Position', 'Location', 'Status', 'SalaryBDT'];
+    if (filtered.length === 0) return;
+    const csvEscape = (value: unknown): string => {
+      const str = String(value ?? '');
+      if (/[",\r\n]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+    const headers = [
+      'Code',
+      'Name',
+      'Email',
+      'Phone',
+      'Department',
+      'Role',
+      'Position',
+      'Location',
+      'Status',
+      'SalaryBDT',
+    ];
     const rows = filtered.map((e) => [
-      e.employeeCode,
-      `"${e.nameEn}"`,
-      e.email,
-      deptMap.get(e.departmentId)?.code ?? '',
-      e.role,
-      `"${e.positionTitleEn}"`,
-      e.location,
-      e.status,
-      e.salaryBdt === null ? 'RESTRICTED' : String(e.salaryBdt),
+      csvEscape(e.employeeCode),
+      csvEscape(e.nameEn),
+      csvEscape(e.email),
+      csvEscape(e.phone),
+      csvEscape(deptMap.get(e.departmentId)?.code ?? ''),
+      csvEscape(e.role),
+      csvEscape(e.positionTitleEn),
+      csvEscape(e.location),
+      csvEscape(e.status),
+      csvEscape(e.salaryBdt === null ? 'RESTRICTED' : String(e.salaryBdt)),
     ]);
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `minmax-employees-scoped.csv`;
+    const filterTag = effectiveDeptFilter === 'ALL' ? 'all-active' : effectiveDeptFilter;
+    a.download = `minmax-employees-${filterTag}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -390,7 +561,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
           {canEditEmployees && (
             <button
               type="button"
@@ -405,18 +576,205 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
           {data.roleCapabilities.canExportData && (
             <button
               type="button"
+              data-testid="export-filtered-csv-btn"
+              disabled={filtered.length === 0}
               onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-elevated)] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-elevated)] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{copy.common.exportCsv}</span>
+              <span className="tabular-nums">
+                {language === 'bn'
+                  ? `CSV এক্সপোর্ট (${filtered.length})`
+                  : `${copy.common.exportCsv} (${filtered.length})`}
+              </span>
             </button>
           )}
         </div>
       </div>
 
+      {/* Summary KPI Cards */}
+      <div
+        data-testid="employee-directory-kpis"
+        className="grid grid-cols-1 md:grid-cols-3 gap-4"
+      >
+        {/* Total Active Employees */}
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[var(--text-secondary)]">
+              {language === 'bn' ? 'মোট সক্রিয় কর্মী' : 'Total Active Employees'}
+            </span>
+            <Users className="w-4 h-4 text-[var(--brand-bright)] shrink-0" aria-hidden="true" />
+          </div>
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <span
+                data-testid="kpi-active-employees"
+                className="text-3xl font-display font-bold tracking-tight font-mono tabular-nums text-[var(--text-primary)]"
+              >
+                {directoryKpis.totalActive}
+              </span>
+              <div className="text-[11px] font-mono tabular-nums text-[var(--text-secondary)]">
+                {language === 'bn'
+                  ? `মোট ${directoryKpis.totalAllActive} সক্রিয়`
+                  : `of ${directoryKpis.totalAllActive} active`}
+              </div>
+            </div>
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <MiniSparkline
+                points={directoryKpis.headcountTrend.points}
+                stroke="#3B82F6"
+                fill="#BAE6FD"
+                width={96}
+                height={30}
+                testId="sparkline-headcount"
+                ariaLabel={
+                  language === 'bn'
+                    ? 'গত ৬ সপ্তাহের কর্মী বৃদ্ধির ধারা'
+                    : '6-week headcount growth trend'
+                }
+              />
+              <span className="text-[10px] font-mono tabular-nums font-medium text-[var(--brand-interactive)]">
+                {directoryKpis.headcountTrend.delta >= 0 ? '+' : ''}
+                {directoryKpis.headcountTrend.delta}{' '}
+                {language === 'bn' ? '৬ সপ্তাহে' : '6w trend'}
+              </span>
+            </div>
+          </div>
+          <div className="text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
+            {directoryKpis.onLeave > 0
+              ? language === 'bn'
+                ? `ছুটিতে: ${directoryKpis.onLeave} জন`
+                : `${directoryKpis.onLeave} currently on leave`
+              : language === 'bn'
+                ? `ফিল্টারকৃত: ${filtered.length} জন`
+                : `${filtered.length} matching current filter`}
+          </div>
+        </div>
+
+        {/* Department Breakdown */}
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[var(--text-secondary)]">
+              {language === 'bn' ? 'বিভাগীয় বণ্টন' : 'Department Breakdown'}
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <MiniSparkline
+                points={directoryKpis.deptSparkPoints}
+                mode="bar"
+                stroke="#1E3A8A"
+                fill="#BAE6FD"
+                width={56}
+                height={20}
+                min={0}
+                testId="sparkline-dept"
+                ariaLabel={
+                  language === 'bn'
+                    ? 'বিভাগীয় কর্মী সংখ্যার চার্ট'
+                    : 'Department headcount distribution sparkline'
+                }
+              />
+              <Building2 className="w-4 h-4 text-[var(--brand-bright)] shrink-0" aria-hidden="true" />
+            </div>
+          </div>
+          <div className="space-y-2" data-testid="kpi-dept-breakdown">
+            {directoryKpis.breakdown.map((item) => (
+              <div key={item.id} className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="truncate text-[var(--text-primary)] font-medium">
+                    <span className="font-mono text-[var(--text-secondary)] mr-1">{item.code}</span>
+                    {item.name}
+                  </span>
+                  <span className="font-mono tabular-nums font-semibold text-[var(--text-primary)] shrink-0">
+                    {item.count}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[var(--surface-elevated)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[var(--brand-bright)] transition-[width] duration-300 motion-reduce:transition-none"
+                    style={{ width: `${Math.round((item.count / directoryKpis.maxDeptCount) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+            {directoryKpis.breakdown.length === 0 && (
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                {language === 'bn' ? 'কোনো সক্রিয় বিভাগ নেই।' : 'No active divisions available.'}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Attendance Rate */}
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[var(--text-secondary)]">
+              {language === 'bn' ? 'উপস্থিতির হার' : 'Attendance Rate'}
+            </span>
+            <Activity className="w-4 h-4 text-[var(--brand-bright)] shrink-0" aria-hidden="true" />
+          </div>
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <span
+                data-testid="kpi-attendance-rate"
+                className="text-3xl font-display font-bold tracking-tight font-mono tabular-nums text-[var(--text-primary)]"
+              >
+                {directoryKpis.attendanceRate === null ? '—' : `${directoryKpis.attendanceRate.toFixed(1)}%`}
+              </span>
+              <div className="text-[11px] font-mono tabular-nums text-[var(--text-secondary)]">
+                {directoryKpis.attendanceTotalLogs > 0
+                  ? `${directoryKpis.attendanceAttendedLogs}/${directoryKpis.attendanceTotalLogs}`
+                  : language === 'bn'
+                    ? '০ লগ'
+                    : '0 logs'}
+              </div>
+            </div>
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <MiniSparkline
+                points={directoryKpis.attendanceTrend.points}
+                stroke="#059669"
+                fill="#A7F3D0"
+                width={96}
+                height={30}
+                min={0}
+                max={100}
+                testId="sparkline-attendance"
+                ariaLabel={
+                  language === 'bn'
+                    ? 'গত ৭ দিনের উপস্থিতির ধারা'
+                    : '7-day weekly attendance trend'
+                }
+              />
+              <span className="text-[10px] font-mono tabular-nums font-medium text-emerald-700 dark:text-emerald-400">
+                {directoryKpis.attendanceTrend.deltaPct !== null
+                  ? `${directoryKpis.attendanceTrend.deltaPct >= 0 ? '+' : ''}${directoryKpis.attendanceTrend.deltaPct}pp · 7d`
+                  : language === 'bn'
+                    ? '৭ দিনের ধারা'
+                    : '7d logs'}
+              </span>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <div className="h-1.5 w-full rounded-full bg-[var(--surface-elevated)] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-emerald-600 dark:bg-emerald-500 transition-[width] duration-300 motion-reduce:transition-none"
+                style={{ width: `${directoryKpis.attendanceRate ?? 0}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              {directoryKpis.attendanceTotalLogs > 0
+                ? language === 'bn'
+                  ? 'উপস্থিত, বিলম্ব ও আর্লি আউট লগ অন্তর্ভুক্ত'
+                  : 'Includes Present, Late & Early Out biometric logs'
+                : language === 'bn'
+                  ? 'এখনো কোনো বায়োমেট্রিক হাজিরা লগ নেই'
+                  : 'No biometric attendance logs recorded yet'}
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* Filters */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 print:hidden">
         <div className="sm:col-span-2 relative">
           <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-2.5" aria-hidden="true" />
           <input
@@ -433,19 +791,31 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
         </div>
 
         <select
-          aria-label="Filter by department"
-          value={deptFilter}
+          data-testid="employee-dept-filter"
+          aria-label="Filter by active division"
+          value={effectiveDeptFilter}
           onChange={(e) => {
             setDeptFilter(e.target.value);
             setPage(1);
           }}
-          className="px-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+          className="px-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] tabular-nums"
         >
-          <option value="ALL">All Visible Departments</option>
-          {data.departments.map((d) => (
-            <option key={d.id} value={d.id}>
-              {language === 'bn' ? d.nameBn : d.nameEn}
-            </option>
+          <option value="ALL">
+            {language === 'bn'
+              ? `সকল সক্রিয় বিভাগ (${deptPartition.assignable.length}) · ${data.employees.filter((e) => e.status !== 'exited').length}`
+              : `All Active Divisions (${deptPartition.assignable.length}) · ${data.employees.filter((e) => e.status !== 'exited').length}`}
+          </option>
+          {tieredDepartments.map((group) => (
+            <optgroup
+              key={group.key}
+              label={`${language === 'bn' ? group.labelBn : group.labelEn} · ${group.totalHeadcount}`}
+            >
+              {group.items.map(({ dept, headcount }) => (
+                <option key={dept.id} value={dept.id}>
+                  {`${language === 'bn' ? dept.nameBn : dept.nameEn} (${headcount})`}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
 
@@ -476,6 +846,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                 <th className="py-2.5 px-4 font-semibold">Code</th>
                 <th className="py-2.5 px-4 font-semibold">Employee</th>
                 <th className="py-2.5 px-4 font-semibold">Department</th>
+                <th className="py-2.5 px-4 font-semibold">Phone</th>
                 <th className="py-2.5 px-4 font-semibold">Role</th>
                 <th className="py-2.5 px-4 font-semibold">Location</th>
                 <th className="py-2.5 px-4 font-semibold text-right">KPI</th>
@@ -515,7 +886,30 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                       </div>
                     </td>
                     <td className="py-2.5 px-4 text-[var(--text-secondary)]">
-                      {language === 'bn' ? dept?.nameBn : dept?.nameEn}
+                      {(() => {
+                        const unitCheck = dept
+                          ? isObsoleteOrDummyUnit(dept)
+                          : isObsoleteOrDummyUnit({ id: emp.departmentId });
+                        return (
+                          <div className="space-y-0.5">
+                            <span>
+                              {dept
+                                ? language === 'bn'
+                                  ? dept.nameBn
+                                  : dept.nameEn
+                                : emp.departmentId || 'Unassigned'}
+                            </span>
+                            {unitCheck.blocked && (
+                              <div className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                                {language === 'bn' ? 'সতর্কতা: অবৈধ/পুরাতন ইউনিট' : 'Reassign: Obsolete/invalid unit'}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </td>
+                    <td className="py-2.5 px-4 font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                      {emp.phone || '—'}
                     </td>
                     <td className="py-2.5 px-4 font-mono text-[var(--text-secondary)] whitespace-nowrap">
                       {emp.role}
@@ -564,7 +958,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
 
               {paged.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-[var(--text-secondary)]">
+                  <td colSpan={9} className="py-10 text-center text-[var(--text-secondary)]">
                     No employees match the current search or hierarchy filter.
                   </td>
                 </tr>
@@ -574,7 +968,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
         </div>
 
         {/* Pagination */}
-        <div className="px-4 py-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs text-[var(--text-secondary)]">
+        <div className="px-4 py-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs text-[var(--text-secondary)] print:hidden">
           <span>
             Showing {paged.length} of {filtered.length} visible records
           </span>
@@ -620,7 +1014,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                   </div>
                 )}
                 <div>
-                  <div className="text-xs font-mono text-[var(--brand-interactive)]">
+                  <div className="text-xs font-mono tabular-nums text-[var(--brand-interactive)]">
                     {selectedEmp.employeeCode}
                   </div>
                   <h2 className="text-lg font-display font-bold mt-0.5">{selectedEmp.nameEn}</h2>
@@ -660,11 +1054,28 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               </div>
               <div className="py-2.5 flex justify-between">
                 <dt className="text-[var(--text-secondary)]">Phone</dt>
-                <dd className="font-mono">{selectedEmp.phone}</dd>
+                <dd className="font-mono tabular-nums">{selectedEmp.phone}</dd>
               </div>
-              <div className="py-2.5 flex justify-between">
+              <div className="py-2.5 flex justify-between gap-3">
                 <dt className="text-[var(--text-secondary)]">Department</dt>
-                <dd>{deptMap.get(selectedEmp.departmentId)?.nameEn}</dd>
+                <dd className="text-right">
+                  {(() => {
+                    const dept = deptMap.get(selectedEmp.departmentId);
+                    const unitCheck = dept
+                      ? isObsoleteOrDummyUnit(dept)
+                      : isObsoleteOrDummyUnit({ id: selectedEmp.departmentId });
+                    return (
+                      <div>
+                        <span>{dept?.nameEn || selectedEmp.departmentId || 'Unassigned'}</span>
+                        {unitCheck.blocked && (
+                          <div className="text-[11px] text-amber-600 dark:text-amber-400">
+                            {unitCheck.reason}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </dd>
               </div>
               <div className="py-2.5 flex justify-between">
                 <dt className="text-[var(--text-secondary)]">Location</dt>
@@ -672,7 +1083,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               </div>
               <div className="py-2.5 flex justify-between">
                 <dt className="text-[var(--text-secondary)]">Join Date</dt>
-                <dd className="font-mono">{selectedEmp.joinDate}</dd>
+                <dd className="font-mono tabular-nums">{selectedEmp.joinDate}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
                 <dt className="text-[var(--text-secondary)]">Status</dt>
@@ -696,13 +1107,69 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               </div>
               <div className="py-2.5 flex justify-between">
                 <dt className="text-[var(--text-secondary)]">Bank Account</dt>
-                <dd className="font-mono">{selectedEmp.bankAccountMasked}</dd>
+                <dd className="font-mono tabular-nums">{selectedEmp.bankAccountMasked}</dd>
               </div>
               <div className="py-2.5 flex justify-between">
                 <dt className="text-[var(--text-secondary)]">National ID</dt>
-                <dd className="font-mono">{selectedEmp.nidMasked}</dd>
+                <dd className="font-mono tabular-nums">{selectedEmp.nidMasked}</dd>
               </div>
             </dl>
+
+            {/* Active-Tier Chain of Command */}
+            {selectedEmpChain.length > 0 && (
+              <div
+                data-testid="employee-reporting-chain"
+                className="pt-4 border-t border-[var(--border-subtle)] space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--text-secondary)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <GitBranch className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
+                    <span>
+                      {language === 'bn' ? 'রিপোর্টিং চেইন (সক্রিয় স্তর)' : 'Chain of Command (Active Tier)'}
+                    </span>
+                  </span>
+                  <span className="font-mono tabular-nums text-[11px] font-normal">
+                    ({selectedEmpChain.length})
+                  </span>
+                </div>
+                <ol className="space-y-1.5 text-xs pl-1">
+                  {selectedEmpChain.map((node, idx) => {
+                    const nodeDept = deptMap.get(node.departmentId);
+                    const tierMeta = nodeDept
+                      ? tierLabelByKey.get(classifyDepartmentTier(nodeDept))
+                      : undefined;
+                    return (
+                      <li key={node.id} className="flex items-start gap-2 text-[var(--text-secondary)]">
+                        <span className="font-mono tabular-nums text-zinc-400 w-4 shrink-0 pt-0.5">
+                          {idx + 1}.
+                        </span>
+                        <div className="min-w-0">
+                          <div
+                            className={`truncate ${
+                              node.id === selectedEmp.id
+                                ? 'font-semibold text-[var(--text-primary)]'
+                                : ''
+                            }`}
+                          >
+                            {language === 'bn' ? node.nameBn || node.nameEn : node.nameEn}
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-400 truncate">
+                            {node.role}
+                            {nodeDept?.code ? ` · ${nodeDept.code}` : ''}
+                            {tierMeta ? ` · ${language === 'bn' ? tierMeta.bn : tierMeta.en}` : ''}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+                <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 px-2.5 py-1.5 text-[10px] leading-relaxed text-[var(--text-secondary)]">
+                  {language === 'bn'
+                    ? 'দৈনন্দিন রিপোর্টিং বিভাগীয় স্তর অনুযায়ী। ছুটি (HR), খরচ/ক্রয় ও অগ্রিম অনুমোদন (Accounts / MD) নিয়ম অনুযায়ী স্বয়ংক্রিয়ভাবে যায়।'
+                    : 'Line reporting follows active departmental tiers. Leave (HR), PR/expense & advances auto-route to Accounts / MD via Approval Rules.'}
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -840,34 +1307,98 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               <label className="space-y-1">
                 <span className="text-[var(--text-secondary)]">Department *</span>
                 <select
+                  data-testid="employee-dept-select"
                   value={editForm.departmentId}
                   onChange={(e) =>
                     setEditForm({ ...editForm, departmentId: e.target.value, subDepartmentId: '' })
                   }
-                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                  aria-invalid={Boolean(assignmentValidation.departmentError)}
+                  className={`w-full px-3 py-2 rounded border bg-[var(--surface-elevated)] ${
+                    assignmentValidation.departmentError
+                      ? 'border-red-500/70 text-red-600 dark:text-red-400'
+                      : 'border-[var(--border-subtle)]'
+                  }`}
                 >
-                  {data.departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.nameEn}
+                  {!editForm.departmentId && (
+                    <option value="">Select a main department...</option>
+                  )}
+                  {editForm.departmentId && !deptMap.has(editForm.departmentId) && (
+                    <option value={editForm.departmentId} disabled>
+                      {editForm.departmentId} — Missing / Obsolete (Reassign Required)
                     </option>
+                  )}
+                  {tieredDepartments.map((tier) => (
+                    <optgroup
+                      key={tier.key}
+                      label={`${language === 'bn' ? tier.labelBn : tier.labelEn} (${tier.totalHeadcount})`}
+                    >
+                      {tier.items.map(({ dept: d, headcount }) => (
+                        <option key={d.id} value={d.id}>
+                          {language === 'bn' ? d.nameBn : d.nameEn} ({d.code} · {headcount})
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
+                  {deptPartition.blocked.length > 0 && (
+                    <optgroup label="Blocked (Obsolete / Dummy / Non-Dept)">
+                      {deptPartition.blocked.map(({ unit }) => (
+                        <option key={unit.id} value={unit.id} disabled>
+                          {unit.nameEn} — Blocked
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
+                {assignmentValidation.departmentError && (
+                  <p
+                    role="alert"
+                    data-testid="dept-validation-error"
+                    className="text-[11px] text-red-600 dark:text-red-400"
+                  >
+                    {assignmentValidation.departmentError}
+                  </p>
+                )}
               </label>
 
               <label className="space-y-1">
                 <span className="text-[var(--text-secondary)]">Sub-Department</span>
                 <select
+                  data-testid="employee-subdept-select"
                   value={editForm.subDepartmentId}
                   onChange={(e) => setEditForm({ ...editForm, subDepartmentId: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+                  aria-invalid={Boolean(assignmentValidation.subDepartmentError)}
+                  className={`w-full px-3 py-2 rounded border bg-[var(--surface-elevated)] ${
+                    assignmentValidation.subDepartmentError
+                      ? 'border-red-500/70 text-red-600 dark:text-red-400'
+                      : 'border-[var(--border-subtle)]'
+                  }`}
                 >
                   <option value="">None / Direct Report</option>
-                  {filteredSubDepts.map((sd) => (
-                    <option key={sd.id} value={sd.id}>
-                      {sd.nameEn}
-                    </option>
-                  ))}
+                  {editForm.subDepartmentId &&
+                    !filteredSubDepts.some((sd) => sd.id === editForm.subDepartmentId) && (
+                      <option value={editForm.subDepartmentId} disabled>
+                        {editForm.subDepartmentId} — Invalid / Mismatched
+                      </option>
+                    )}
+                  {filteredSubDepts.map((sd) => {
+                    const sdCheck = isObsoleteOrDummyUnit(sd);
+                    return (
+                      <option key={sd.id} value={sd.id} disabled={sdCheck.blocked}>
+                        {sd.nameEn}
+                        {sdCheck.blocked ? ' — Blocked' : ''}
+                      </option>
+                    );
+                  })}
                 </select>
+                {assignmentValidation.subDepartmentError && (
+                  <p
+                    role="alert"
+                    data-testid="subdept-validation-error"
+                    className="text-[11px] text-red-600 dark:text-red-400"
+                  >
+                    {assignmentValidation.subDepartmentError}
+                  </p>
+                )}
               </label>
 
               <label className="space-y-1">
@@ -886,7 +1417,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                 <input
                   value={editForm.phone}
                   onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono tabular-nums"
                 />
               </label>
 
@@ -896,7 +1427,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                   disabled={Boolean(editForm.id)}
                   value={editForm.employeeCode}
                   onChange={(e) => setEditForm({ ...editForm, employeeCode: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono disabled:opacity-60"
+                  className="w-full px-3 py-2 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono tabular-nums disabled:opacity-60"
                 />
               </label>
 
@@ -1006,9 +1537,9 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={saveStatus.status === 'in_progress'}
+                disabled={saveStatus.status === 'in_progress' || !assignmentValidation.valid}
                 data-testid="save-employee-btn"
-                className="px-4 py-2 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold disabled:opacity-50"
+                className="px-4 py-2 rounded bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {saveStatus.status === 'in_progress' ? 'Saving...' : 'Save Employee Profile'}
               </button>

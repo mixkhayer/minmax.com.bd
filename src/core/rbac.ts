@@ -330,8 +330,12 @@ export function filterByCompanyScope<T extends { companyId: string }>(
   consolidatedMode: boolean,
   viewer: Employee
 ): T[] {
-  if (consolidatedMode && getRoleCapabilitiesForEmployee(viewer).canViewConsolidatedGroup) {
+  const canCrossCompany = getRoleCapabilitiesForEmployee(viewer).canViewConsolidatedGroup;
+  if (consolidatedMode && canCrossCompany) {
     return items;
+  }
+  if (!canCrossCompany && viewer.companyId && activeCompanyId !== viewer.companyId) {
+    return [];
   }
   return items.filter((item) => item.companyId === activeCompanyId);
 }

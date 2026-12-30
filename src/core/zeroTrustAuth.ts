@@ -125,10 +125,10 @@ export function buildBaseDepartments(nowIso: string): {
     ['dept-hr', 'HR', 'HR & Administration', 'মানবসম্পদ ও প্রশাসন', 'CC-700', 'Recruitment, payroll, biometric attendance, office administration, and facilities.'],
     ['dept-accounts', 'ACC', 'Accounts & Finance', 'অর্থ ও হিসাব', 'CC-200', 'Ledgers, cash/bank wallets, billing, receivables, payables, and tax/VAT.'],
     ['dept-sales', 'SLS', 'Sales & Marketing', 'বিক্রয় ও মার্কেটিং', 'CC-300', 'Enterprise leads, CRM quotations, client relations, brand kit, and website CMS.'],
-    ['dept-eng', 'ENG', 'Engineering & Design', 'ডিজাইন ও ইঞ্জিনিয়ারিং', 'CC-400', 'Rack Design & Release Studio (CAD), FEA load ratings, and internal BOM estimation.'],
+    ['dept-eng', 'ENG', 'Engineering & Design', 'ডিজাইন ও ইঞ্জিনিয়ারিং', 'CC-400', 'Rack Design & Release (CAD), FEA load ratings, and internal BOM estimation.'],
+    ['dept-scm', 'SCM', 'Supply Chain & Procurement', 'সরবরাহ ও ক্রয়', 'CC-800', 'PR/RFQ/PO procurement desk, vendor evaluation, steel coils, and QR store inventory.'],
     ['dept-prod', 'PRD', 'Factory & Production', 'কারখানা ও উৎপাদন', 'CC-500', 'Gazipur plant fabrication, welding, powder coating, dispatch, and site installation.'],
     ['dept-qc', 'QC', 'Quality Control', 'মান নিয়ন্ত্রণ', 'CC-600', 'Incoming material checks, DFT coating tests, deflection inspections, and NCR gates.'],
-    ['dept-scm', 'SCM', 'Supply Chain & Procurement', 'সরবরাহ ও ক্রয়', 'CC-800', 'PR/RFQ/PO procurement desk, vendor evaluation, steel coils, and QR store inventory.'],
   ];
 
   const departments: Department[] = defs.map(([id, code, nameEn, nameBn, costCenterCode, descriptionEn]) => ({
@@ -153,7 +153,7 @@ export function buildBaseDepartments(nowIso: string): {
     ['sub-acc-payable', 'dept-accounts', 'ACC-PAY', 'Payables, Costing & Tax/VAT', 'প্রদেয়, কস্টিং ও ভ্যাট/ট্যাক্স'],
     ['sub-sls-crm', 'dept-sales', 'SLS-CRM', 'Enterprise Sales & CRM', 'এন্টারপ্রাইজ সেলস ও সিআরএম'],
     ['sub-sls-web', 'dept-sales', 'SLS-WEB', 'Marketing, Website CMS & Brand', 'মার্কেটিং, ওয়েবসাইট ও ব্র্যান্ড'],
-    ['sub-eng-cad', 'dept-eng', 'ENG-CAD', 'Rack Design & Release Studio (CAD)', 'র‍্যাক ডিজাইন ও রিলিজ স্টুডিও'],
+    ['sub-eng-cad', 'dept-eng', 'ENG-CAD', 'Rack Design & Release (CAD)', 'র‍্যাক ডিজাইন ও রিলিজ'],
     ['sub-eng-bom', 'dept-eng', 'ENG-BOM', 'Structural Load (FEA) & BOM', 'স্ট্রাকচারাল লোড ও বিওএম'],
     ['sub-prd-fab', 'dept-prod', 'PRD-FAB', 'Fabrication, Welding & Coating', 'ফ্যাব্রিকেশন, ওয়েল্ডিং ও কোটিং'],
     ['sub-prd-install', 'dept-prod', 'PRD-INS', 'Dispatch, Site Survey & Installation', 'ডিসপ্যাচ ও ইনস্টলেশন'],

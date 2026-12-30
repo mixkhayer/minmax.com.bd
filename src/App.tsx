@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Building2,
@@ -79,6 +79,7 @@ import { applyBrandCssVariables, DEFAULT_LOGO_PALETTE, LOGO_BRAND_ASSETS } from 
 import { ErpBootstrapPayload, storageService } from './services/storageService';
 import { BrandLogo } from './components/BrandLogo';
 import { BrandedSplash } from './components/BrandedSplash';
+import { ErpDashboardSkeleton } from './components/ErpDashboardSkeleton';
 import { PublicLayout } from './components/public/PublicLayout';
 import { PublicHome } from './components/public/PublicHome';
 import { CommandPalette } from './components/CommandPalette';
@@ -326,10 +327,11 @@ const ERP_OFFICE_GROUPS: Array<{
 
 function parseRouteFromPath(pathname: string): { isApp: boolean; moduleId: ModuleId; publicPath: string } {
   const normalized = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
-  if (!normalized.startsWith('/app')) {
+  const erpMatch = normalized.match(/^\/(?:core|app)(?=\/|$)/);
+  if (!erpMatch) {
     return { isApp: false, moduleId: 'home', publicPath: normalizePublicRoutePath(normalized || '/') };
   }
-  const restParts = normalized.replace(/^\/app\/?/, '').split('/').filter(Boolean);
+  const restParts = normalized.replace(/^\/(?:core|app)\/?/, '').split('/').filter(Boolean);
   if (restParts[0] === 'brand' && restParts[1] === 'test') {
     return { isApp: true, moduleId: 'brand-test', publicPath: '/' };
   }
@@ -457,7 +459,7 @@ export default function App() {
   ) : null;
 
   const copy = t(language);
-  const activeColors = bootstrap?.brandKit.colors ?? siteData?.brandKit.colors ?? DEFAULT_LOGO_PALETTE;
+  const activeColors = bootstrap?.brandKit?.colors ?? siteData?.brandKit?.colors ?? DEFAULT_LOGO_PALETTE;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -491,7 +493,7 @@ export default function App() {
 
   useEffect(() => {
     if (!isAppRoute) {
-      document.title = getTitleForPublicPath(publicPath, siteData?.companyProfile.brandName || 'MinMax Family');
+      document.title = getTitleForPublicPath(publicPath, siteData?.companyProfile?.brandName || 'MinMax Family');
     } else {
       document.title = `ERP Workspace — ${copy.modules[activeModule]} | MinMax Family`;
     }
@@ -499,7 +501,7 @@ export default function App() {
 
   useEffect(() => {
     const lightUrl =
-      (isAppRoute ? bootstrap?.brandKit.logoFullLightUrl : siteData?.brandKit.logoFullLightUrl) ||
+      (isAppRoute ? bootstrap?.brandKit?.logoFullLightUrl : siteData?.brandKit?.logoFullLightUrl) ||
       LOGO_BRAND_ASSETS.lightFullSvg;
     const syncedFaviconHref =
       lightUrl === LOGO_BRAND_ASSETS.lightFullSvg ? LOGO_BRAND_ASSETS.faviconSvg : lightUrl;
@@ -565,52 +567,54 @@ export default function App() {
   }, [activeCompanyId]);
 
   const replayPendingOfflineQueue = useCallback(async (currentBootstrap?: ErpBootstrapPayload | null) => {
-    const queue = await listMutations();
-    const pending = queue.filter((item) => item.status === 'PENDING_SYNC');
-    if (pending.length === 0) {
-      setPendingSyncCount(0);
-      return;
-    }
-    let conflicts = 0;
-    for (const item of pending) {
-      const res = await storageService.replayOfflineMutation(item);
-      if (res.status === 'REVOKED') {
-        handleForceRevoke(res.error || 'Account revoked during offline sync.');
+    await storageService.runWithOfflineReplayMutex(async () => {
+      const queue = await listMutations();
+      const pending = queue.filter((item) => item.status === 'PENDING_SYNC');
+      if (pending.length === 0) {
+        setPendingSyncCount(0);
         return;
       }
-      await updateMutationStatus(item.client_event_id, res.status, res.error);
-      if (res.status === 'CONFLICT') {
-        conflicts += 1;
+      let conflicts = 0;
+      for (const item of pending) {
+        const res = await storageService.replayOfflineMutation(item);
+        if (res.status === 'REVOKED') {
+          handleForceRevoke(res.error || 'Account revoked during offline sync.');
+          return;
+        }
+        await updateMutationStatus(item.client_event_id, res.status, res.error);
+        if (res.status === 'CONFLICT') {
+          conflicts += 1;
+          try {
+            logCommandFlow({
+              companyId: currentBootstrap?.activeCompanyId || activeCompanyId,
+              module: 'Requests & Approvals',
+              command: `Sync Conflict: ${item.label}`,
+              referenceNo: item.client_event_id,
+              initiatedBy: currentBootstrap?.viewer.nameEn || 'Staff',
+              routedTo: 'Worker Sync Endpoint',
+              approvedBy: 'System',
+              actionTaken: 'CONFLICT',
+              nextUser: 'Review Required',
+              status: 'Failed',
+              reason: res.error || 'Conflict during replay.',
+            });
+          } catch {
+            // non-blocking
+          }
+        }
+      }
+      const left = await getPendingMutationCount();
+      setPendingSyncCount(left);
+      if (conflicts === 0 && left === 0) {
         try {
-          logCommandFlow({
-            companyId: currentBootstrap?.activeCompanyId || activeCompanyId,
-            module: 'Requests & Approvals',
-            command: `Sync Conflict: ${item.label}`,
-            referenceNo: item.client_event_id,
-            initiatedBy: currentBootstrap?.viewer.nameEn || 'Staff',
-            routedTo: 'Worker Sync Endpoint',
-            approvedBy: 'System',
-            actionTaken: 'CONFLICT',
-            nextUser: 'Review Required',
-            status: 'Failed',
-            reason: res.error || 'Conflict during replay.',
-          });
+          const refreshed = await storageService.fetchBootstrap(activeCompanyId, consolidatedMode);
+          setBootstrap(refreshed);
+          await saveOfflineSnapshot(refreshed.viewer.id, refreshed);
         } catch {
           // non-blocking
         }
       }
-    }
-    const left = await getPendingMutationCount();
-    setPendingSyncCount(left);
-    if (conflicts === 0 && left === 0) {
-      try {
-        const refreshed = await storageService.fetchBootstrap(activeCompanyId, consolidatedMode);
-        setBootstrap(refreshed);
-        await saveOfflineSnapshot(refreshed.viewer.id, refreshed);
-      } catch {
-        // non-blocking
-      }
-    }
+    });
   }, [activeCompanyId, consolidatedMode, handleForceRevoke]);
 
   useEffect(() => {
@@ -658,9 +662,8 @@ export default function App() {
   }, [activeCompanyId, bootstrap, consolidatedMode, handleForceRevoke, replayPendingOfflineQueue]);
 
   useEffect(() => {
-    refreshPublicSite();
-
     if (!isAppRoute) {
+      refreshPublicSite();
       setLoadingSession(false);
       return;
     }
@@ -714,7 +717,7 @@ export default function App() {
   }, [refreshPublicSite]);
 
   const navigateApp = useCallback((mod: ModuleId = 'home') => {
-    const nextPath = mod === 'brand-test' ? '/app/brand/test' : `/app/${mod}`;
+    const nextPath = mod === 'brand-test' ? '/core/brand/test' : mod === 'home' ? '/core' : `/core/${mod}`;
     if (window.location.pathname !== nextPath) {
       window.history.pushState({}, '', nextPath);
     }
@@ -872,7 +875,7 @@ export default function App() {
 
   // ERP Loading / Login Gates
   if (loadingSession) {
-    return <BrandedSplash />;
+    return <ErpDashboardSkeleton />;
   }
 
   if (!bootstrap) {
@@ -1516,7 +1519,7 @@ export default function App() {
               />
             )}
 
-            <Suspense fallback={<BrandedSplash compact />}>
+            <Suspense fallback={<ErpDashboardSkeleton contentOnly />}>
             {activeModule === 'home' && (
               <EmployeeHome
                 data={bootstrap}
@@ -1928,7 +1931,7 @@ export default function App() {
             )}
 
             {activeModule === 'design-studio' && (
-              <ErrorBoundary fallbackTitle="Rack Design & Release Studio Error">
+              <ErrorBoundary fallbackTitle="Rack Design & Release Error">
                 <DesignStudioView
                   data={bootstrap}
                   language={language}
@@ -1946,7 +1949,7 @@ export default function App() {
             )}
 
             {activeModule === 'procurement' && (
-              <ErrorBoundary fallbackTitle="Procurement & Vendor Studio Error">
+              <ErrorBoundary fallbackTitle="Procurement & Vendor Error">
                 <ProcurementStudioView
                   data={bootstrap}
                   language={language}

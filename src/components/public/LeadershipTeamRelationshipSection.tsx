@@ -203,7 +203,7 @@ export const LeadershipTeamRelationshipSection: React.FC<LeadershipTeamRelations
       </div>
 
       {departments.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs print:hidden">
           <button
             type="button"
             onClick={() => setDeptFilter('ALL')}

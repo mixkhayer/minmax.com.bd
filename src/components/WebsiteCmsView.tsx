@@ -1089,15 +1089,6 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                   />
                   <span>Show Secondary Utility / ISO Trust Bar</span>
                 </label>
-                <label className="inline-flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    disabled={!canEdit}
-                    checked={headerDraft.showErpPortalButton}
-                    onChange={(e) => setHeaderDraft({ ...headerDraft, showErpPortalButton: e.target.checked })}
-                  />
-                  <span>Show &ldquo;ERP Portal&rdquo; Sign-In Button in Header</span>
-                </label>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <label className="space-y-1">
