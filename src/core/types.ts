@@ -1224,6 +1224,7 @@ export interface ErpDatabaseState {
     lastUsedAt?: string | null;
   }>;
   processedClientEventIds?: string[];
+  sequenceCounters?: Record<string, number>;
 }
 
 export interface PublicSitePayload {

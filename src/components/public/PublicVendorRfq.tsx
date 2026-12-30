@@ -85,7 +85,9 @@ export const PublicVendorRfq: React.FC<PublicVendorRfqProps> = ({
     attachmentCount: number;
   } | null>(null);
   const [copiedRef, setCopiedRef] = useState(false);
+  const [copiedSpecSheet, setCopiedSpecSheet] = useState(false);
   const [linkedSpec, setLinkedSpec] = useState<{
+    specNo: string;
     familyLabel: string;
     bays: string;
     levels: string;
@@ -93,17 +95,55 @@ export const PublicVendorRfq: React.FC<PublicVendorRfqProps> = ({
     depth: string;
     h: string;
     load: string;
+    totalLoadKg: string;
     steelKg: string;
     frames: string;
     beams: string;
+    safetyPins: string;
     anchors: string;
+    rowSpacers: string;
+    deckingPanels: string;
+    steelGrade: string;
+    yieldMpa: string;
+    tensileMpa: string;
     deflectionMm: string;
+    swayMm: string;
     proofLoadKg: string;
     notes: string;
+    specItems: Array<{ sku: string; name: string; qty: number; unit: string }>;
   } | null>(() => {
     const p = new URLSearchParams(window.location.search);
     if (p.get('src') !== 'configurator') return null;
+    let specItems: Array<{ sku: string; name: string; qty: number; unit: string }> = [];
+    const rawItems = p.get('specItems');
+    if (rawItems) {
+      try {
+        const parsed = JSON.parse(rawItems);
+        if (Array.isArray(parsed)) {
+          specItems = parsed
+            .filter((x) => x && typeof x.sku === 'string' && typeof x.name === 'string' && Number(x.qty) > 0)
+            .slice(0, 12)
+            .map((x) => ({
+              sku: String(x.sku).slice(0, 48),
+              name: String(x.name).slice(0, 80),
+              qty: Math.round(Number(x.qty)),
+              unit: String(x.unit || 'pcs').slice(0, 16),
+            }));
+        }
+      } catch {
+        specItems = [];
+      }
+    }
+    const frames = p.get('frames') || '';
+    const beams = p.get('beams') || '';
+    const anchors = p.get('anchors') || '';
+    if (specItems.length === 0 && (frames || beams || anchors)) {
+      if (Number(frames) > 0) specItems.push({ sku: 'MM-UPR-FRM', name: 'Upright Frame Assembly', qty: Number(frames), unit: 'pcs' });
+      if (Number(beams) > 0) specItems.push({ sku: 'MM-BM-PAIR', name: 'Box Beam Pair', qty: Number(beams), unit: 'pairs' });
+      if (Number(anchors) > 0) specItems.push({ sku: 'MM-ANC-M12', name: 'M12 Wedge Anchor Bolt (Gr 8.8)', qty: Number(anchors), unit: 'pcs' });
+    }
     return {
+      specNo: p.get('specNo') || '',
       familyLabel: p.get('familyLabel') || p.get('family') || 'Industrial Rack System',
       bays: p.get('bays') || '',
       levels: p.get('levels') || '',
@@ -111,36 +151,55 @@ export const PublicVendorRfq: React.FC<PublicVendorRfqProps> = ({
       depth: p.get('depth') || '',
       h: p.get('h') || '',
       load: p.get('load') || '',
+      totalLoadKg: p.get('totalLoadKg') || '',
       steelKg: p.get('steelKg') || '',
-      frames: p.get('frames') || '',
-      beams: p.get('beams') || '',
-      anchors: p.get('anchors') || '',
+      frames,
+      beams,
+      safetyPins: p.get('safetyPins') || '',
+      anchors,
+      rowSpacers: p.get('rowSpacers') || '',
+      deckingPanels: p.get('deckingPanels') || '',
+      steelGrade: p.get('steelGrade') || 'S235JR / SS400',
+      yieldMpa: p.get('yieldMpa') || '235',
+      tensileMpa: p.get('tensileMpa') || '360–510 MPa',
       deflectionMm: p.get('deflectionMm') || '',
+      swayMm: p.get('swayMm') || '',
       proofLoadKg: p.get('proofLoadKg') || '',
       notes: p.get('notes') || '',
+      specItems,
     };
   });
 
   useEffect(() => {
     if (!linkedSpec) return;
+    const bomSummary = linkedSpec.specItems
+      .map((item) => `${item.sku}: ${item.qty} ${item.unit}`)
+      .join(', ');
     const summaryLine = [
-      `[Linked Spec: ${linkedSpec.familyLabel}]`,
+      linkedSpec.specNo ? `[Spec #${linkedSpec.specNo} — ${linkedSpec.familyLabel}]` : `[Linked Spec: ${linkedSpec.familyLabel}]`,
       linkedSpec.bays && linkedSpec.levels ? `${linkedSpec.bays} bays × ${linkedSpec.levels} levels` : '',
       linkedSpec.bw && linkedSpec.depth && linkedSpec.h
         ? `${linkedSpec.bw}×${linkedSpec.depth}×${linkedSpec.h} mm`
         : '',
-      linkedSpec.load ? `${linkedSpec.load} kg/lvl (Proof ${linkedSpec.proofLoadKg} kg, Defl ≤${linkedSpec.deflectionMm} mm)` : '',
-      linkedSpec.steelKg ? `Est. steel ~${linkedSpec.steelKg} kg` : '',
-      linkedSpec.frames || linkedSpec.beams
-        ? `BOM: ${linkedSpec.frames} frames, ${linkedSpec.beams} beam pairs, ${linkedSpec.anchors} anchors`
+      linkedSpec.load
+        ? `${linkedSpec.load} kg/lvl (Proof ${linkedSpec.proofLoadKg} kg, Defl ≤${linkedSpec.deflectionMm} mm${linkedSpec.swayMm ? `, Sway ≤${linkedSpec.swayMm} mm` : ''})`
         : '',
+      `Grade ${linkedSpec.steelGrade} (fy ≥${linkedSpec.yieldMpa} MPa, Rm ${linkedSpec.tensileMpa})`,
+      linkedSpec.steelKg ? `Est. steel ~${linkedSpec.steelKg} kg` : '',
+      bomSummary ? `Attached Qty: ${bomSummary}` : '',
       linkedSpec.notes ? `Notes: ${linkedSpec.notes}` : '',
     ]
       .filter(Boolean)
       .join(' | ');
     setNotes((prev) => (prev.trim() ? prev : summaryLine));
+    setQuotationRef((prev) => (prev.trim() || !linkedSpec.specNo ? prev : `RFQ-${linkedSpec.specNo}`));
     setCustomValues((prev) =>
-      prev.cf_mill_origin ? prev : { ...prev, cf_mill_origin: `S235JR / SS400 — for ${linkedSpec.familyLabel}` }
+      prev.cf_mill_origin
+        ? prev
+        : {
+            ...prev,
+            cf_mill_origin: `${linkedSpec.steelGrade} (fy ≥${linkedSpec.yieldMpa} MPa) — ${linkedSpec.specNo || linkedSpec.familyLabel}`,
+          }
     );
   }, [linkedSpec]);
 
@@ -365,36 +424,88 @@ export const PublicVendorRfq: React.FC<PublicVendorRfqProps> = ({
         </button>
       </div>
 
-      {/* Linked Engineering Spec Brief from Rack Configurator */}
+      {/* Linked Engineering Spec & Attached Quantity Schedule from Rack Configurator */}
       {linkedSpec && !receipt && (
         <div
           data-testid="vendor-rfq-linked-spec-banner"
-          className="rounded-xl border border-sky-500/40 bg-sky-500/5 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+          className="rounded-xl border border-sky-500/40 bg-sky-500/5 p-4 space-y-3 text-xs"
         >
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-sky-700 dark:text-sky-300 uppercase">
-              <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{bn ? 'কনফিগারেটর থেকে সংযুক্ত ইঞ্জিনিয়ারিং স্পেক' : 'Linked Engineering Spec from Configurator'}</span>
-            </div>
-            <div className="text-[var(--text-primary)] font-semibold">
-              {linkedSpec.familyLabel} — {linkedSpec.bays} bays × {linkedSpec.levels} levels ({linkedSpec.bw}×{linkedSpec.depth}×{linkedSpec.h} mm)
-            </div>
-            <div className="font-mono text-[11px] text-[var(--text-secondary)]">
-              Load: {linkedSpec.load} kg/lvl · Proof: {linkedSpec.proofLoadKg} kg · Defl ≤ {linkedSpec.deflectionMm} mm · Est. Steel: {linkedSpec.steelKg} kg · BOM: {linkedSpec.frames} frames / {linkedSpec.beams} beams / {linkedSpec.anchors} anchors
-            </div>
-            {linkedSpec.notes && (
-              <div className="text-[11px] text-[var(--text-secondary)]">
-                <strong>Engineering Notes:</strong> {linkedSpec.notes}
+          <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+            <div className="space-y-1 min-w-0 flex-1">
+              <div className="inline-flex flex-wrap items-center gap-2 font-mono text-[11px] font-bold text-sky-700 dark:text-sky-300 uppercase">
+                <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{bn ? 'সংযুক্ত ইঞ্জিনিয়ারিং স্পেক ও পরিমাণ' : 'Attached Engineering Spec & Quantities'}</span>
+                {linkedSpec.specNo && (
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-800 dark:text-sky-200">
+                    {linkedSpec.specNo}
+                  </span>
+                )}
               </div>
-            )}
+              <div className="text-[var(--text-primary)] font-semibold">
+                {linkedSpec.familyLabel} — {linkedSpec.bays} bays × {linkedSpec.levels} levels ({linkedSpec.bw}×{linkedSpec.depth}×{linkedSpec.h} mm)
+              </div>
+              <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                Grade: <strong className="text-[var(--text-primary)]">{linkedSpec.steelGrade}</strong> (fy ≥{linkedSpec.yieldMpa} MPa · Rm {linkedSpec.tensileMpa}) · Load: {linkedSpec.load} kg/lvl · Proof: {linkedSpec.proofLoadKg} kg · Defl ≤{linkedSpec.deflectionMm} mm{linkedSpec.swayMm ? ` · Sway ≤${linkedSpec.swayMm} mm` : ''} · Est. Steel: {linkedSpec.steelKg} kg
+              </div>
+              {linkedSpec.notes && (
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  <strong>Engineering Notes:</strong> {linkedSpec.notes}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const text = [
+                    `Spec #: ${linkedSpec.specNo || linkedSpec.familyLabel}`,
+                    `Grade: ${linkedSpec.steelGrade} | fy >= ${linkedSpec.yieldMpa} MPa | Rm ${linkedSpec.tensileMpa}`,
+                    `FEA: Proof ${linkedSpec.proofLoadKg} kg | Deflection <= ${linkedSpec.deflectionMm} mm`,
+                    ...linkedSpec.specItems.map((i) => `${i.sku} | ${i.name} | ${i.qty} ${i.unit}`),
+                  ].join('\n');
+                  navigator.clipboard?.writeText(text).catch(() => {});
+                  setCopiedSpecSheet(true);
+                  setTimeout(() => setCopiedSpecSheet(false), 1800);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-sky-500/40 bg-[var(--surface-card)] text-sky-700 dark:text-sky-300 font-semibold text-[11px] cursor-pointer hover:bg-sky-500/10"
+              >
+                <ClipboardCopy className="w-3 h-3" />
+                <span>{copiedSpecSheet ? 'Copied!' : bn ? 'কপি স্পেক' : 'Copy Spec Sheet'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLinkedSpec(null)}
+                className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer"
+              >
+                {bn ? 'সরান' : 'Dismiss'}
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setLinkedSpec(null)}
-            className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer shrink-0"
-          >
-            {bn ? 'স্পেক সরান' : 'Dismiss'}
-          </button>
+
+          {linkedSpec.specItems.length > 0 && (
+            <div className="overflow-x-auto rounded-lg border border-sky-500/25 bg-[var(--surface-card)]">
+              <table className="w-full text-left text-[11px]" data-testid="vendor-rfq-attached-spec-table">
+                <thead className="bg-sky-500/10 text-[var(--text-secondary)] font-mono">
+                  <tr>
+                    <th className="py-1.5 px-3">{bn ? 'স্পেক নম্বর / SKU' : 'Spec Number / SKU'}</th>
+                    <th className="py-1.5 px-3">{bn ? 'কম্পোনেন্ট বিবরণ' : 'Component Description'}</th>
+                    <th className="py-1.5 px-3 text-right">{bn ? 'পরিমাণ' : 'Quantity'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)] font-mono">
+                  {linkedSpec.specItems.map((item) => (
+                    <tr key={item.sku}>
+                      <td className="py-1.5 px-3 font-bold text-sky-700 dark:text-sky-300 whitespace-nowrap">{item.sku}</td>
+                      <td className="py-1.5 px-3 font-sans text-[var(--text-primary)]">{item.name}</td>
+                      <td className="py-1.5 px-3 text-right tabular-nums font-semibold whitespace-nowrap">
+                        {item.qty.toLocaleString()} {item.unit}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 

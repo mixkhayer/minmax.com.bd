@@ -10,6 +10,7 @@ import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import {
   ACCESS_ROLE_META,
+  buildBaseDepartments,
   createCleanProductionState,
   ERP_ACCESS_ROLES,
   inferAccessRoleFromEmployee,
@@ -237,10 +238,42 @@ import {
   sanitizeCameraForResponse,
   validateSafePlaybackUrl,
 } from './src/core/cctvPolicy';
+import {
+  buildSubmissionFingerprint,
+  checkOptimisticVersion,
+  createDeduplicationCache,
+  createKeyedMutex,
+  formatAtomicCode,
+  nextAtomicSequence,
+} from './src/core/concurrency';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'erp-state.json');
+const DB_BACKUP_FILE = path.join(DATA_DIR, 'erp-state.bak.json');
+let atomicWriteSeq = 0;
+
+function writeJsonAtomic(filePath: string, payload: unknown, keepBackup = false): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const serialized = JSON.stringify(payload, null, 2);
+  atomicWriteSeq += 1;
+  const tmpPath = `${filePath}.tmp.${process.pid}.${atomicWriteSeq}`;
+  if (keepBackup && fs.existsSync(filePath)) {
+    try {
+      fs.copyFileSync(filePath, DB_BACKUP_FILE);
+    } catch {
+      // keep saving even if backup copy fails
+    }
+  }
+  fs.writeFileSync(tmpPath, serialized, 'utf-8');
+  fs.renameSync(tmpPath, filePath);
+}
+
+const submissionDedupCache = createDeduplicationCache<{ ref: string; kind: string }>(60_000, 3000);
+const resourceMutex = createKeyedMutex();
+
 const rawAppEnv = (process.env.VITE_APP_ENV || process.env.ENVIRONMENT || 'production').trim().toLowerCase();
 const APP_ENV: 'trial' | 'production' = rawAppEnv === 'trial' ? 'trial' : 'production';
 const BASE_URL = process.env.APP_URL && process.env.APP_URL !== 'MY_APP_URL' ? process.env.APP_URL.replace(/\/$/, '') : 'https://minmax.com.bd';
@@ -273,12 +306,9 @@ function loadSessions(): void {
 
 function saveSessions(): void {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
     const now = Date.now();
     const active = Array.from(sessions.values()).filter((s) => new Date(s.expiresAt).getTime() > now);
-    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(active, null, 2), 'utf-8');
+    writeJsonAtomic(SESSIONS_FILE, active, false);
   } catch {
     // ignore
   }
@@ -466,11 +496,8 @@ function loadOrSeedDb(): ErpDatabaseState {
 
 function saveDb(state: ErpDatabaseState): void {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
     state.lastUpdated = new Date().toISOString();
-    fs.writeFileSync(DB_FILE, JSON.stringify(state, null, 2), 'utf-8');
+    writeJsonAtomic(DB_FILE, state, true);
   } catch (err) {
     console.error('Failed to persist ERP state:', (err as Error).message);
   }
@@ -624,12 +651,17 @@ function ensureCoreLeadershipAndTeamDirectory(): void {
     }
   }
   if (!mdEmp.passwordHash) {
-    mdEmp.passwordHash = hashPasswordScrypt('MinMax');
-    mdEmp.accessRole = 'MD';
-    mdEmp.mfaEnabled = false;
-    mdEmp.mustChangePassword = false;
-    mdEmp.updatedAt = nowIso;
-    changed = true;
+    const initialMdPassword = String(process.env.INITIAL_MD_PASSWORD || '').trim();
+    if (initialMdPassword.length >= 10) {
+      mdEmp.passwordHash = hashPasswordScrypt(initialMdPassword);
+      mdEmp.accessRole = 'MD';
+      mdEmp.mfaEnabled = false;
+      mdEmp.mustChangePassword = true;
+      mdEmp.updatedAt = nowIso;
+      changed = true;
+    } else {
+      console.warn('[SECURITY] MD account has no passwordHash. Set INITIAL_MD_PASSWORD (>=10 chars) in server environment or complete first-run bootstrap.');
+    }
   }
 
   // Explicitly remove Risalath Islam Tipu from the active ERP directory if present
@@ -798,6 +830,111 @@ function ensureCoreLeadershipAndTeamDirectory(): void {
 }
 
 ensureCoreLeadershipAndTeamDirectory();
+
+function ensureStandardDepartmentsAndHierarchy(): void {
+  const nowIso = new Date().toISOString();
+  let changed = false;
+
+  if (!Array.isArray(db.departments)) db.departments = [];
+  if (!Array.isArray(db.subDepartments)) db.subDepartments = [];
+  if (!Array.isArray(db.employees)) db.employees = [];
+
+  const { departments: stdDepts, subDepartments: stdSubs } = buildBaseDepartments(nowIso);
+
+  const legacyNameMap: Record<string, string[]> = {
+    'dept-sales': ['Marketing & Sales'],
+    'dept-scm': ['Supply Chain & Store'],
+  };
+
+  for (const std of stdDepts) {
+    const existing = db.departments.find((d) => d.id === std.id);
+    if (!existing) {
+      db.departments.push(std);
+      changed = true;
+      continue;
+    }
+    const legacyNames = legacyNameMap[std.id] || [];
+    if (legacyNames.includes(existing.nameEn)) {
+      existing.nameEn = std.nameEn;
+      existing.nameBn = std.nameBn;
+      existing.descriptionEn = std.descriptionEn;
+      existing.updatedAt = nowIso;
+      changed = true;
+    } else if (!existing.descriptionEn) {
+      existing.descriptionEn = std.descriptionEn;
+      existing.updatedAt = nowIso;
+      changed = true;
+    }
+  }
+
+  for (const sub of stdSubs) {
+    if (!db.subDepartments.some((s) => s.id === sub.id)) {
+      db.subDepartments.push(sub);
+      changed = true;
+    }
+  }
+
+  const validDeptIds = new Set(db.departments.map((d) => d.id));
+  const subDeptById = new Map(db.subDepartments.map((s) => [s.id, s]));
+
+  // Map core team members cleanly to their primary sub-departments
+  const coreSubAssignments: Array<[string, string, string]> = [
+    ['emp-team-sohel-rana', 'dept-sales', 'sub-sls-crm'],
+    ['emp-team-abdullah-nizam', 'dept-hr', 'sub-hr-admin'],
+    ['emp-team-touhid-ahmed', 'dept-accounts', 'sub-acc-billing'],
+  ];
+
+  for (const [empId, expectedDeptId, targetSubId] of coreSubAssignments) {
+    const emp = db.employees.find((e) => e.id === empId);
+    const sub = subDeptById.get(targetSubId);
+    if (!emp || !sub) continue;
+
+    if (emp.departmentId === expectedDeptId && !emp.subDepartmentId) {
+      emp.subDepartmentId = targetSubId;
+      emp.updatedAt = nowIso;
+      changed = true;
+    }
+    if (!sub.leadEmployeeId && emp.departmentId === sub.departmentId) {
+      sub.leadEmployeeId = emp.id;
+      sub.updatedAt = nowIso;
+      changed = true;
+    }
+  }
+
+  // Repair any orphan department or mismatched sub-department references
+  for (const emp of db.employees) {
+    if (!emp.departmentId || !validDeptIds.has(emp.departmentId)) {
+      emp.departmentId = validDeptIds.has('dept-mgmt') ? 'dept-mgmt' : db.departments[0]?.id || 'dept-mgmt';
+      emp.subDepartmentId = null;
+      emp.updatedAt = nowIso;
+      changed = true;
+    } else if (emp.subDepartmentId) {
+      const sub = subDeptById.get(emp.subDepartmentId);
+      if (!sub || sub.departmentId !== emp.departmentId) {
+        emp.subDepartmentId = null;
+        emp.updatedAt = nowIso;
+        changed = true;
+      }
+    }
+  }
+
+  // Backfill empty department heads only if a matching active employee exists inside that department
+  for (const dept of db.departments) {
+    if (dept.headEmployeeId) continue;
+    const headCandidate =
+      db.employees.find((e) => e.departmentId === dept.id && e.status === 'active' && e.role === 'MD') ||
+      db.employees.find((e) => e.departmentId === dept.id && e.status === 'active' && e.role === 'DEPT_HEAD');
+    if (headCandidate) {
+      dept.headEmployeeId = headCandidate.id;
+      dept.updatedAt = nowIso;
+      changed = true;
+    }
+  }
+
+  if (changed) saveDb(db);
+}
+
+ensureStandardDepartmentsAndHierarchy();
 
 function enforceClientPermissionExpirations(): void {
   const nowIso = new Date().toISOString();
@@ -1482,13 +1619,27 @@ function injectRouteSeoIntoHtml(html: string, reqPath: string): string {
         }
       : null;
 
+  const escapeHtml = (value: unknown): string =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  const safeJsonForScript = (obj: unknown): string =>
+    JSON.stringify(obj).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+
+  const safeTitle = escapeHtml(meta.title);
+  const safeDesc = escapeHtml(meta.desc);
+  const safeCanonical = escapeHtml(canonical);
+
   const headInject = `
-    <link rel="canonical" href="${canonical}" />
-    <link rel="alternate" hreflang="en" href="${canonical}" />
-    <link rel="alternate" hreflang="bn" href="${canonical}?lang=bn" />
-    <link rel="alternate" hreflang="x-default" href="${canonical}" />
-    <script type="application/ld+json">${JSON.stringify(orgJsonLd)}</script>
-    ${faqJsonLd ? `<script type="application/ld+json">${JSON.stringify(faqJsonLd)}</script>` : ''}
+    <link rel="canonical" href="${safeCanonical}" />
+    <link rel="alternate" hreflang="en" href="${safeCanonical}" />
+    <link rel="alternate" hreflang="bn" href="${safeCanonical}?lang=bn" />
+    <link rel="alternate" hreflang="x-default" href="${safeCanonical}" />
+    <script type="application/ld+json">${safeJsonForScript(orgJsonLd)}</script>
+    ${faqJsonLd ? `<script type="application/ld+json">${safeJsonForScript(faqJsonLd)}</script>` : ''}
   `;
 
   const crawlerFallbackHtml = `
@@ -1500,24 +1651,26 @@ function injectRouteSeoIntoHtml(html: string, reqPath: string): string {
       </div>
       <noscript>
         <main>
-          <h1>${meta.title}</h1>
-          <p>${meta.desc}</p>
-          <p>HQ: ${db.companyProfile.hqAddress} | Factory: ${db.companyProfile.factoryAddress} | Hotline: ${db.companyProfile.hotline}</p>
+          <h1>${safeTitle}</h1>
+          <p>${safeDesc}</p>
+          <p>HQ: ${escapeHtml(db.companyProfile.hqAddress)} | Factory: ${escapeHtml(db.companyProfile.factoryAddress)} | Hotline: ${escapeHtml(db.companyProfile.hotline)}</p>
         </main>
       </noscript>
     </div>`;
 
   return html
-    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${meta.title}</title>`)
-    .replace(/<meta name="description"[^>]*>/i, `<meta name="description" content="${meta.desc.replace(/"/g, '&quot;')}" />`)
-    .replace(/<meta property="og:title"[^>]*>/i, `<meta property="og:title" content="${meta.title.replace(/"/g, '&quot;')}" />`)
-    .replace(/<meta property="og:description"[^>]*>/i, `<meta property="og:description" content="${meta.desc.replace(/"/g, '&quot;')}" />`)
+    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+    .replace(/<meta name="description"[^>]*>/i, `<meta name="description" content="${safeDesc}" />`)
+    .replace(/<meta property="og:title"[^>]*>/i, `<meta property="og:title" content="${safeTitle}" />`)
+    .replace(/<meta property="og:description"[^>]*>/i, `<meta property="og:description" content="${safeDesc}" />`)
     .replace('</head>', `${headInject}\n</head>`)
     .replace(/<div id="root">[\s\S]*?<\/div>\s*(?=<script)/i, `${crawlerFallbackHtml}\n    `);
 }
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(
     express.json({
       limit: '16mb',
@@ -1527,11 +1680,35 @@ async function startServer() {
     })
   );
 
-  // Security headers
-  app.use((_req, res, next) => {
+  // Security headers & lightweight auth-denial logging (never logs secrets, cookies, or passwords)
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self), payment=(), usb=()');
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline' https://maps.googleapis.com https://maps.gstatic.com",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' data: blob: https:",
+        "connect-src 'self' https: wss: ws:",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.goog",
+      ].join('; ')
+    );
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    if (req.secure || forwardedProto === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    res.on('finish', () => {
+      if ((res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 429) && req.path.startsWith('/api/')) {
+        console.warn(`[SECURITY] ${res.statusCode} ${req.method} ${req.path} ip=${req.ip || 'unknown'}`);
+      }
+    });
     next();
   });
 
@@ -1700,9 +1877,36 @@ async function startServer() {
       }
     }
     const now = new Date().toISOString();
-    const leadNum = `LD-2026-${501 + db.leads.length}`;
+    const idempotencyKey = String(req.header('idempotency-key') || req.header('x-idempotency-key') || '').trim().slice(0, 128);
+    const dedupKey = idempotencyKey
+      ? `lead-key:${idempotencyKey}`
+      : `lead-fp:${buildSubmissionFingerprint([
+          body.source || 'website_quote',
+          body.email,
+          body.phone,
+          body.companyName,
+          body.productInterest,
+          body.configSummary,
+        ])}`;
+    const existingDup = submissionDedupCache.get(dedupKey);
+    if (existingDup && existingDup.kind === 'lead') {
+      res.status(200).json({ ok: true, leadNumber: existingDup.ref, duplicate: true });
+      return;
+    }
+
+    if (!db.sequenceCounters || typeof db.sequenceCounters !== 'object') {
+      db.sequenceCounters = {};
+    }
+    const leadYear = new Date().getFullYear();
+    const leadSeq = nextAtomicSequence(
+      db.sequenceCounters,
+      `LEAD-${leadYear}`,
+      db.leads.map((l) => l.leadNumber),
+      501
+    );
+    const leadNum = formatAtomicCode('LD', leadYear, leadSeq, 3);
     const newLead: CrmLead = {
-      id: `lead-${Date.now()}`,
+      id: `lead-${Date.now()}-${leadSeq}`,
       companyId: 'comp-rack',
       leadNumber: leadNum,
       source: body.source || 'website_quote',
@@ -1724,6 +1928,7 @@ async function startServer() {
     };
     db.leads = [newLead, ...db.leads];
     db.siteSettings.analyticsConversionCount += 1;
+    submissionDedupCache.set(dedupKey, { ref: leadNum, kind: 'lead' });
     saveDb(db);
     res.status(201).json({ ok: true, leadNumber: leadNum });
   });
@@ -1828,9 +2033,29 @@ async function startServer() {
     }
     const now = new Date().toISOString();
     const list = Array.isArray(db.customerComplaints) ? db.customerComplaints : [];
-    const ticketNumber = buildComplaintTicketNumber(list.length, 2026);
+    const cmpIdemKey = String(req.header('idempotency-key') || req.header('x-idempotency-key') || '').trim().slice(0, 128);
+    const cmpDedupKey = cmpIdemKey
+      ? `cmp-key:${cmpIdemKey}`
+      : `cmp-fp:${buildSubmissionFingerprint([body.email, body.phone, body.subject, body.orderOrQuoteRef])}`;
+    const existingCmpDup = submissionDedupCache.get(cmpDedupKey);
+    if (existingCmpDup && existingCmpDup.kind === 'complaint') {
+      res.status(200).json({ ok: true, ticketNumber: existingCmpDup.ref, duplicate: true });
+      return;
+    }
+    if (!db.sequenceCounters || typeof db.sequenceCounters !== 'object') {
+      db.sequenceCounters = {};
+    }
+    const cmpYear = new Date().getFullYear();
+    const cmpSeq = nextAtomicSequence(
+      db.sequenceCounters,
+      `CMP-${cmpYear}`,
+      list.map((c) => c.ticketNumber),
+      1
+    );
+    const ticketNumber = buildComplaintTicketNumber(cmpSeq - 1, cmpYear);
+    submissionDedupCache.set(cmpDedupKey, { ref: ticketNumber, kind: 'complaint' });
     const created: CustomerComplaint = {
-      id: `cmp-${Date.now()}`,
+      id: `cmp-${Date.now()}-${cmpSeq}`,
       ticketNumber,
       customerName: String(body.customerName || '').trim().slice(0, 120),
       companyName: String(body.companyName || '').trim().slice(0, 140),
@@ -2265,6 +2490,11 @@ async function startServer() {
   });
 
   app.post('/api/auth/login', (req, res) => {
+    const ipKey = `login-ip:${req.ip || 'unknown'}`;
+    if (!checkRateLimit(ipKey, 10)) {
+      res.status(429).json({ error: 'Too many login attempts. Please wait a minute and try again.', code: 'RATE_LIMITED' });
+      return;
+    }
     const { email, password, mfaCode } = (req.body || {}) as {
       email?: string;
       password?: string;
@@ -2279,6 +2509,10 @@ async function startServer() {
       return;
     }
     const cleanEmail = email.trim().toLowerCase();
+    if (!checkRateLimit(`login-user:${cleanEmail}`, 6)) {
+      res.status(429).json({ error: 'Too many login attempts for this account. Please wait a minute.', code: 'RATE_LIMITED' });
+      return;
+    }
     const emp =
       db.employees.find((e) => e.email.toLowerCase() === cleanEmail) ||
       (cleanEmail === 'minmax'
@@ -2294,7 +2528,7 @@ async function startServer() {
         targetUserId: emp?.id || cleanEmail,
         unit: emp ? inferUnitFromAccessRole(inferAccessRoleFromEmployee(emp), emp.unit) : 'EXTERNAL',
         status: 'Rejected',
-        reason: 'Invalid email or password.',
+        reason: `Invalid email or password (ip=${req.ip || 'unknown'}).`,
       });
       saveDb(db);
       res.status(401).json({
@@ -2316,6 +2550,18 @@ async function startServer() {
         return;
       }
       if (!verifyTotpCode(emp.mfaSecret, String(mfaCode))) {
+        appendServerCommandMonitor({
+          command: `Failed MFA Attempt (${cleanEmail})`,
+          actionTaken: 'Invalid TOTP Code Rejected',
+          actorId: emp.id,
+          actorName: emp.nameEn,
+          actorRole: inferAccessRoleFromEmployee(emp),
+          targetUserId: emp.id,
+          unit: inferUnitFromAccessRole(inferAccessRoleFromEmployee(emp), emp.unit),
+          status: 'Rejected',
+          reason: `Invalid Authenticator (TOTP) code (ip=${req.ip || 'unknown'}).`,
+        });
+        saveDb(db);
         res.status(401).json({ error: 'Invalid Authenticator (TOTP) code.', code: 'INVALID_MFA' });
         return;
       }
@@ -3349,10 +3595,31 @@ async function startServer() {
       res.status(403).json({ error: 'Not authorized.' });
       return;
     }
-    const { status } = req.body as { status: CrmLead['status'] };
-    db.leads = db.leads.map((l) => (l.id === req.params.id ? { ...l, status, updatedAt: new Date().toISOString() } : l));
+    const { status, expectedVersion, expectedUpdatedAt } = req.body as {
+      status: CrmLead['status'];
+      expectedVersion?: number;
+      expectedUpdatedAt?: string;
+    };
+    const existing = db.leads.find((l) => l.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Lead not found.' });
+      return;
+    }
+    const verCheck = checkOptimisticVersion(existing as any, expectedVersion, expectedUpdatedAt, 'CRM lead');
+    if (!verCheck.ok) {
+      res.status(409).json(verCheck);
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const updatedLead = {
+      ...existing,
+      status,
+      updatedAt: nowIso,
+      _version: verCheck.nextVersion,
+    } as CrmLead & { _version: number };
+    db.leads = db.leads.map((l) => (l.id === req.params.id ? updatedLead : l));
     saveDb(db);
-    res.json({ bootstrap: buildScopedBootstrap(viewer) });
+    res.json({ lead: updatedLead, version: verCheck.nextVersion, bootstrap: buildScopedBootstrap(viewer) });
   });
 
   app.post('/api/quotes', authMiddleware, (req: AuthedRequest, res) => {
@@ -3361,17 +3628,41 @@ async function startServer() {
       res.status(403).json({ error: 'Not authorized.' });
       return;
     }
-    const body = req.body as Partial<QuoteTrackingRecord>;
+    const body = req.body as Partial<QuoteTrackingRecord> & {
+      expectedVersion?: number;
+      expectedUpdatedAt?: string;
+    };
     const now = new Date().toISOString();
     if (body.id) {
+      const existingQuote = db.quoteTrackers.find((q) => q.id === body.id);
+      if (!existingQuote) {
+        res.status(404).json({ error: 'Quote tracker not found.' });
+        return;
+      }
+      const verCheck = checkOptimisticVersion(
+        existingQuote as any,
+        body.expectedVersion,
+        body.expectedUpdatedAt,
+        'quote tracker'
+      );
+      if (!verCheck.ok) {
+        res.status(409).json(verCheck);
+        return;
+      }
+      const { expectedVersion: _ev, expectedUpdatedAt: _eu, ...patch } = body;
       db.quoteTrackers = db.quoteTrackers.map((q) =>
-        q.id === body.id ? { ...q, ...body, updatedAt: now } : q
+        q.id === body.id ? ({ ...q, ...patch, updatedAt: now, _version: verCheck.nextVersion } as any) : q
       );
     } else if (body.quoteNumber && body.customerEmail) {
+      const normQuoteNo = body.quoteNumber.trim().toUpperCase();
+      if (db.quoteTrackers.some((q) => q.quoteNumber.toUpperCase() === normQuoteNo)) {
+        res.status(409).json({ error: `Quote number "${normQuoteNo}" already exists.`, code: 'DUPLICATE_QUOTE_NUMBER' });
+        return;
+      }
       db.quoteTrackers.unshift({
         id: `qt-${Date.now()}`,
         companyId: 'comp-rack',
-        quoteNumber: body.quoteNumber.trim().toUpperCase(),
+        quoteNumber: normQuoteNo,
         customerName: body.customerName || 'Client',
         customerEmail: body.customerEmail.trim(),
         customerPhone: body.customerPhone || '',
@@ -5704,7 +5995,12 @@ async function startServer() {
   app.post('/api/requests/:id/action', authMiddleware, (req: AuthedRequest, res) => {
     const viewer = req.viewer!;
     const { id } = req.params;
-    const { action, comment } = req.body as { action: 'approve' | 'reject' | 'return' | 'comment'; comment: string };
+    const { action, comment, expectedVersion, expectedUpdatedAt } = req.body as {
+      action: 'approve' | 'reject' | 'return' | 'comment';
+      comment: string;
+      expectedVersion?: number;
+      expectedUpdatedAt?: string;
+    };
     const auditActionMap = { approve: 'APPROVE', reject: 'REJECT', return: 'RETURN', comment: 'UPDATE' } as const;
     if (!action || !(action in auditActionMap)) {
       res.status(400).json({ error: 'Invalid request action. Expected approve, reject, return, or comment.' });
@@ -5719,8 +6015,19 @@ async function startServer() {
       res.status(404).json({ error: 'Request not found.' });
       return;
     }
+    const verCheck = checkOptimisticVersion(
+      existing as any,
+      expectedVersion,
+      expectedUpdatedAt,
+      'approval request'
+    );
+    if (!verCheck.ok) {
+      res.status(409).json(verCheck);
+      return;
+    }
     try {
-      const updated = processApprovalAction(existing, viewer, action, comment || '', db.employees);
+      const updatedRaw = processApprovalAction(existing, viewer, action, comment || '', db.employees);
+      const updated = { ...updatedRaw, _version: verCheck.nextVersion } as typeof updatedRaw & { _version: number };
       db.requests = db.requests.map((r) => (r.id === id ? updated : r));
       db.auditLogs = appendAuditLog(db.auditLogs, {
         actorId: viewer.id,
@@ -5729,10 +6036,10 @@ async function startServer() {
         action: auditActionMap[action],
         entityType: 'ApprovalRequest',
         entityId: updated.id,
-        summary: `${action.toUpperCase()} on ${updated.requestNumber} (${updated.status})`,
+        summary: `${action.toUpperCase()} on ${updated.requestNumber} (${updated.status}, v${verCheck.nextVersion})`,
       });
       saveDb(db);
-      res.json({ request: updated, bootstrap: buildScopedBootstrap(viewer) });
+      res.json({ request: updated, version: verCheck.nextVersion, bootstrap: buildScopedBootstrap(viewer) });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
@@ -7336,6 +7643,32 @@ async function startServer() {
     res.json({ certificate: cert, bootstrap: buildScopedBootstrap(viewer, resolvedCompanyId) });
   });
 
+  app.get('/api/system/concurrency-status', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!['MD', 'IT_ADMIN', 'DIRECTOR'].includes(viewer.role)) {
+      res.status(403).json({ error: 'Only MD, Director, or IT Admin can inspect concurrency health.' });
+      return;
+    }
+    let backupUpdatedAt: string | null = null;
+    try {
+      if (fs.existsSync(DB_BACKUP_FILE)) {
+        backupUpdatedAt = fs.statSync(DB_BACKUP_FILE).mtime.toISOString();
+      }
+    } catch {
+      backupUpdatedAt = null;
+    }
+    res.json({
+      atomicWritesEnabled: true,
+      backupFileExists: Boolean(backupUpdatedAt),
+      backupUpdatedAt,
+      optimisticLockingEnabled: true,
+      dedupCacheEntries: submissionDedupCache.size(),
+      mutex: resourceMutex.getStats(),
+      sequenceCounters: db.sequenceCounters || {},
+      processedOfflineEvents: Array.isArray(db.processedClientEventIds) ? db.processedClientEventIds.length : 0,
+    });
+  });
+
   app.get('/api/backup/export', authMiddleware, (req: AuthedRequest, res) => {
     const viewer = req.viewer!;
     if (!ROLE_MATRIX[viewer.role].canExportData) {
@@ -8164,6 +8497,10 @@ async function startServer() {
   });
 
   app.post('/api/antigravity/callback', async (req: Request, res: Response) => {
+    if (!checkRateLimit(`wh-ag:${req.ip || 'unknown'}`, 60)) {
+      res.status(429).json({ accepted: false, code: 'RATE_LIMITED', reason: 'Webhook rate limit exceeded.' });
+      return;
+    }
     try {
       const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body || {});
       const verification = await verifyAntigravityWebhook(
@@ -8202,6 +8539,10 @@ async function startServer() {
 
   // Department Email Webhook Router (EMAIL_WEBHOOK_SECRET + dual-key rotation)
   app.post('/api/integrations/email-route', async (req: Request, res: Response) => {
+    if (!checkRateLimit(`wh-email:${req.ip || 'unknown'}`, 60)) {
+      res.status(429).json({ accepted: false, code: 'RATE_LIMITED', reason: 'Webhook rate limit exceeded.' });
+      return;
+    }
     try {
       const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body || {});
       const verification = await verifyAntigravityWebhook(
@@ -8753,6 +9094,10 @@ async function startServer() {
   });
 
   app.post('/api/mail-bridge/webhook', async (req: Request, res: Response) => {
+    if (!checkRateLimit(`wh-mail:${req.ip || 'unknown'}`, 60)) {
+      res.status(429).json({ accepted: false, code: 'RATE_LIMITED', reason: 'Webhook rate limit exceeded.' });
+      return;
+    }
     try {
       const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body || {});
       const headers = {

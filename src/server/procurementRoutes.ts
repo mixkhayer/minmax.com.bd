@@ -4,6 +4,12 @@ import path from 'node:path';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import { appendAuditLog } from '../core/auditTrail';
+import {
+  buildSubmissionFingerprint,
+  createDeduplicationCache,
+  formatAtomicCode,
+  nextAtomicSequence,
+} from '../core/concurrency';
 import { ROLE_MATRIX } from '../core/rbac';
 import {
   PROCUREMENT_MD_APPROVAL_THRESHOLD_BDT,
@@ -56,8 +62,22 @@ export interface ProcurementRouteDeps {
   checkRateLimit: (key: string, maxPerMin: number) => boolean;
 }
 
-function nextCode(prefix: string, existingCodes: string[]): string {
+const vendorRfqDedup = createDeduplicationCache<{
+  trackingRef: string;
+  rfqCode: string;
+  grandTotalBdt: number;
+  attachmentCount: number;
+}>(120_000, 2000);
+
+function nextCode(prefix: string, existingCodes: string[], db?: ErpDatabaseState): string {
   const year = new Date().getFullYear();
+  if (db) {
+    if (!db.sequenceCounters || typeof db.sequenceCounters !== 'object') {
+      db.sequenceCounters = {};
+    }
+    const seq = nextAtomicSequence(db.sequenceCounters, `${prefix}-${year}`, existingCodes, 1);
+    return formatAtomicCode(prefix, year, seq, 3);
+  }
   const maxNum = existingCodes.reduce((max, code) => {
     const m = String(code || '').match(/(\d+)$/);
     return Math.max(max, m ? Number(m[1]) : 0);
@@ -253,6 +273,16 @@ export function registerProcurementRoutes(deps: ProcurementRouteDeps): void {
     const vendorName = String(body.vendorName || '').trim().slice(0, 140);
     const contactPerson = String(body.contactPerson || '').trim().slice(0, 100);
     const contactEmail = String(body.contactEmail || '').trim().slice(0, 120);
+
+    const idemHeader = String(req.header('idempotency-key') || req.header('x-idempotency-key') || '').trim().slice(0, 128);
+    const bidDedupKey = idemHeader
+      ? `rfq-key:${idemHeader}`
+      : `rfq-fp:${buildSubmissionFingerprint([rfq.rfqCode, vendorName, contactEmail, JSON.stringify(body.unitPrices || {})])}`;
+    const existingBid = vendorRfqDedup.get(bidDedupKey);
+    if (existingBid) {
+      res.json({ ok: true, duplicate: true, ...existingBid });
+      return;
+    }
     const contactPhone = String(body.contactPhone || '').trim().slice(0, 40);
 
     if (!vendorName || vendorName.length < 2) {
@@ -441,13 +471,17 @@ export function registerProcurementRoutes(deps: ProcurementRouteDeps): void {
       summary: `Public website bid ${trackingRef} on ${rfq.rfqCode} by ${vendorName}: ৳${grandTotalBdt.toLocaleString('en-US')} (${savedAttachments.length} docs)`,
       newValue: { trackingRef, vendorName, grandTotalBdt, attachments: savedAttachments.length },
     });
-    saveDb(db);
-    res.json({
-      ok: true,
+    const receiptPayload = {
       trackingRef,
       rfqCode: rfq.rfqCode,
       grandTotalBdt,
       attachmentCount: savedAttachments.length,
+    };
+    vendorRfqDedup.set(bidDedupKey, receiptPayload);
+    saveDb(db);
+    res.json({
+      ok: true,
+      ...receiptPayload,
     });
   });
 
@@ -720,7 +754,7 @@ export function registerProcurementRoutes(deps: ProcurementRouteDeps): void {
     const mdCheck = requiresMdApprovalForAmount(estimatedTotalBdt, false, priority);
     const now = new Date().toISOString();
     const list = db.purchaseRequisitions || [];
-    const prCode = nextCode('PR', list.map((p) => p.prCode));
+    const prCode = nextCode('PR', list.map((p) => p.prCode), db);
 
     const pr: PurchaseRequisition = {
       id: `pr-${Date.now()}`,
@@ -842,7 +876,7 @@ export function registerProcurementRoutes(deps: ProcurementRouteDeps): void {
     }
     const now = new Date().toISOString();
     const rfqs = db.procurementRfqs || [];
-    const rfqCode = nextCode('RFQ', rfqs.map((r) => r.rfqCode));
+    const rfqCode = nextCode('RFQ', rfqs.map((r) => r.rfqCode), db);
     const rfq: ProcurementRfq = {
       id: `rfq-${Date.now()}`,
       companyId: pr.companyId,
@@ -1177,7 +1211,7 @@ export function registerProcurementRoutes(deps: ProcurementRouteDeps): void {
     const vendorRecord = (db.vendorReliabilities || []).find((v) => v.id === quote.vendorId);
     const now = new Date().toISOString();
     const pos = db.purchaseOrders || [];
-    const poCode = nextCode('PO', pos.map((p) => p.poCode));
+    const poCode = nextCode('PO', pos.map((p) => p.poCode), db);
 
     const po: PurchaseOrder = {
       id: `po-${Date.now()}`,
@@ -1524,7 +1558,7 @@ export function registerProcurementRoutes(deps: ProcurementRouteDeps): void {
 
     // Auto-create Incoming Steel QC inspection record (idempotent per GRN)
     const grns = db.goodsReceipts || [];
-    const grnCode = nextCode('GRN', grns.map((g) => g.grnCode));
+    const grnCode = nextCode('GRN', grns.map((g) => g.grnCode), db);
     const qcList = Array.isArray(db.qualityInspections) ? [...db.qualityInspections] : [];
     const linkedQcInspectionIds: string[] = [];
     let qcSeq = qcList.reduce((max, rec) => {
@@ -1756,7 +1790,7 @@ export function registerProcurementRoutes(deps: ProcurementRouteDeps): void {
         saved.linkedFinanceEntryId = existingFin.id;
       } else {
         const finId = `fin-proc-${Date.now()}`;
-        const finNo = nextCode('EXP', finEntries.map((e) => e.entryNumber));
+        const finNo = nextCode('EXP', finEntries.map((e) => e.entryNumber), db);
         const newFin: FinanceEntry = {
           id: finId,
           entryNumber: finNo,

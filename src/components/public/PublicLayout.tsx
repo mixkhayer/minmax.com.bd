@@ -809,10 +809,10 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
         onNavigate={go}
       />
 
-      {/* Public Website Floating WhatsApp Widget (Middle Right) */}
+      {/* Public Website Floating WhatsApp Widget (Hidden on phone since sticky bar has WhatsApp; bottom-right on tablet/desktop) */}
       <div
         data-testid="floating-whatsapp-widget"
-        className="fixed right-1.5 sm:right-4 top-1/2 -translate-y-1/2 z-40 flex flex-col items-end gap-2 no-print print:hidden"
+        className="hidden md:flex fixed right-4 bottom-20 z-40 flex-col items-end gap-2 no-print print:hidden"
       >
         {whatsappOpen && (
           <div
@@ -900,56 +900,58 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       <ScrollUpDownControl routeKey={currentPath} />
 
       {/* Mobile Sticky Bottom Thumb-Friendly CTA Bar */}
-      <div className="fixed bottom-0 inset-x-0 z-40 md:hidden print:hidden border-t border-[var(--border-subtle)] bg-white/95 dark:bg-[#12151C]/95 backdrop-blur-sm px-3 py-2 grid grid-cols-3 gap-2 text-xs font-semibold">
+      <div className="fixed bottom-0 inset-x-0 z-40 md:hidden print:hidden border-t border-[var(--border-subtle)] bg-white/95 dark:bg-[#12151C]/95 backdrop-blur-md px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-3 gap-2 text-xs font-semibold">
         <a
           href={waTarget.telUrl}
-          className="inline-flex items-center justify-center gap-1.5 py-2 rounded border border-[var(--border-subtle)] text-slate-900 dark:text-slate-100"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-md border border-[var(--border-subtle)] text-slate-900 dark:text-slate-100 active:scale-[0.98] transition-transform"
         >
-          <Phone className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
+          <Phone className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
           <span>Call</span>
         </a>
         <a
           href={waTarget.waUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center justify-center gap-1.5 py-2 rounded border border-emerald-600/40 text-emerald-700 dark:text-emerald-400"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-md border border-emerald-600/40 text-emerald-700 dark:text-emerald-400 active:scale-[0.98] transition-transform"
         >
-          <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+          <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>WhatsApp</span>
         </a>
         <button
           type="button"
           onClick={() => go('/contact')}
-          className="inline-flex items-center justify-center py-2 rounded text-white"
+          className="inline-flex items-center justify-center min-h-[40px] rounded-md text-white active:scale-[0.98] transition-transform"
           style={{ backgroundColor: 'var(--brand-accent)' }}
         >
           Get Quote
         </button>
       </div>
 
-      {/* GDPR Cookie Consent Banner */}
+      {/* Compact Cookie Consent Banner */}
       {!cookieConsent && (
         <div
           role="region"
           aria-label="Cookie Consent"
-          className="fixed bottom-[60px] md:bottom-6 right-3 sm:right-4 md:right-20 left-3 sm:left-4 md:left-auto md:max-w-md z-40 print:hidden rounded-lg border border-[var(--border-subtle)] bg-white dark:bg-[#181C26] shadow-2xl p-3.5 sm:p-4 text-xs space-y-2.5"
+          className="fixed bottom-[64px] md:bottom-6 right-2.5 md:right-20 left-2.5 md:left-auto md:max-w-sm z-40 print:hidden rounded-lg border border-[var(--border-subtle)] bg-white/95 dark:bg-[#181C26]/95 backdrop-blur-md shadow-lg px-3 py-2.5 md:p-3.5 text-xs flex flex-col sm:flex-row sm:items-center md:flex-col md:items-stretch gap-2"
         >
-          <div className="font-semibold text-slate-900 dark:text-slate-100">
-            Privacy &amp; Cookie Preference
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="font-semibold text-slate-900 dark:text-slate-100 text-[11.5px]">
+              Privacy &amp; Cookie Preference
+            </div>
+            <p className="text-slate-600 dark:text-slate-300 text-[11px] leading-snug">
+              Essential preferences only by default. Analytics stay off unless accepted.
+            </p>
           </div>
-          <p className="text-slate-600 dark:text-slate-300">
-            We store only essential session preferences by default. Analytics and quote attribution remain off until you choose Accept.
-          </p>
-          <div className="flex justify-end gap-2">
+          <div className="flex items-center justify-end gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
                 storageService.saveCookieConsent('essential');
                 setCookieConsent('essential');
               }}
-              className="px-3 py-1.5 rounded border border-[var(--border-subtle)]"
+              className="px-2.5 py-1.5 rounded-md border border-[var(--border-subtle)] text-[11px] whitespace-nowrap cursor-pointer"
             >
-              Essential Only
+              Essential
             </button>
             <button
               type="button"
@@ -957,7 +959,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 storageService.saveCookieConsent('accepted');
                 setCookieConsent('accepted');
               }}
-              className="px-3 py-1.5 rounded text-white font-semibold"
+              className="px-2.5 py-1.5 rounded-md text-white font-semibold text-[11px] whitespace-nowrap cursor-pointer"
               style={{ backgroundColor: 'var(--brand-primary)' }}
             >
               Accept All

@@ -160,6 +160,52 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
     return `${window.location.origin}/configurator?${q}`;
   }, [family, bays, levels, bayWidthMm, depthMm, uprightHeightMm, loadPerLevelKg]);
 
+  const engineeringSpecs = useMemo(() => {
+    const familyCodeMap: Record<RackFamilyOption, string> = {
+      'selective-pallet': 'SEL',
+      'double-deep-pallet': 'DDP',
+      'drive-in-pallet': 'DIN',
+      'longspan-shelving': 'LGS',
+      'mezzanine-platform': 'MZN',
+    };
+    const specNo = `MM-${familyCodeMap[family]}-${bayWidthMm}x${depthMm}-H${Math.round(uprightHeightMm / 100)}-L${loadPerLevelKg}`;
+    const isHeavy = loadPerLevelKg >= 2500;
+    const steelGrade = isHeavy ? 'S275JR / EN 10025' : 'S235JR / SS400';
+    const yieldMpa = isHeavy ? 275 : 235;
+    const tensileMpa = isHeavy ? '410–560 MPa' : '360–510 MPa';
+    const elongationPct = isHeavy ? '≥ 23%' : '≥ 26%';
+    const gaugeTolerance = isHeavy ? '±0.10 mm (2.0–2.5 mm)' : '±0.08 mm (1.5–2.0 mm)';
+    const deflectionMm = (bayWidthMm / 200).toFixed(1);
+    const swayMm = (uprightHeightMm / 200).toFixed(1);
+    const proofLoadKg = Math.round(loadPerLevelKg * 1.25);
+    const vonMisesUtilPct = isHeavy ? '≤ 82%' : '≤ 78%';
+    const specItems = [
+      { sku: `MM-UPR-${depthMm}x${uprightHeightMm}`, name: 'Upright Frame Assembly', qty: output.bom.uprightFrames, unit: 'pcs' },
+      { sku: `MM-BM-${bayWidthMm}-L${loadPerLevelKg}`, name: 'Box Beam Pair (Welded Connector)', qty: output.bom.pairOfBeams, unit: 'pairs' },
+      { sku: 'MM-PIN-SLK04', name: 'Safety Lock Pins', qty: output.bom.safetyLockPins, unit: 'pcs' },
+      { sku: 'MM-ANC-M12', name: 'M12 Wedge Anchor Bolt (Gr 8.8)', qty: output.bom.anchorBolts, unit: 'pcs' },
+      ...(output.bom.rowSpacers > 0
+        ? [{ sku: `MM-SPC-${depthMm}`, name: 'Back-to-Back Row Spacer', qty: output.bom.rowSpacers, unit: 'pcs' }]
+        : []),
+      ...(output.bom.deckingPanels > 0
+        ? [{ sku: `MM-DK-${bayWidthMm}x${depthMm}`, name: 'GI Steel / Wire Mesh Deck Panel', qty: output.bom.deckingPanels, unit: 'pcs' }]
+        : []),
+    ];
+    return {
+      specNo,
+      steelGrade,
+      yieldMpa,
+      tensileMpa,
+      elongationPct,
+      gaugeTolerance,
+      deflectionMm,
+      swayMm,
+      proofLoadKg,
+      vonMisesUtilPct,
+      specItems,
+    };
+  }, [family, bayWidthMm, depthMm, uprightHeightMm, loadPerLevelKg, output.bom]);
+
   const vendorRfqPath = useMemo(() => {
     const familyLabelMap: Record<RackFamilyOption, string> = {
       'selective-pallet': 'Selective Heavy Duty Pallet Rack',
@@ -170,6 +216,7 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
     };
     const q = new URLSearchParams({
       src: 'configurator',
+      specNo: engineeringSpecs.specNo,
       family,
       familyLabel: familyLabelMap[family],
       bays: String(bays),
@@ -178,16 +225,26 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
       depth: String(depthMm),
       h: String(uprightHeightMm),
       load: String(loadPerLevelKg),
+      totalLoadKg: String(output.totalLoadCapacityKg),
       steelKg: String(output.estimatedSteelWeightKg),
       frames: String(output.bom.uprightFrames),
       beams: String(output.bom.pairOfBeams),
+      safetyPins: String(output.bom.safetyLockPins),
       anchors: String(output.bom.anchorBolts),
-      deflectionMm: (bayWidthMm / 200).toFixed(1),
-      proofLoadKg: String(Math.round(loadPerLevelKg * 1.25)),
+      rowSpacers: String(output.bom.rowSpacers),
+      deckingPanels: String(output.bom.deckingPanels),
+      steelGrade: engineeringSpecs.steelGrade,
+      yieldMpa: String(engineeringSpecs.yieldMpa),
+      tensileMpa: engineeringSpecs.tensileMpa,
+      deflectionMm: engineeringSpecs.deflectionMm,
+      swayMm: engineeringSpecs.swayMm,
+      proofLoadKg: String(engineeringSpecs.proofLoadKg),
+      specItems: JSON.stringify(engineeringSpecs.specItems),
       ...(customNotes.trim() ? { notes: customNotes.trim() } : {}),
     });
     return `/vendor-rfq?${q.toString()}`;
   }, [
+    engineeringSpecs,
     family,
     bays,
     levels,
@@ -195,10 +252,14 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
     depthMm,
     uprightHeightMm,
     loadPerLevelKg,
+    output.totalLoadCapacityKg,
     output.estimatedSteelWeightKg,
     output.bom.uprightFrames,
     output.bom.pairOfBeams,
+    output.bom.safetyLockPins,
     output.bom.anchorBolts,
+    output.bom.rowSpacers,
+    output.bom.deckingPanels,
     customNotes,
   ]);
 
@@ -304,26 +365,26 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
       className={outerClass}
     >
       <div className={innerClass}>
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-5">
-          <div>
+        <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-5">
+          <div className="min-w-0 max-w-2xl">
             <div className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--brand-interactive)]">
-              <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+              <Sliders className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Engineering Tool · Live BOM &amp; Sizing</span>
             </div>
             {embedded ? (
-              <h2 className="text-2xl sm:text-3xl font-display font-bold mt-1">
+              <h2 className="text-2xl sm:text-3xl font-display font-bold mt-1 text-balance">
                 {language === 'en' ? 'Interactive Rack Configurator' : 'ইন্টারেক্টিভ র‍্যাক কনফিগারেটর'}
               </h2>
             ) : (
-              <h1 className="text-3xl font-display font-bold mt-1">
+              <h1 className="text-2xl sm:text-3xl font-display font-bold mt-1 text-balance">
                 {language === 'en' ? 'Interactive Rack Configurator' : 'ইন্টারেক্টিভ র‍্যাক কনফিগারেটর'}
               </h1>
             )}
-            <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
+            <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1.5">
               Configure bay span, levels, height, and pallet load. Outputs are preliminary sizing estimates pending Gazipur Engineering check.
             </p>
           </div>
-        <div className="flex flex-wrap lg:flex-nowrap items-center md:justify-end gap-2 shrink-0">
+        <div className="flex flex-wrap items-center xl:justify-end gap-2 min-w-0">
           {onChangeCurrency && (
             <select
               aria-label="Configurator currency"
@@ -504,14 +565,14 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
             data-active={activeStep === 1 ? 'true' : 'false'}
             className="mm-cfg-option-row rounded-lg border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/70 dark:bg-zinc-900/50 p-2.5 text-xs space-y-1.5"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <label
                 htmlFor="cfg-rack-family"
                 className="font-medium text-zinc-600 dark:text-zinc-300"
               >
                 Rack Family
               </label>
-              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+              <div className="flex flex-wrap items-center sm:justify-end gap-1.5 min-w-0">
                 <button
                   type="button"
                   data-testid="cfg-row-rfq-btn"
@@ -521,13 +582,13 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
                   }}
                   title={
                     language === 'bn'
-                      ? 'এই স্পেসিফিকেশন সরাসরি ভেন্ডর RFQ পোর্টালে পাঠান'
-                      : 'Send selected engineering specs directly to the Vendor RFQ Submission portal'
+                      ? `স্পেক নং (${engineeringSpecs.specNo}) ও পরিমাণ সরাসরি ভেন্ডর RFQ পোর্টালে সংযুক্ত করুন`
+                      : `One-click attach spec # (${engineeringSpecs.specNo}) and BOM quantities straight into the Vendor RFQ portal`
                   }
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-[10.5px] font-mono font-semibold text-sky-700 dark:text-sky-300 transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-2 sm:py-0.5 rounded border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-[11px] sm:text-[10.5px] font-mono font-semibold text-sky-700 dark:text-sky-300 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-                  <span>{language === 'bn' ? 'ভেন্ডর RFQ' : 'Vendor RFQ'}</span>
+                  <span>{language === 'bn' ? 'RFQ-তে সংযুক্ত' : 'Attach to RFQ'}</span>
                 </button>
                 <button
                   type="button"
@@ -541,7 +602,7 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
                       ? 'ফ্যাক্টরি ফ্লোর স্ক্যানের জন্য স্ট্রাকচার্ড QR কোড জেনারেট করুন'
                       : 'Generate scannable factory floor QR spec label'
                   }
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-[10.5px] font-mono font-semibold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-2 sm:py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] sm:text-[10.5px] font-mono font-semibold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <QrCode className="w-3 h-3 shrink-0" aria-hidden="true" />
                   <span>{language === 'bn' ? 'ফ্যাক্টরি QR' : 'Factory QR'}</span>
@@ -559,7 +620,7 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
                       ? 'এই কনফিগারেশনের PDF স্পেক ডাউনলোড করুন'
                       : 'Download PDF specification for this rack configuration'
                   }
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-interactive)] hover:bg-[var(--brand-tint)] text-[10.5px] font-mono font-semibold text-[var(--brand-interactive)] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-65"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-2 sm:py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-interactive)] hover:bg-[var(--brand-tint)] text-[11px] sm:text-[10.5px] font-mono font-semibold text-[var(--brand-interactive)] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-65"
                 >
                   {pdfStatus === 'generating' ? (
                     <Loader2 className="w-3 h-3 shrink-0 animate-spin" aria-hidden="true" />
@@ -711,7 +772,7 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
               />
             </div>
 
-            {/* Expandable Accordion: Detailed Material Tolerances & Load Test Parameters */}
+            {/* Expandable Accordion: Material Tolerances, Tensile Strength Ratings & FEA Load Test Parameters */}
             <div className="pt-1.5 border-t border-zinc-200/80 dark:border-zinc-700/70">
               <button
                 type="button"
@@ -728,8 +789,8 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
                   <Ruler className="w-3.5 h-3.5 text-[var(--brand-interactive)] shrink-0" aria-hidden="true" />
                   <span>
                     {language === 'bn'
-                      ? 'মেটেরিয়াল টলারেন্স ও লোড টেস্ট প্যারামিটার'
-                      : 'Material Tolerances & Load Test Parameters'}
+                      ? 'টলারেন্স, টেনসাইল রেটিং ও FEA লোড টেস্ট'
+                      : 'Material Tolerances, Tensile Strength & FEA Load Tests'}
                   </span>
                 </span>
                 <ChevronDown
@@ -746,63 +807,110 @@ export const PublicConfigurator: React.FC<ToolsCommonProps> = ({
                   data-testid="cfg-tolerances-panel"
                   className="mt-2 rounded-md border border-zinc-200 dark:border-zinc-700/80 bg-white dark:bg-zinc-900/90 p-2.5 space-y-2.5 text-[10.5px]"
                 >
-                  <div className="grid grid-cols-2 gap-2 font-mono">
-                    <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
-                      <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
-                        Steel Grade &amp; Coil
+                  {/* Band 1: Spec Reference & Material Tolerances */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[9.5px] font-mono font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                      <span>{language === 'bn' ? '১. মেটেরিয়াল টলারেন্স' : '1. Material & Dimensional Tolerances'}</span>
+                      <span className="text-[var(--brand-interactive)]">{engineeringSpecs.specNo}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 font-mono">
+                      <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
+                        <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
+                          Steel Grade &amp; Coil
+                        </div>
+                        <div className="font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                          {engineeringSpecs.steelGrade}
+                        </div>
+                        <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
+                          Gauge Tol: {engineeringSpecs.gaugeTolerance}
+                        </div>
                       </div>
-                      <div className="font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
-                        S235JR / SS400
-                      </div>
-                      <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
-                        Gauge Tol: ±0.08 mm CRCA
+                      <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
+                        <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
+                          Coating, Weld &amp; Pitch
+                        </div>
+                        <div className="font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                          60–80 µm DFT
+                        </div>
+                        <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
+                          AWS D1.1 · Punch ±0.5 mm
+                        </div>
                       </div>
                     </div>
-                    <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
-                      <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
-                        Max Deflection (L/200)
+                  </div>
+
+                  {/* Band 2: Tensile & Yield Strength Ratings */}
+                  <div className="space-y-1.5 border-t border-zinc-200/70 dark:border-zinc-700/60 pt-2">
+                    <div className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                      {language === 'bn' ? '২. টেনসাইল ও ইয়েল্ড স্ট্রেংথ রেটিং' : '2. Tensile & Yield Strength Ratings'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 font-mono">
+                      <div className="rounded bg-emerald-500/5 p-2 border border-emerald-500/25">
+                        <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
+                          Min Yield (fy) / Elong.
+                        </div>
+                        <div className="font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 tabular-nums">
+                          ≥ {engineeringSpecs.yieldMpa} MPa · {engineeringSpecs.elongationPct}
+                        </div>
+                        <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
+                          Ultimate Tensile (Rm): {engineeringSpecs.tensileMpa}
+                        </div>
                       </div>
-                      <div className="font-bold text-[var(--brand-interactive)] mt-0.5 tabular-nums">
-                        ≤ {(bayWidthMm / 200).toFixed(1)} mm
-                      </div>
-                      <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
-                        At {loadPerLevelKg.toLocaleString()} kg UDL
+                      <div className="rounded bg-emerald-500/5 p-2 border border-emerald-500/25">
+                        <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
+                          Anchor Bolt (Gr 8.8)
+                        </div>
+                        <div className="font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 tabular-nums">
+                          800 MPa Tensile
+                        </div>
+                        <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
+                          Yield 640 MPa · M12 (65 Nm)
+                        </div>
                       </div>
                     </div>
-                    <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
-                      <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
-                        Proof Load Test (1.25×)
-                      </div>
-                      <div className="font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
-                        {Math.round(loadPerLevelKg * 1.25).toLocaleString()} kg
-                      </div>
-                      <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
-                        Residual &lt; 0.5 mm post-hold
-                      </div>
+                  </div>
+
+                  {/* Band 3: FEA Load Test Parameters */}
+                  <div className="space-y-1.5 border-t border-zinc-200/70 dark:border-zinc-700/60 pt-2">
+                    <div className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                      {language === 'bn' ? '৩. FEA লোড টেস্ট প্যারামিটার (EN 15512)' : '3. FEA Load Test Parameters (EN 15512)'}
                     </div>
-                    <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
-                      <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
-                        Coating &amp; Weld Spec
+                    <div className="grid grid-cols-2 gap-2 font-mono">
+                      <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
+                        <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
+                          Max Deflection (L/200)
+                        </div>
+                        <div className="font-bold text-[var(--brand-interactive)] mt-0.5 tabular-nums">
+                          ≤ {engineeringSpecs.deflectionMm} mm
+                        </div>
+                        <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
+                          Sway ≤ {engineeringSpecs.swayMm} mm (H/200)
+                        </div>
                       </div>
-                      <div className="font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
-                        60–80 µm DFT
-                      </div>
-                      <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
-                        AWS D1.1 · Punch ±0.5 mm
+                      <div className="rounded bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/70 dark:border-zinc-700/60">
+                        <div className="text-[9.5px] uppercase text-zinc-500 dark:text-zinc-400">
+                          Proof Load (1.25× UDL)
+                        </div>
+                        <div className="font-bold text-amber-700 dark:text-amber-300 mt-0.5 tabular-nums">
+                          {engineeringSpecs.proofLoadKg.toLocaleString()} kg (2h hold)
+                        </div>
+                        <div className="text-[9.5px] text-zinc-500 dark:text-zinc-400">
+                          Residual &lt; 0.5 mm · Util {engineeringSpecs.vonMisesUtilPct}
+                        </div>
                       </div>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-zinc-200/70 dark:border-zinc-700/60 text-[10px] font-mono text-zinc-600 dark:text-zinc-300">
                     <span>
-                      Upright FoS: <strong>≥ 1.50</strong> · Anchor: <strong>M12 (65 Nm)</strong> · Est. Steel: <strong>{output.estimatedSteelWeightKg.toLocaleString()} kg</strong>
+                      FoS: <strong>≥ 1.50</strong> · {engineeringSpecs.specItems.length} Spec Line(s) · Steel: <strong>{output.estimatedSteelWeightKg.toLocaleString()} kg</strong>
                     </span>
                     <button
                       type="button"
                       onClick={() => onNavigate(vendorRfqPath)}
                       className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-300 hover:underline cursor-pointer"
                     >
-                      <span>{language === 'bn' ? 'RFQ পোর্টালে কোট করুন →' : 'Quote in Vendor RFQ →'}</span>
+                      <span>{language === 'bn' ? 'স্পেক ও পরিমাণ RFQ-তে নিন →' : 'Attach Specs & Qty to RFQ →'}</span>
                     </button>
                   </div>
                 </div>

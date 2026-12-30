@@ -121,14 +121,14 @@ export function buildBaseDepartments(nowIso: string): {
   const base = { createdAt: nowIso, updatedAt: nowIso, syncStatus: 'synced' as const };
   const companyId = 'comp-rack';
   const defs: Array<[string, string, string, string, string, string]> = [
-    ['dept-mgmt', 'MGT', 'Management Office', 'ব্যবস্থাপনা দপ্তর', 'CC-100', 'Executive governance and corporate oversight.'],
-    ['dept-accounts', 'ACC', 'Accounts & Finance', 'অর্থ ও হিসাব', 'CC-200', 'Ledgers, cash/bank wallets, billing, and payroll.'],
-    ['dept-sales', 'SLS', 'Marketing & Sales', 'মার্কেটিং ও বিক্রয়', 'CC-300', 'Leads, quotations, client relations, and CMS.'],
-    ['dept-eng', 'ENG', 'Engineering & Design', 'ডিজাইন ও ইঞ্জিনিয়ারিং', 'CC-400', 'Rack structural layout, RDR versions, and BOMs.'],
-    ['dept-prod', 'PRD', 'Factory & Production', 'কারখানা ও উৎপাদন', 'CC-500', 'Gazipur plant fabrication, coating, and dispatch.'],
-    ['dept-qc', 'QC', 'Quality Control', 'মান নিয়ন্ত্রণ', 'CC-600', 'Inspection gates, DFT tests, and NCR management.'],
-    ['dept-hr', 'HR', 'HR & Administration', 'মানবসম্পদ ও প্রশাসন', 'CC-700', 'Staff onboarding, attendance, and facilities.'],
-    ['dept-scm', 'SCM', 'Supply Chain & Store', 'সরবরাহ ও গুদাম', 'CC-800', 'Steel procurement, vendor SLAs, and store inventory.'],
+    ['dept-mgmt', 'MGT', 'Management Office', 'ব্যবস্থাপনা দপ্তর', 'CC-100', 'Executive governance, corporate coordination, IT systems, and security oversight.'],
+    ['dept-hr', 'HR', 'HR & Administration', 'মানবসম্পদ ও প্রশাসন', 'CC-700', 'Recruitment, payroll, biometric attendance, office administration, and facilities.'],
+    ['dept-accounts', 'ACC', 'Accounts & Finance', 'অর্থ ও হিসাব', 'CC-200', 'Ledgers, cash/bank wallets, billing, receivables, payables, and tax/VAT.'],
+    ['dept-sales', 'SLS', 'Sales & Marketing', 'বিক্রয় ও মার্কেটিং', 'CC-300', 'Enterprise leads, CRM quotations, client relations, brand kit, and website CMS.'],
+    ['dept-eng', 'ENG', 'Engineering & Design', 'ডিজাইন ও ইঞ্জিনিয়ারিং', 'CC-400', 'Rack Design & Release Studio (CAD), FEA load ratings, and internal BOM estimation.'],
+    ['dept-prod', 'PRD', 'Factory & Production', 'কারখানা ও উৎপাদন', 'CC-500', 'Gazipur plant fabrication, welding, powder coating, dispatch, and site installation.'],
+    ['dept-qc', 'QC', 'Quality Control', 'মান নিয়ন্ত্রণ', 'CC-600', 'Incoming material checks, DFT coating tests, deflection inspections, and NCR gates.'],
+    ['dept-scm', 'SCM', 'Supply Chain & Procurement', 'সরবরাহ ও ক্রয়', 'CC-800', 'PR/RFQ/PO procurement desk, vendor evaluation, steel coils, and QR store inventory.'],
   ];
 
   const departments: Department[] = defs.map(([id, code, nameEn, nameBn, costCenterCode, descriptionEn]) => ({
@@ -144,7 +144,37 @@ export function buildBaseDepartments(nowIso: string): {
     descriptionEn,
   }));
 
-  return { departments, subDepartments: [] };
+  const subDefs: Array<[string, string, string, string, string]> = [
+    ['sub-mgmt-it', 'dept-mgmt', 'MGT-IT', 'IT, Systems & Security', 'আইটি, সিস্টেম ও নিরাপত্তা'],
+    ['sub-mgmt-comms', 'dept-mgmt', 'MGT-COM', 'Corporate Coordination & Comms', 'কর্পোরেট সমন্বয় ও যোগাযোগ'],
+    ['sub-hr-payroll', 'dept-hr', 'HR-PAY', 'HR, Recruitment & Payroll', 'মানবসম্পদ, নিয়োগ ও বেতন'],
+    ['sub-hr-admin', 'dept-hr', 'HR-ADM', 'Office Admin, Attendance & Facilities', 'অফিস প্রশাসন, হাজিরা ও ফ্যাসিলিটিজ'],
+    ['sub-acc-billing', 'dept-accounts', 'ACC-BIL', 'Billing, Receivables & Client Accounts', 'বিলিং, প্রাপ্য ও ক্লায়েন্ট হিসাব'],
+    ['sub-acc-payable', 'dept-accounts', 'ACC-PAY', 'Payables, Costing & Tax/VAT', 'প্রদেয়, কস্টিং ও ভ্যাট/ট্যাক্স'],
+    ['sub-sls-crm', 'dept-sales', 'SLS-CRM', 'Enterprise Sales & CRM', 'এন্টারপ্রাইজ সেলস ও সিআরএম'],
+    ['sub-sls-web', 'dept-sales', 'SLS-WEB', 'Marketing, Website CMS & Brand', 'মার্কেটিং, ওয়েবসাইট ও ব্র্যান্ড'],
+    ['sub-eng-cad', 'dept-eng', 'ENG-CAD', 'Rack Design & Release Studio (CAD)', 'র‍্যাক ডিজাইন ও রিলিজ স্টুডিও'],
+    ['sub-eng-bom', 'dept-eng', 'ENG-BOM', 'Structural Load (FEA) & BOM', 'স্ট্রাকচারাল লোড ও বিওএম'],
+    ['sub-prd-fab', 'dept-prod', 'PRD-FAB', 'Fabrication, Welding & Coating', 'ফ্যাব্রিকেশন, ওয়েল্ডিং ও কোটিং'],
+    ['sub-prd-install', 'dept-prod', 'PRD-INS', 'Dispatch, Site Survey & Installation', 'ডিসপ্যাচ ও ইনস্টলেশন'],
+    ['sub-qc-in', 'dept-qc', 'QC-IN', 'Incoming Material & Coil QC', 'আগত কাঁচামাল কিউসি'],
+    ['sub-qc-final', 'dept-qc', 'QC-FIN', 'DFT Coating, Load Test & NCR', 'কোটিং, লোড টেস্ট ও এনসিআর'],
+    ['sub-scm-proc', 'dept-scm', 'SCM-PRC', 'Procurement, RFQ & Vendor Desk', 'ক্রয়, আরএফকিউ ও ভেন্ডর ডেস্ক'],
+    ['sub-scm-store', 'dept-scm', 'SCM-STR', 'Raw Steel Store & QR Inventory', 'র-স্টিল স্টোর ও কিউআর ইনভেন্টরি'],
+  ];
+
+  const subDepartments: SubDepartment[] = subDefs.map(([id, departmentId, code, nameEn, nameBn]) => ({
+    ...base,
+    id,
+    companyId,
+    departmentId,
+    code,
+    nameEn,
+    nameBn,
+    leadEmployeeId: null,
+  }));
+
+  return { departments, subDepartments };
 }
 
 /**

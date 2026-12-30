@@ -590,26 +590,65 @@ export const OrgChartView: React.FC<OrgChartViewProps> = ({
 
           {/* Department Summary List */}
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5">
-            <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--text-primary)] mb-3">
-              <Building2 className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
-              <span>Departments ({data.departments.length})</span>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--text-primary)]">
+                <Building2 className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
+                <span>
+                  {language === 'bn'
+                    ? `মূল বিভাগ (${data.departments.length})`
+                    : `Main Departments (${data.departments.length})`}
+                </span>
+              </div>
+              <span className="text-[11px] font-mono text-[var(--text-secondary)]">
+                {data.subDepartments.length} {language === 'bn' ? 'সাব-বিভাগ' : 'sub-depts'}
+              </span>
             </div>
-            <div className="divide-y divide-[var(--border-subtle)] max-h-64 overflow-y-auto no-scrollbar text-xs">
+            <div className="divide-y divide-[var(--border-subtle)] max-h-96 overflow-y-auto no-scrollbar text-xs">
               {data.departments.map((d) => {
-                const count = data.orgNodes.filter((n) => n.departmentId === d.id).length;
+                const deptStaff = data.orgNodes.filter((n) => n.departmentId === d.id);
+                const headNode = d.headEmployeeId
+                  ? data.orgNodes.find((n) => n.id === d.headEmployeeId)
+                  : undefined;
+                const subs = data.subDepartments.filter((s) => s.departmentId === d.id);
                 return (
-                  <div key={d.id} className="py-2 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-medium text-[var(--text-primary)] truncate">
-                        {language === 'bn' ? d.nameBn : d.nameEn}
+                  <div key={d.id} className="py-2.5 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-medium text-[var(--text-primary)] truncate">
+                          {language === 'bn' ? d.nameBn : d.nameEn}
+                        </div>
+                        <div className="text-[var(--text-secondary)] font-mono text-[11px]">
+                          {d.code} · {d.costCenterCode}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                          {headNode
+                            ? `${language === 'bn' ? 'প্রধান:' : 'Head:'} ${language === 'bn' ? headNode.nameBn || headNode.nameEn : headNode.nameEn}`
+                            : language === 'bn'
+                              ? 'প্রধান: নির্ধারিত হয়নি'
+                              : 'Head: Unassigned'}
+                        </div>
                       </div>
-                      <div className="text-[var(--text-secondary)] font-mono">
-                        {d.code} · {d.costCenterCode}
-                      </div>
+                      <span className="font-mono tabular-nums text-[var(--text-primary)] shrink-0">
+                        {language === 'bn' ? `${deptStaff.length} জন` : `${deptStaff.length} staff`}
+                      </span>
                     </div>
-                    <span className="font-mono tabular-nums text-[var(--text-secondary)] shrink-0">
-                      {count} staff
-                    </span>
+                    {subs.length > 0 && (
+                      <ul className="pl-3 border-l border-[var(--border-subtle)] space-y-0.5 text-[11px] text-[var(--text-secondary)]">
+                        {subs.map((sd) => {
+                          const sdCount = deptStaff.filter((n) => n.subDepartmentId === sd.id).length;
+                          return (
+                            <li key={sd.id} className="flex items-center justify-between gap-2">
+                              <span className="truncate">{language === 'bn' ? sd.nameBn || sd.nameEn : sd.nameEn}</span>
+                              {sdCount > 0 && (
+                                <span className="font-mono tabular-nums text-[var(--text-primary)] shrink-0">
+                                  {sdCount}
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                   </div>
                 );
               })}
