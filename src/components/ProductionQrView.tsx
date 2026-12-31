@@ -22,6 +22,7 @@ import {
   ProductionWorkOrder,
   ThemeMode,
 } from '../core/types';
+import { AnimatedCounter } from './AnimatedCounter';
 import {
   PRODUCTION_STAGES,
   buildQrPayloadString,
@@ -383,23 +384,27 @@ export const ProductionQrView: React.FC<ProductionQrViewProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Active Work Orders</div>
-          <div className="text-2xl font-mono font-bold tabular-nums mt-1">{orders.length}</div>
+          <div className="text-2xl font-mono font-bold tabular-nums mt-1">
+            <AnimatedCounter value={orders.length} />
+          </div>
         </div>
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Units Completed / Target</div>
           <div className="text-2xl font-mono font-bold tabular-nums text-[var(--brand-interactive)] mt-1">
-            {totalCompletedUnits} / {totalTargetUnits}
+            <AnimatedCounter value={totalCompletedUnits} /> / <AnimatedCounter value={totalTargetUnits} />
           </div>
         </div>
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Overall Floor Progress</div>
           <div className="text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
-            {overallYieldPct}%
+            <AnimatedCounter value={overallYieldPct} suffix="%" />
           </div>
         </div>
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Station QR Scans</div>
-          <div className="text-2xl font-mono font-bold tabular-nums mt-1">{scanEvents.length}</div>
+          <div className="text-2xl font-mono font-bold tabular-nums mt-1">
+            <AnimatedCounter value={scanEvents.length} />
+          </div>
         </div>
       </div>
 

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Language } from '../core/types';
 import { ErpBootstrapPayload } from '../services/storageService';
+import { AnimatedCounter } from './AnimatedCounter';
 import { logCommandFlow } from '../core/commandMonitor';
 import {
   FileText,
@@ -416,16 +417,16 @@ export const ReportsModuleView: React.FC<ReportsModuleViewProps> = ({
           <span className="text-xs text-[var(--text-secondary)]">
             {isBn ? 'ফিল্টারকৃত রেকর্ড সংখ্যা' : 'Filtered Record Count'}
           </span>
-          <h3 className="text-2xl font-mono font-bold text-[var(--text-primary)] mt-1">
-            {filtered.length} {isBn ? 'টি এন্ট্রি' : 'Entries'}
+          <h3 className="text-2xl font-mono font-bold tabular-nums text-[var(--text-primary)] mt-1">
+            <AnimatedCounter value={filtered.length} /> {isBn ? 'টি এন্ট্রি' : 'Entries'}
           </h3>
         </div>
         <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-5 shadow-sm">
           <span className="text-xs text-[var(--text-secondary)]">
             {isBn ? 'মোট ভলিউম (BDT)' : 'Total Volume (BDT)'}
           </span>
-          <h3 className="text-2xl font-mono font-bold text-[var(--brand-bright)] mt-1">
-            BDT {totalDebitCredit.toLocaleString()}
+          <h3 className="text-2xl font-mono font-bold tabular-nums text-[var(--brand-bright)] mt-1">
+            <AnimatedCounter value={totalDebitCredit} prefix="BDT " />
           </h3>
         </div>
         <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-5 shadow-sm">

@@ -826,5 +826,173 @@ export function parseAndValidateCannedTemplateImportJson(
   return { ok: true, valid, rejected };
 }
 
+/**
+ * Pre-built professional outbound quote & client follow-up templates ready for immediate
+ * insertion into the Mail Bridge composer or one-click loading into a user's saved vault.
+ */
+export const PREBUILT_EMAIL_TEMPLATES: CannedEmailTemplate[] = [
+  {
+    id: 'mail-builtin-quote-submission',
+    ownerUserId: 'system',
+    name: 'Formal Rack Quotation Submission',
+    category: 'sales_rfq',
+    color: 'indigo',
+    tags: ['quote', 'rfq', 'outbound'],
+    subject: 'Quotation {{quote_no}} — Industrial Racking System for {{client_company}}',
+    body: [
+      'Dear {{client_name}},',
+      '',
+      'Thank you for sharing your warehouse storage requirements with MinMax Rack Industry Ltd.',
+      '',
+      'Please find our formal quotation ({{quote_no}}) for {{product_summary}} totaling {{quote_amount}}.',
+      'Key highlights:',
+      '- Load capacity & safety factor engineered to industrial compliance standards',
+      '- Powder-coated corrosion-resistant steel finish manufactured at our Gazipur plant',
+      '- Estimated delivery & installation lead time: {{lead_time}}',
+      '- Quotation validity: {{validity_days}} days from date of issue',
+      '',
+      'Please let us know if you would like to review the CAD layout drawing or schedule a brief call to finalize specifications.',
+      '',
+      'Best regards,',
+      '{{sender_name}}',
+      'MinMax Rack Industry Ltd.',
+    ].join('\n'),
+    variables: ['quote_no', 'client_company', 'client_name', 'product_summary', 'quote_amount', 'lead_time', 'validity_days', 'sender_name'],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'mail-builtin-quote-followup',
+    ownerUserId: 'system',
+    name: 'Client Quote Follow-Up (3-Day)',
+    category: 'sales_rfq',
+    color: 'sky',
+    tags: ['follow-up', 'quote'],
+    subject: 'Following Up: Quotation {{quote_no}} — {{client_company}}',
+    body: [
+      'Dear {{client_name}},',
+      '',
+      'I hope your week is going well. I am following up on quotation {{quote_no}} for {{product_summary}} sent on {{sent_date}}.',
+      '',
+      'Please let us know if your team has any questions regarding beam load ratings, floor anchoring, pricing breakdown, or installation scheduling. We would be glad to refine the proposal or arrange a quick technical review call.',
+      '',
+      'Best regards,',
+      '{{sender_name}}',
+      'MinMax Rack Industry Ltd.',
+    ].join('\n'),
+    variables: ['quote_no', 'client_company', 'client_name', 'product_summary', 'sent_date', 'sender_name'],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'mail-builtin-quote-revision',
+    ownerUserId: 'system',
+    name: 'Revised Quotation & Cost Optimization',
+    category: 'sales_rfq',
+    color: 'emerald',
+    tags: ['quote', 'revision', 'outbound'],
+    subject: 'Revised Quotation {{quote_no}} (Rev {{revision_no}}) — {{client_company}}',
+    body: [
+      'Dear {{client_name}},',
+      '',
+      'Following our discussion, we have prepared Revised Quotation {{quote_no}} (Rev {{revision_no}}) reflecting your updated bay count and storage configuration.',
+      '',
+      'Updated Summary: {{revision_notes}}',
+      'Revised Total: {{quote_amount}}',
+      'Expected Lead Time: {{lead_time}}',
+      '',
+      'This revision supersedes our earlier proposal. Kindly share your purchase order or written confirmation once approved.',
+      '',
+      'Warm regards,',
+      '{{sender_name}}',
+      'MinMax Rack Industry Ltd.',
+    ].join('\n'),
+    variables: ['quote_no', 'revision_no', 'client_company', 'client_name', 'revision_notes', 'quote_amount', 'lead_time', 'sender_name'],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'mail-builtin-site-survey',
+    ownerUserId: 'system',
+    name: 'Site Survey & Technical Visit Scheduling',
+    category: 'sales_rfq',
+    color: 'violet',
+    tags: ['follow-up', 'survey'],
+    subject: 'Scheduling Warehouse Site Survey — {{client_company}}',
+    body: [
+      'Dear {{client_name}},',
+      '',
+      'To prepare an accurate structural layout and final quotation for your facility at {{site_location}}, our engineering team would like to conduct an on-site measurement survey.',
+      '',
+      'Could you please confirm which of the following dates works best for your warehouse manager?',
+      '- Proposed Date/Time: {{proposed_slot}}',
+      '',
+      'Please share the on-site contact person and gate entry requirements if applicable.',
+      '',
+      'Best regards,',
+      '{{sender_name}}',
+      'MinMax Rack Industry Ltd.',
+    ].join('\n'),
+    variables: ['client_company', 'client_name', 'site_location', 'proposed_slot', 'sender_name'],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'mail-builtin-order-kickoff',
+    ownerUserId: 'system',
+    name: 'Order Confirmation & Dispatch Schedule',
+    category: 'dispatch',
+    color: 'amber',
+    tags: ['order', 'dispatch', 'client'],
+    subject: 'Order Confirmed {{order_no}} — Production & Dispatch Timeline',
+    body: [
+      'Dear {{client_name}},',
+      '',
+      'Thank you for placing order {{order_no}} with MinMax Rack Industry Ltd. We have formally scheduled fabrication at our Gazipur manufacturing plant.',
+      '',
+      'Estimated Dispatch Date: {{dispatch_date}}',
+      'Delivery Site: {{site_location}}',
+      '',
+      'Our dispatch desk will share packing list, challan, and vehicle details prior to shipment. Please reach out anytime for progress updates.',
+      '',
+      'Best regards,',
+      '{{sender_name}}',
+      'MinMax Rack Industry Ltd.',
+    ].join('\n'),
+    variables: ['order_no', 'client_name', 'dispatch_date', 'site_location', 'sender_name'],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'mail-builtin-post-delivery',
+    ownerUserId: 'system',
+    name: 'Post-Delivery Check-In & Warranty Care',
+    category: 'support_sla',
+    color: 'rose',
+    tags: ['follow-up', 'support', 'sla'],
+    subject: 'Post-Installation Check-In — Order {{order_no}}',
+    body: [
+      'Dear {{client_name}},',
+      '',
+      'We hope your new racking system installed under order {{order_no}} is performing smoothly for your operations.',
+      '',
+      'Please let us know if your team needs any load-signage placards, safety inspection guidance, or warranty documentation. We value your long-term partnership and welcome any feedback.',
+      '',
+      'Warm regards,',
+      '{{sender_name}}',
+      'MinMax Rack Industry Ltd.',
+    ].join('\n'),
+    variables: ['order_no', 'client_name', 'sender_name'],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+];
+
+export function selectMissingBuiltInEmailTemplates(
+  existingTemplates: Array<Pick<CannedEmailTemplate, 'name'>>,
+  specificId?: string,
+): CannedEmailTemplate[] {
+  const existingNames = new Set(existingTemplates.map((t) => t.name.trim().toLowerCase()));
+  return PREBUILT_EMAIL_TEMPLATES.filter((tpl) => {
+    if (specificId && tpl.id !== specificId) return false;
+    return !existingNames.has(tpl.name.trim().toLowerCase());
+  });
+}
+
+
 
 

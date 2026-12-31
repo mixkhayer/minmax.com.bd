@@ -23,6 +23,7 @@ import {
 } from '../core/hrAnalytics';
 import { ErpBootstrapPayload } from '../services/storageService';
 import { ThemeMode } from '../core/types';
+import { AnimatedCounter } from './AnimatedCounter';
 
 interface HrPerformanceDashboardProps {
   data: ErpBootstrapPayload;
@@ -77,9 +78,9 @@ export const HrPerformanceDashboard: React.FC<HrPerformanceDashboardProps> = ({
     [selectedEmployee, monthsCount]
   );
 
-  const avgKpi = allMetrics.length
-    ? (allMetrics.reduce((s, m) => s + m.kpiScore, 0) / allMetrics.length).toFixed(1)
-    : '0.0';
+  const avgKpiNum = allMetrics.length
+    ? allMetrics.reduce((s, m) => s + m.kpiScore, 0) / allMetrics.length
+    : 0;
   const avgTaskRate = allMetrics.length
     ? Math.round(allMetrics.reduce((s, m) => s + m.taskCompletionRate, 0) / allMetrics.length)
     : 0;
@@ -145,7 +146,9 @@ export const HrPerformanceDashboard: React.FC<HrPerformanceDashboardProps> = ({
             <span>Evaluated Workforce</span>
             <Users className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-mono font-bold tabular-nums mt-1">{allMetrics.length}</div>
+          <div className="text-2xl font-mono font-bold tabular-nums mt-1">
+            <AnimatedCounter value={allMetrics.length} />
+          </div>
         </div>
         <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="flex items-center justify-between text-[var(--text-secondary)]">
@@ -153,7 +156,7 @@ export const HrPerformanceDashboard: React.FC<HrPerformanceDashboardProps> = ({
             <TrendingUp className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
           </div>
           <div className="text-2xl font-mono font-bold tabular-nums text-[var(--brand-interactive)] mt-1">
-            {avgKpi}%
+            <AnimatedCounter value={avgKpiNum} decimals={1} suffix="%" />
           </div>
         </div>
         <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
@@ -162,7 +165,10 @@ export const HrPerformanceDashboard: React.FC<HrPerformanceDashboardProps> = ({
             <CheckSquare className="w-4 h-4 text-emerald-500" aria-hidden="true" />
           </div>
           <div className="text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
-            {avgTaskRate}% <span className="text-[11px] font-normal text-[var(--text-secondary)]">({totalCompletedTasks} done)</span>
+            <AnimatedCounter value={avgTaskRate} suffix="%" />{' '}
+            <span className="text-[11px] font-normal text-[var(--text-secondary)]">
+              (<AnimatedCounter value={totalCompletedTasks} /> done)
+            </span>
           </div>
         </div>
         <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
@@ -170,7 +176,9 @@ export const HrPerformanceDashboard: React.FC<HrPerformanceDashboardProps> = ({
             <span>Top Performers (&ge;90 KPI)</span>
             <Award className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-mono font-bold tabular-nums mt-1">{exceedsCount}</div>
+          <div className="text-2xl font-mono font-bold tabular-nums mt-1">
+            <AnimatedCounter value={exceedsCount} />
+          </div>
         </div>
       </div>
 

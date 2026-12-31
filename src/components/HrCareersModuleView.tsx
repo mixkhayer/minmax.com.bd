@@ -19,6 +19,7 @@ import {
 import { HrPerformanceDashboard } from './HrPerformanceDashboard';
 import { BiometricAttendancePanel } from './BiometricAttendancePanel';
 import { DepartmentKpiDeductionChart } from './DepartmentKpiDeductionChart';
+import { AnimatedCounter } from './AnimatedCounter';
 import { DEFAULT_CAREER_FORM_CONFIG } from '../config/company';
 import { logCommandFlow } from '../core/commandMonitor';
 import {
@@ -412,24 +413,29 @@ export const HrCareersModuleView: React.FC<HrCareersModuleViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
           <div className="min-w-0 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             <div className="text-[var(--text-secondary)]">Total Applications</div>
-            <div className="text-xl font-mono font-bold tabular-nums mt-1">{data.jobApplicants.length}</div>
+            <div className="text-xl font-mono font-bold tabular-nums mt-1">
+              <AnimatedCounter value={data.jobApplicants.length} />
+            </div>
           </div>
           <div className="min-w-0 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             <div className="text-[var(--text-secondary)]">Shortlisted / Interview</div>
             <div className="text-xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
-              {data.jobApplicants.filter((a) => a.status === 'shortlisted' || a.status === 'interview').length}
+              <AnimatedCounter
+                value={data.jobApplicants.filter((a) => a.status === 'shortlisted' || a.status === 'interview').length}
+              />
             </div>
           </div>
           <div className="min-w-0 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             <div className="text-[var(--text-secondary)]">Uploaded CVs &amp; Docs</div>
             <div className="text-xl font-mono font-bold tabular-nums text-[var(--brand-interactive)] mt-1">
-              {totalAttachments}
+              <AnimatedCounter value={totalAttachments} />
             </div>
           </div>
           <div className="min-w-0 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)]">
             <div className="text-[var(--text-secondary)]">Custom Boxes / Upload Slots</div>
             <div className="text-xl font-mono font-bold tabular-nums mt-1">
-              {formConfig.customFields.filter((f) => f.enabled).length} / {formConfig.documentSlots.filter((d) => d.enabled).length}
+              <AnimatedCounter value={formConfig.customFields.filter((f) => f.enabled).length} /> /{' '}
+              <AnimatedCounter value={formConfig.documentSlots.filter((d) => d.enabled).length} />
             </div>
           </div>
         </div>

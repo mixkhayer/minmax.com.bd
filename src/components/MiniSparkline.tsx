@@ -80,14 +80,20 @@ export const MiniSparkline: React.FC<MiniSparklineProps> = ({
   const renderTooltip = (point: SparklinePoint, anchorX: number) => {
     // Clamp horizontal anchor slightly inside bounds while keeping pointer centered when possible
     const pct = Math.max(16, Math.min(84, (anchorX / width) * 100));
+    const caretOffset = Math.max(-36, Math.min(36, ((anchorX / width) * 100 - pct) * (width / 100)));
     return (
       <div
         role="tooltip"
         data-testid={testId ? `${testId}-tooltip` : 'sparkline-tooltip'}
         style={{ left: `${pct}%` }}
-        className="mm-spark-tooltip pointer-events-none absolute -top-8 z-30 -translate-x-1/2 whitespace-nowrap rounded-md border border-slate-700/80 bg-slate-900 px-2 py-1 text-[10px] font-mono tabular-nums font-medium text-white shadow-lg dark:border-slate-600 dark:bg-slate-800"
+        className="mm-spark-tooltip pointer-events-none absolute -top-9 z-30 -translate-x-1/2 whitespace-nowrap rounded-md border border-slate-700/80 bg-slate-900 px-2.5 py-1 text-[10px] font-mono tabular-nums font-semibold tracking-tight text-white shadow-lg dark:border-slate-600 dark:bg-slate-800"
       >
-        {point.detail}
+        <span className="tabular-nums">{point.detail}</span>
+        <span
+          aria-hidden="true"
+          style={{ transform: `translateX(calc(-50% + ${caretOffset.toFixed(1)}px))` }}
+          className="absolute left-1/2 -bottom-1 h-0 w-0 border-x-4 border-t-4 border-x-transparent border-t-slate-900 dark:border-t-slate-800"
+        />
       </div>
     );
   };
@@ -104,6 +110,10 @@ export const MiniSparkline: React.FC<MiniSparklineProps> = ({
       <div
         className="relative inline-flex shrink-0 items-center"
         onMouseLeave={() => setHoveredIdx(null)}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setHoveredIdx(null);
+        }}
       >
         <svg
           width={width}
@@ -184,6 +194,10 @@ export const MiniSparkline: React.FC<MiniSparklineProps> = ({
     <div
       className="relative inline-flex shrink-0 items-center"
       onMouseLeave={() => setHoveredIdx(null)}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') setHoveredIdx(null);
+      }}
     >
       <svg
         width={width}

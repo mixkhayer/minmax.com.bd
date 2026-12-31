@@ -2378,8 +2378,22 @@ export const storageService = {
       body: JSON.stringify({ reason }),
     });
   },
-  async fetchMailBridgeTemplates(): Promise<{ templates: CannedEmailTemplate[] }> {
+  async fetchMailBridgeTemplates(): Promise<{
+    templates: CannedEmailTemplate[];
+    builtInTemplates?: CannedEmailTemplate[];
+  }> {
     return apiFetch('/api/mail-bridge/templates', { cache: 'no-store' });
+  },
+  async loadPrebuiltMailBridgeTemplates(templateId?: string): Promise<{
+    templates: CannedEmailTemplate[];
+    builtInTemplates: CannedEmailTemplate[];
+    addedCount: number;
+    skippedCount: number;
+  }> {
+    return apiFetch('/api/mail-bridge/templates/load-prebuilt', {
+      method: 'POST',
+      body: JSON.stringify(templateId ? { templateId } : {}),
+    });
   },
   async saveMailBridgeTemplate(payload: {
     id?: string;
@@ -2423,6 +2437,197 @@ export const storageService = {
   },
   async deleteMailBridgeTemplate(id: string): Promise<{ deletedId: string }> {
     return apiFetch(`/api/mail-bridge/templates/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  // Unified System Email & WhatsApp Communications Hub
+  async fetchCommsStatus(): Promise<{
+    emailConfigured: boolean;
+    emailProvider: 'resend' | 'relay' | 'none';
+    whatsappConfigured: boolean;
+    whatsappPhoneLabel: string | null;
+    accessibleMailboxes: Array<{
+      email: string;
+      label: string;
+      kind: 'personal' | 'department';
+      departmentId: string | null;
+    }>;
+  }> {
+    return apiFetch('/api/comms/status', { cache: 'no-store' });
+  },
+  async fetchCommsEmailMessages(params?: { mailbox?: string; folder?: 'all' | 'inbox' | 'sent' }): Promise<{
+    messages: Array<{
+      id: string;
+      threadId: string;
+      direction: 'inbound' | 'outbound';
+      mailboxEmail: string;
+      departmentId: string | null;
+      fromEmail: string;
+      fromName: string;
+      toEmail: string;
+      subject: string;
+      bodyText: string;
+      status: 'sent' | 'received' | 'queued_local' | 'failed';
+      deliveryMode: 'live_provider' | 'queued_local' | 'inbound_webhook';
+      providerNote: string | null;
+      externalMessageId: string | null;
+      ownerUserId: string | null;
+      readByUserIds: string[];
+      createdAt: string;
+    }>;
+    accessibleMailboxes: Array<{
+      email: string;
+      label: string;
+      kind: 'personal' | 'department';
+      departmentId: string | null;
+    }>;
+  }> {
+    const qs = new URLSearchParams();
+    if (params?.mailbox) qs.set('mailbox', params.mailbox);
+    if (params?.folder) qs.set('folder', params.folder);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch(`/api/comms/email/messages${suffix}`, { cache: 'no-store' });
+  },
+  async sendCommsEmail(payload: {
+    fromMailbox: string;
+    toEmail: string;
+    subject: string;
+    bodyText: string;
+    threadId?: string;
+  }): Promise<{
+    message: {
+      id: string;
+      threadId: string;
+      direction: 'inbound' | 'outbound';
+      mailboxEmail: string;
+      departmentId: string | null;
+      fromEmail: string;
+      fromName: string;
+      toEmail: string;
+      subject: string;
+      bodyText: string;
+      status: 'sent' | 'received' | 'queued_local' | 'failed';
+      deliveryMode: 'live_provider' | 'queued_local' | 'inbound_webhook';
+      providerNote: string | null;
+      externalMessageId: string | null;
+      ownerUserId: string | null;
+      readByUserIds: string[];
+      createdAt: string;
+    };
+    emailConfigured: boolean;
+    emailProvider: 'resend' | 'relay' | 'none';
+  }> {
+    return apiFetch('/api/comms/email/send', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async markCommsEmailRead(id: string): Promise<void> {
+    await apiFetch(`/api/comms/email/messages/${encodeURIComponent(id)}/read`, {
+      method: 'PATCH',
+      body: JSON.stringify({}),
+    });
+  },
+  async fetchCommsWhatsappMessages(contactPhone?: string): Promise<{
+    messages: Array<{
+      id: string;
+      contactPhone: string;
+      contactName: string;
+      direction: 'inbound' | 'outbound';
+      bodyText: string;
+      status: 'sent' | 'received' | 'queued_local' | 'failed';
+      deliveryMode: 'live_provider' | 'queued_local' | 'inbound_webhook';
+      providerNote: string | null;
+      externalMessageId: string | null;
+      departmentId: string | null;
+      senderUserId: string | null;
+      senderName: string | null;
+      createdAt: string;
+    }>;
+  }> {
+    const suffix = contactPhone ? `?contactPhone=${encodeURIComponent(contactPhone)}` : '';
+    return apiFetch(`/api/comms/whatsapp/messages${suffix}`, { cache: 'no-store' });
+  },
+  async sendCommsWhatsapp(payload: {
+    contactPhone: string;
+    contactName?: string;
+    bodyText: string;
+  }): Promise<{
+    message: {
+      id: string;
+      contactPhone: string;
+      contactName: string;
+      direction: 'inbound' | 'outbound';
+      bodyText: string;
+      status: 'sent' | 'received' | 'queued_local' | 'failed';
+      deliveryMode: 'live_provider' | 'queued_local' | 'inbound_webhook';
+      providerNote: string | null;
+      externalMessageId: string | null;
+      departmentId: string | null;
+      senderUserId: string | null;
+      senderName: string | null;
+      createdAt: string;
+    };
+    waMeUrl: string | null;
+    whatsappConfigured: boolean;
+  }> {
+    return apiFetch('/api/comms/whatsapp/send', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async fetchWhatsappQuickTemplates(): Promise<{
+    templates: Array<{
+      id: string;
+      ownerUserId: string;
+      name: string;
+      category: 'quote' | 'follow_up' | 'order_update' | 'dispatch' | 'support' | 'general';
+      shortcut: string;
+      body: string;
+      variables: string[];
+      isBuiltIn?: boolean;
+      updatedAt: string;
+    }>;
+    builtInTemplates: Array<{
+      id: string;
+      ownerUserId: string;
+      name: string;
+      category: 'quote' | 'follow_up' | 'order_update' | 'dispatch' | 'support' | 'general';
+      shortcut: string;
+      body: string;
+      variables: string[];
+      isBuiltIn?: boolean;
+      updatedAt: string;
+    }>;
+  }> {
+    return apiFetch('/api/comms/whatsapp/templates', { cache: 'no-store' });
+  },
+  async saveWhatsappQuickTemplate(payload: {
+    id?: string;
+    name: string;
+    category: 'quote' | 'follow_up' | 'order_update' | 'dispatch' | 'support' | 'general';
+    shortcut?: string;
+    body: string;
+  }): Promise<{
+    template: {
+      id: string;
+      ownerUserId: string;
+      name: string;
+      category: 'quote' | 'follow_up' | 'order_update' | 'dispatch' | 'support' | 'general';
+      shortcut: string;
+      body: string;
+      variables: string[];
+      updatedAt: string;
+    };
+  }> {
+    return apiFetch('/api/comms/whatsapp/templates', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  async deleteWhatsappQuickTemplate(id: string): Promise<{ deletedId: string }> {
+    return apiFetch(`/api/comms/whatsapp/templates/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },

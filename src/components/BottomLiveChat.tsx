@@ -10,6 +10,8 @@ import {
 import { ChatMessageRecord, Language } from '../core/types';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import { logCommandFlow } from '../core/commandMonitor';
+import { canSendComms } from '../core/commsHub';
+import { WhatsappTemplatesBar } from './WhatsappTemplatesBar';
 
 interface BottomLiveChatProps {
   data: ErpBootstrapPayload;
@@ -253,6 +255,14 @@ export const BottomLiveChat: React.FC<BottomLiveChatProps> = ({
             onSubmit={handleSend}
             className="px-4 py-2 border-t border-[var(--border-subtle)] bg-[var(--surface-card)] flex items-center gap-2 shrink-0"
           >
+            <WhatsappTemplatesBar
+              language={language}
+              canManage={canSendComms(viewer)}
+              compact
+              onInsertText={(text) =>
+                setInputText((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
+              }
+            />
             <input
               type="text"
               value={inputText}

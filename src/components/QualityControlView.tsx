@@ -31,6 +31,7 @@ import {
   QualityInspectionRecord,
   ThemeMode,
 } from '../core/types';
+import { AnimatedCounter } from './AnimatedCounter';
 import { formatDateDDMMYYYY } from '../core/locale';
 import {
   QC_MAX_COATING_MICRONS,
@@ -391,7 +392,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">First-Pass Yield</div>
           <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-            {summary.firstPassYieldPct}%
+            <AnimatedCounter value={summary.firstPassYieldPct} suffix="%" />
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
             {summary.totalInspections} inspections logged
@@ -401,7 +402,11 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">Avg Coating Thickness</div>
           <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-[var(--brand-interactive)]">
-            {summary.coatingAvgMicrons !== null ? `${summary.coatingAvgMicrons} µm` : 'N/A'}
+            {summary.coatingAvgMicrons !== null ? (
+              <AnimatedCounter value={summary.coatingAvgMicrons} suffix=" µm" />
+            ) : (
+              'N/A'
+            )}
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
             Target {QC_MIN_COATING_MICRONS}–{QC_MAX_COATING_MICRONS} µm ({summary.coatingSpecPassPct}% in spec)
@@ -415,7 +420,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
               summary.openNcrCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
             }`}
           >
-            {summary.openNcrCount}
+            <AnimatedCounter value={summary.openNcrCount} />
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-secondary)]">Requires CAPA containment</div>
         </div>
@@ -423,7 +428,7 @@ export const QualityControlView: React.FC<QualityControlViewProps> = ({
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">CAPA Closed</div>
           <div className="mt-1 text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-            {summary.capaClosedCount}
+            <AnimatedCounter value={summary.capaClosedCount} />
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-secondary)]">Root-cause verified</div>
         </div>

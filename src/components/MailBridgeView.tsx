@@ -10,6 +10,7 @@ import {
   FileText,
   KeyRound,
   Mail,
+  MessageCircle,
   Pencil,
   Plus,
   RefreshCw,
@@ -26,6 +27,8 @@ import {
   X,
 } from 'lucide-react';
 import { Language } from '../core/types';
+import type { CommsProviderStatus } from '../core/commsHub';
+import { EmailInboxComposePanel, WhatsappHubPanel } from './CommsHubPanels';
 import {
   applyTemplateUsageIncrement,
   buildCannedTemplateExportBundle,
@@ -47,10 +50,12 @@ import {
   MAX_TEMPLATE_TAGS,
   normalizeTemplateTags,
   parseAndValidateCannedTemplateImportJson,
+  PREBUILT_EMAIL_TEMPLATES,
   renderTemplatePreviewSegments,
   resolveTemplateColor,
   sanitizePlainSignatureText,
   sanitizeSignatureHtml,
+  selectMissingBuiltInEmailTemplates,
   TemplateSortKey,
   TemplateUsageAction,
 } from '../core/mailBridge';
@@ -64,6 +69,7 @@ import {
 
 interface MailBridgeViewProps {
   language: Language;
+  data?: ErpBootstrapPayload;
   onBootstrapUpdated: (next: ErpBootstrapPayload) => void;
 }
 
@@ -156,8 +162,11 @@ const QUICK_TAG_SUGGESTIONS = ['rfq', 'urgent', 'follow-up', 'vip', 'dispatch', 
 
 export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
   language,
+  data,
   onBootstrapUpdated,
 }) => {
+  const [hubTab, setHubTab] = useState<'mail' | 'whatsapp' | 'setup'>('mail');
+  const [commsStatus, setCommsStatus] = useState<CommsProviderStatus | null>(null);
   const [payload, setPayload] = useState<MailBridgeMePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -211,6 +220,7 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
   const [importRawJson, setImportRawJson] = useState('');
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [importing, setImporting] = useState(false);
+  const [loadingPrebuiltId, setLoadingPrebuiltId] = useState<string | null>(null);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -229,12 +239,14 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const [res, tplRes] = await Promise.all([
+      const [res, tplRes, commsRes] = await Promise.all([
         storageService.fetchMailBridgeMe(),
         storageService.fetchMailBridgeTemplates().catch(() => ({ templates: [] as CannedEmailTemplate[] })),
+        storageService.fetchCommsStatus().catch(() => null),
       ]);
       setPayload(res);
       setTemplates(tplRes.templates || []);
+      if (commsRes) setCommsStatus(commsRes);
       if (res.account) {
         setOfficialEmail(res.account.officialEmail);
         setProvider(res.account.provider);
@@ -252,6 +264,30 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const missingPrebuiltTemplates = useMemo(
+    () => selectMissingBuiltInEmailTemplates(templates),
+    [templates],
+  );
+
+  const handleLoadPrebuiltEmailTemplates = async (templateId?: string) => {
+    setLoadingPrebuiltId(templateId || 'all');
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await storageService.loadPrebuiltMailBridgeTemplates(templateId);
+      setTemplates(res.templates || []);
+      setNotice(
+        res.addedCount > 0
+          ? `Added ${res.addedCount} pre-built quote/follow-up email template${res.addedCount === 1 ? '' : 's'} to your saved library.`
+          : 'All selected pre-built templates are already in your saved library.',
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load pre-built email templates.');
+    } finally {
+      setLoadingPrebuiltId(null);
+    }
+  };
 
   const resetTemplateForm = () => {
     setEditingTemplateId(null);
@@ -695,11 +731,11 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] tracking-tight">
             {language === 'bn'
-              ? 'জিরো-ট্রাস্ট স্টাফ মেইল সেটআপ ও এআই টাস্ক ট্রায়াজ'
-              : 'Zero-Trust Mail Setup & AI Task Triage'}
+              ? 'মেইল ও হোয়াটসঅ্যাপ কমিউনিকেশন হাব'
+              : 'Mail & WhatsApp Communications Hub'}
           </h1>
           <p className="text-sm text-[var(--text-secondary)] max-w-2xl">
-            Connect your official mailbox using OAuth 2.0 or a server-side relay bridge with revocable tokens. Raw email passwords are never requested, transmitted, or stored.
+            Send and receive personal or department shared emails, message clients on WhatsApp, and manage passwordless mailbox setup from one workspace.
           </p>
         </div>
 
@@ -720,13 +756,88 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
             type="button"
             onClick={() => void loadData()}
             className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-canvas)] text-[var(--text-secondary)]"
-            aria-label="Refresh Mail Bridge"
+            aria-label="Refresh Mail and WhatsApp Hub"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
+      {/* Primary Hub Tabs */}
+      <div
+        role="tablist"
+        aria-label="Communications Hub Sections"
+        className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1.5"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={hubTab === 'mail'}
+          onClick={() => setHubTab('mail')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
+            hubTab === 'mail'
+              ? 'bg-[var(--brand-interactive)] text-white shadow-sm'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Mail className="w-4 h-4" aria-hidden="true" />
+          {language === 'bn' ? 'ইমেইল ইনবক্স ও সেন্ড' : 'Send & Inbox'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={hubTab === 'whatsapp'}
+          onClick={() => setHubTab('whatsapp')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
+            hubTab === 'whatsapp'
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <MessageCircle className="w-4 h-4" aria-hidden="true" />
+          {language === 'bn' ? 'হোয়াটসঅ্যাপ হাব' : 'WhatsApp'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={hubTab === 'setup'}
+          onClick={() => setHubTab('setup')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
+            hubTab === 'setup'
+              ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] shadow-sm'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <KeyRound className="w-4 h-4" aria-hidden="true" />
+          {language === 'bn' ? 'সেটআপ, টেমপ্লেট ও টোকেন' : 'Setup & Templates'}
+        </button>
+      </div>
+
+      {hubTab === 'mail' && (
+        <EmailInboxComposePanel
+          language={language}
+          viewer={data?.viewer || null}
+          status={commsStatus}
+          templates={templates}
+          employees={data?.employees || []}
+          leads={data?.leads || []}
+          onRefreshStatus={() => void loadData()}
+        />
+      )}
+
+      {hubTab === 'whatsapp' && (
+        <WhatsappHubPanel
+          language={language}
+          viewer={data?.viewer || null}
+          status={commsStatus}
+          employees={data?.employees || []}
+          leads={data?.leads || []}
+          onRefreshStatus={() => void loadData()}
+        />
+      )}
+
+      {hubTab === 'setup' && (
+      <>
       {error && (
         <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
           {error}
@@ -1137,6 +1248,90 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Import JSON</span>
             </button>
+          </div>
+        </div>
+
+        {/* Pre-Built Professional Outbound Quote & Client Follow-Up Library */}
+        <div
+          data-testid="prebuilt-email-templates-section"
+          className="rounded-2xl border border-indigo-500/25 bg-indigo-500/[0.04] p-4 space-y-3"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-[var(--brand-interactive)]" aria-hidden="true" />
+                <span>
+                  {language === 'bn'
+                    ? 'প্রি-বিল্ট প্রফেশনাল কোট ও ক্লায়েন্ট ফলো-আপ টেমপ্লেট'
+                    : 'Pre-Built Outbound Quote & Client Follow-Up Templates'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                Ready-to-use templates for formal rack quotations, follow-ups, revisions, site surveys, and post-delivery care.
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="load-all-prebuilt-email-btn"
+              disabled={loadingPrebuiltId !== null || missingPrebuiltTemplates.length === 0}
+              onClick={() => void handleLoadPrebuiltEmailTemplates()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--brand-interactive)] text-white text-xs font-semibold hover:opacity-95 disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {loadingPrebuiltId === 'all'
+                  ? 'Loading...'
+                  : missingPrebuiltTemplates.length === 0
+                  ? 'All Added to Vault'
+                  : `Add All (${missingPrebuiltTemplates.length})`}
+              </span>
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {PREBUILT_EMAIL_TEMPLATES.map((tpl) => {
+              const alreadySaved = templates.some(
+                (t) => t.name.trim().toLowerCase() === tpl.name.trim().toLowerCase(),
+              );
+              return (
+                <div
+                  key={tpl.id}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 flex flex-col justify-between gap-2"
+                >
+                  <div className="space-y-1">
+                    <div className="text-xs font-bold text-[var(--text-primary)]">{tpl.name}</div>
+                    <div className="text-[10px] font-mono text-[var(--text-secondary)] truncate">
+                      {tpl.subject}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleQuickReplyInsert(tpl)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--brand-interactive)] cursor-pointer"
+                    >
+                      <CornerUpLeft className="w-3 h-3" aria-hidden="true" />
+                      <span>Use</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenTemplatePreview(tpl)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" aria-hidden="true" />
+                      <span>Preview</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={alreadySaved || loadingPrebuiltId !== null}
+                      onClick={() => void handleLoadPrebuiltEmailTemplates(tpl.id)}
+                      className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/10 border border-emerald-500/30 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 disabled:opacity-50 cursor-pointer"
+                    >
+                      {alreadySaved ? 'Saved' : loadingPrebuiltId === tpl.id ? 'Saving...' : 'Save'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -2296,6 +2491,8 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

@@ -77,6 +77,28 @@ import {
   parseQrPayloadString,
 } from './src/core/qrInventory';
 import {
+  buildSafeWaMeUrl,
+  canAccessEmailMessage,
+  canAccessWhatsappMessage,
+  canSendComms,
+  CommsEmailMessage,
+  CommsWhatsappMessage,
+  DEPARTMENT_MAILBOXES,
+  deriveEmailThreadId,
+  formatWaDigitsDisplay,
+  getAccessibleMailboxes,
+  isValidEmailAddress,
+  MAX_WHATSAPP_TEMPLATES,
+  normalizePhoneToWaDigits,
+  PREBUILT_WHATSAPP_TEMPLATES,
+  sanitizeWhatsappTemplateInput,
+} from './src/core/commsHub';
+import {
+  safeTokenEquals,
+  validateSafeHttpsRelayUrl,
+  verifyMetaWhatsappSignature,
+} from './src/server/commsHubCrypto';
+import {
   buildSignedDraftBriefWebhook,
   createInMemoryNonceStore,
   DraftBriefInput,
@@ -120,9 +142,11 @@ import {
   applyTemplateUsageIncrement,
   maskTokenFingerprint,
   parseAndValidateCannedTemplateImportJson,
+  PREBUILT_EMAIL_TEMPLATES,
   sanitizeCannedTemplateInput,
   sanitizePlainSignatureText,
   sanitizeSignatureHtml,
+  selectMissingBuiltInEmailTemplates,
   toMailBridgeAdminTokenView,
   toMailBridgePublicView,
 } from './src/core/mailBridge';
@@ -367,6 +391,9 @@ function loadOrSeedDb(): ErpDatabaseState {
           'mailBridgeAccounts',
           'mailBridgeDraftTasks',
           'mailBridgeCannedTemplates',
+          'commsEmailMessages',
+          'commsWhatsappMessages',
+          'commsWhatsappTemplates',
           'processedClientEventIds',
         ];
         for (const k of arrayKeys) {
@@ -1459,6 +1486,10 @@ function buildScopedBootstrap(viewer: Employee, activeCompanyId = 'comp-rack', c
       activeCompanyId,
       effectiveConsolidated,
       viewer
+    ).filter((rec) =>
+      caps.canViewAllEmployees
+        ? true
+        : visibleEmployees.some((emp) => emp.id === rec.employeeId)
     ),
     biometricDevices: filterByCompanyScope(
       Array.isArray(db.biometricDevices) && db.biometricDevices.length > 0
@@ -9388,7 +9419,55 @@ async function startServer() {
     const mine = all
       .filter((tpl) => tpl.ownerUserId === viewer.id)
       .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-    res.json({ templates: mine });
+    res.json({ templates: mine, builtInTemplates: PREBUILT_EMAIL_TEMPLATES });
+  });
+
+  app.post('/api/mail-bridge/templates/load-prebuilt', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot modify canned email templates.' });
+      return;
+    }
+    const specificId = String(req.body?.templateId || '').trim() || undefined;
+    const all = Array.isArray(db.mailBridgeCannedTemplates) ? db.mailBridgeCannedTemplates : [];
+    const mine = all.filter((t) => t.ownerUserId === viewer.id);
+    const missing = selectMissingBuiltInEmailTemplates(mine, specificId);
+    const nowIso = new Date().toISOString();
+    let addedCount = 0;
+    const remainingSlots = Math.max(0, MAX_CANNED_TEMPLATES - mine.length);
+    const toAdd = missing.slice(0, remainingSlots).map((tpl) => {
+      addedCount += 1;
+      return {
+        id: `mct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}-${addedCount}`,
+        ownerUserId: viewer.id,
+        name: tpl.name,
+        category: tpl.category,
+        color: tpl.color,
+        tags: [...(tpl.tags || [])],
+        subject: tpl.subject,
+        body: tpl.body,
+        variables: [...tpl.variables],
+        usageCount: 0,
+        quickReplyCount: 0,
+        previewInsertCount: 0,
+        copyCount: 0,
+        lastUsedAt: null,
+        updatedAt: nowIso,
+      };
+    });
+    if (toAdd.length > 0) {
+      db.mailBridgeCannedTemplates = [...toAdd, ...all];
+      saveDb(db);
+    }
+    const updatedMine = (db.mailBridgeCannedTemplates || [])
+      .filter((t) => t.ownerUserId === viewer.id)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    res.json({
+      templates: updatedMine,
+      builtInTemplates: PREBUILT_EMAIL_TEMPLATES,
+      addedCount,
+      skippedCount: missing.length - addedCount,
+    });
   });
 
   app.post('/api/mail-bridge/templates', authMiddleware, (req: AuthedRequest, res) => {
@@ -9630,6 +9709,658 @@ async function startServer() {
     });
     saveDb(db);
     res.json({ token: toMailBridgeAdminTokenView(acc) });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Unified System Email Send/Receive + Meta WhatsApp Cloud API Hub
+  // All private provider secrets remain strictly in server-side process.env.
+  // ---------------------------------------------------------------------------
+  const getBoundPersonalEmail = (userId: string): string | null => {
+    const accounts = Array.isArray(db.mailBridgeAccounts) ? db.mailBridgeAccounts : [];
+    const found = accounts.find((a) => a.userId === userId && a.status === 'active');
+    return found ? found.officialEmail : null;
+  };
+
+  const getCommsProviderEnvStatus = () => {
+    const resendKey = String(process.env.RESEND_API_KEY || '').trim();
+    const relayUrlRaw = String(process.env.EMAIL_RELAY_URL || '').trim();
+    const validRelay = relayUrlRaw ? validateSafeHttpsRelayUrl(relayUrlRaw) : null;
+    const emailProvider: 'resend' | 'relay' | 'none' = resendKey
+      ? 'resend'
+      : validRelay
+        ? 'relay'
+        : 'none';
+    const waToken = String(process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+    const waPhoneId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+    const whatsappConfigured = Boolean(waToken && waPhoneId);
+    return {
+      resendKey,
+      validRelay,
+      relayToken: String(process.env.EMAIL_RELAY_TOKEN || '').trim(),
+      mailFromDefault: String(process.env.MAIL_FROM_DEFAULT || '').trim(),
+      emailProvider,
+      emailConfigured: emailProvider !== 'none',
+      waToken,
+      waPhoneId,
+      whatsappConfigured,
+      whatsappPhoneLabel: whatsappConfigured ? `Cloud API ID ····${waPhoneId.slice(-4)}` : null,
+    };
+  };
+
+  const seedInitialCommsIfEmpty = () => {
+    if (!Array.isArray(db.commsEmailMessages)) db.commsEmailMessages = [];
+    if (!Array.isArray(db.commsWhatsappMessages)) db.commsWhatsappMessages = [];
+    if (db.commsEmailMessages.length === 0) {
+      const now = Date.now();
+      const salesMsg: CommsEmailMessage = {
+        id: 'comms-mail-seed-1',
+        threadId: deriveEmailThreadId('sales@minmaxbd.net', 'procurement@democlient.com', 'Heavy Duty Pallet Rack RFQ'),
+        direction: 'inbound',
+        mailboxEmail: 'sales@minmaxbd.net',
+        departmentId: 'dept-sales',
+        fromEmail: 'procurement@democlient.com',
+        fromName: 'Client Procurement Team',
+        toEmail: 'sales@minmaxbd.net',
+        subject: 'Heavy Duty Pallet Rack RFQ',
+        bodyText: 'Please share a quotation for 24 bays of selective pallet rack (2,500 kg/level, 4 levels) for our Gazipur warehouse.',
+        status: 'received',
+        deliveryMode: 'inbound_webhook',
+        providerNote: 'Sample inbound mailbox message (configure webhook for live inbound email).',
+        externalMessageId: 'seed-mail-001',
+        ownerUserId: null,
+        readByUserIds: [],
+        createdAt: new Date(now - 3600 * 1000 * 4).toISOString(),
+      };
+      const infoMsg: CommsEmailMessage = {
+        id: 'comms-mail-seed-2',
+        threadId: deriveEmailThreadId('info@minmaxbd.net', 'audit@partner.com', 'Annual ISO Compliance Document Check'),
+        direction: 'inbound',
+        mailboxEmail: 'info@minmaxbd.net',
+        departmentId: 'dept-mgmt',
+        fromEmail: 'audit@partner.com',
+        fromName: 'Compliance Desk',
+        toEmail: 'info@minmaxbd.net',
+        subject: 'Annual ISO Compliance Document Check',
+        bodyText: 'Kindly confirm the updated factory load-test certificate schedule for next quarter.',
+        status: 'received',
+        deliveryMode: 'inbound_webhook',
+        providerNote: 'Sample inbound mailbox message (configure webhook for live inbound email).',
+        externalMessageId: 'seed-mail-002',
+        ownerUserId: null,
+        readByUserIds: [],
+        createdAt: new Date(now - 3600 * 1000 * 9).toISOString(),
+      };
+      db.commsEmailMessages.push(salesMsg, infoMsg);
+    }
+  };
+  seedInitialCommsIfEmpty();
+
+  app.get('/api/comms/status', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const env = getCommsProviderEnvStatus();
+    const accessibleMailboxes = getAccessibleMailboxes(viewer, getBoundPersonalEmail(viewer.id));
+    res.json({
+      emailConfigured: env.emailConfigured,
+      emailProvider: env.emailProvider,
+      whatsappConfigured: env.whatsappConfigured,
+      whatsappPhoneLabel: env.whatsappPhoneLabel,
+      accessibleMailboxes,
+    });
+  });
+
+  app.get('/api/comms/email/messages', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const boundEmail = getBoundPersonalEmail(viewer.id);
+    const mailboxFilter = String(req.query.mailbox || '').trim().toLowerCase();
+    const folder = String(req.query.folder || 'all').trim().toLowerCase();
+    const all = Array.isArray(db.commsEmailMessages) ? db.commsEmailMessages : [];
+
+    const filtered = all.filter((msg) => {
+      if (!canAccessEmailMessage(viewer, msg, boundEmail)) return false;
+      if (mailboxFilter && mailboxFilter !== 'all' && msg.mailboxEmail.toLowerCase() !== mailboxFilter) {
+        return false;
+      }
+      if (folder === 'inbox' && msg.direction !== 'inbound') return false;
+      if (folder === 'sent' && msg.direction !== 'outbound') return false;
+      return true;
+    });
+
+    res.json({
+      messages: [...filtered].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      accessibleMailboxes: getAccessibleMailboxes(viewer, boundEmail),
+    });
+  });
+
+  app.post('/api/comms/email/send', authMiddleware, async (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canSendComms(viewer) || ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot send emails.' });
+      return;
+    }
+    if (findForbiddenPasswordKey(req.body)) {
+      res.status(400).json({ error: 'Password fields are strictly forbidden on this endpoint.' });
+      return;
+    }
+
+    const boundEmail = getBoundPersonalEmail(viewer.id);
+    const accessible = getAccessibleMailboxes(viewer, boundEmail);
+    const fromMailbox = String(req.body?.fromMailbox || accessible[0]?.email || '').trim().toLowerCase();
+    const toEmail = String(req.body?.toEmail || '').trim().toLowerCase();
+    const subject = String(req.body?.subject || '').trim().slice(0, 200);
+    const bodyText = String(req.body?.bodyText || '').trim().slice(0, 5000);
+    const requestedThreadId = String(req.body?.threadId || '').trim().slice(0, 140);
+
+    const selectedMailbox = accessible.find((m) => m.email === fromMailbox);
+    if (!selectedMailbox) {
+      res.status(403).json({ error: 'You do not have permission to send from this mailbox.' });
+      return;
+    }
+    if (!isValidEmailAddress(toEmail)) {
+      res.status(400).json({ error: 'Enter a valid recipient email address.' });
+      return;
+    }
+    if (!subject || !bodyText) {
+      res.status(400).json({ error: 'Both subject and message body are required.' });
+      return;
+    }
+
+    const env = getCommsProviderEnvStatus();
+    const nowIso = new Date().toISOString();
+    const threadId = requestedThreadId || deriveEmailThreadId(fromMailbox, toEmail, subject);
+    let status: CommsEmailMessage['status'] = 'queued_local';
+    let deliveryMode: CommsEmailMessage['deliveryMode'] = 'queued_local';
+    let providerNote: string | null = 'No server email provider configured yet (set RESEND_API_KEY or EMAIL_RELAY_URL). Message saved locally — use Open in Mail App to send externally.';
+    let externalMessageId: string | null = null;
+
+    if (env.emailProvider === 'resend') {
+      try {
+        const senderAddress = env.mailFromDefault && isValidEmailAddress(env.mailFromDefault)
+          ? env.mailFromDefault
+          : fromMailbox;
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${env.resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: `${viewer.nameEn} <${senderAddress}>`,
+            reply_to: fromMailbox,
+            to: [toEmail],
+            subject,
+            text: bodyText,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (response.ok) {
+          const data = (await response.json().catch(() => ({}))) as { id?: string };
+          status = 'sent';
+          deliveryMode = 'live_provider';
+          providerNote = 'Delivered via Resend API.';
+          externalMessageId = data.id || null;
+        } else {
+          const errText = (await response.text().catch(() => '')).slice(0, 200);
+          status = 'failed';
+          deliveryMode = 'live_provider';
+          providerNote = `Resend API rejected request (HTTP ${response.status})${errText ? `: ${errText}` : ''}`;
+        }
+      } catch (err: any) {
+        status = 'failed';
+        deliveryMode = 'live_provider';
+        providerNote = `Email provider connection failed: ${String(err?.message || 'timeout').slice(0, 120)}`;
+      }
+    } else if (env.emailProvider === 'relay' && env.validRelay) {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (env.relayToken) headers.Authorization = `Bearer ${env.relayToken}`;
+        const response = await fetch(env.validRelay.toString(), {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            from: fromMailbox,
+            fromName: viewer.nameEn,
+            to: toEmail,
+            subject,
+            text: bodyText,
+            threadId,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (response.ok) {
+          const data = (await response.json().catch(() => ({}))) as { id?: string; messageId?: string };
+          status = 'sent';
+          deliveryMode = 'live_provider';
+          providerNote = 'Delivered via configured HTTPS Email Relay.';
+          externalMessageId = data.id || data.messageId || null;
+        } else {
+          status = 'failed';
+          deliveryMode = 'live_provider';
+          providerNote = `HTTPS Relay returned HTTP ${response.status}.`;
+        }
+      } catch (err: any) {
+        status = 'failed';
+        deliveryMode = 'live_provider';
+        providerNote = `HTTPS Relay connection failed: ${String(err?.message || 'timeout').slice(0, 120)}`;
+      }
+    }
+
+    const message: CommsEmailMessage = {
+      id: `comms-mail-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      threadId,
+      direction: 'outbound',
+      mailboxEmail: fromMailbox,
+      departmentId: selectedMailbox.departmentId,
+      fromEmail: fromMailbox,
+      fromName: viewer.nameEn,
+      toEmail,
+      subject,
+      bodyText,
+      status,
+      deliveryMode,
+      providerNote,
+      externalMessageId,
+      ownerUserId: viewer.id,
+      readByUserIds: [viewer.id],
+      createdAt: nowIso,
+    };
+
+    if (!Array.isArray(db.commsEmailMessages)) db.commsEmailMessages = [];
+    db.commsEmailMessages.unshift(message);
+    if (db.commsEmailMessages.length > 500) {
+      db.commsEmailMessages = db.commsEmailMessages.slice(0, 500);
+    }
+
+    pushModuleCommandMonitorLog({
+      module: 'Zero-Trust Mail Bridge',
+      command: `Outbound Email (${fromMailbox} -> ${toEmail}) · ${status}`,
+      referenceNo: message.id,
+      actor: viewer,
+      routedTo: deliveryMode === 'live_provider' ? env.emailProvider : 'Local Queue',
+      actionTaken: subject,
+      nextUser: toEmail,
+      status: status === 'failed' ? 'Rejected' : 'Approved',
+      reason: providerNote || 'Outbound email processed',
+    });
+    saveDb(db);
+    res.status(status === 'failed' ? 502 : 201).json({
+      message,
+      emailConfigured: env.emailConfigured,
+      emailProvider: env.emailProvider,
+    });
+  });
+
+  app.patch('/api/comms/email/messages/:id/read', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const msgId = String(req.params.id || '').trim();
+    const list = Array.isArray(db.commsEmailMessages) ? db.commsEmailMessages : [];
+    const target = list.find((m) => m.id === msgId);
+    if (!target || !canAccessEmailMessage(viewer, target, getBoundPersonalEmail(viewer.id))) {
+      res.status(404).json({ error: 'Email message not found or access denied.' });
+      return;
+    }
+    if (!target.readByUserIds.includes(viewer.id)) {
+      target.readByUserIds.push(viewer.id);
+      saveDb(db);
+    }
+    res.json({ message: target });
+  });
+
+  app.post('/api/comms/email/inbound', async (req: Request, res: Response) => {
+    if (!checkRateLimit(`wh-comms-email:${req.ip || 'unknown'}`, 60)) {
+      res.status(429).json({ accepted: false, error: 'Rate limit exceeded.' });
+      return;
+    }
+    try {
+      const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body || {});
+      const headers = {
+        'x-ag-signature': String(req.header('x-ag-signature') || ''),
+        'x-ag-timestamp': String(req.header('x-ag-timestamp') || ''),
+        'x-ag-nonce': String(req.header('x-ag-nonce') || ''),
+        'x-ag-event-id': String(req.header('x-ag-event-id') || ''),
+        'x-ag-correlation-id': String(req.header('x-ag-correlation-id') || ''),
+      };
+      const verification = await verifyAntigravityWebhook(rawBody, headers, emailKeyPair, antigravityNonceStore);
+      if (!verification.valid) {
+        res.status(verification.code === 'REPLAY_DETECTED' ? 409 : 401).json({
+          accepted: false,
+          code: verification.code,
+          reason: verification.reason,
+        });
+        return;
+      }
+      if (findForbiddenPasswordKey(req.body)) {
+        res.status(400).json({ accepted: false, error: 'Payload contains forbidden password field.' });
+        return;
+      }
+      const toEmail = String(req.body?.to || '').trim().toLowerCase();
+      const fromEmail = String(req.body?.from || '').trim().toLowerCase();
+      const fromName = String(req.body?.fromName || fromEmail.split('@')[0] || 'External Sender').trim().slice(0, 120);
+      const subject = String(req.body?.subject || '(No Subject)').trim().slice(0, 200);
+      const bodyText = String(req.body?.body || req.body?.text || '').trim().slice(0, 5000);
+      const extId = headers['x-ag-event-id'] || String(req.body?.messageId || '').trim() || null;
+
+      if (!isValidEmailAddress(toEmail) || !isValidEmailAddress(fromEmail)) {
+        res.status(400).json({ accepted: false, error: 'Valid from and to email addresses are required.' });
+        return;
+      }
+      if (!Array.isArray(db.commsEmailMessages)) db.commsEmailMessages = [];
+      if (extId && db.commsEmailMessages.some((m) => m.externalMessageId === extId)) {
+        res.status(200).json({ accepted: true, duplicate: true });
+        return;
+      }
+
+      const deptMailbox = DEPARTMENT_MAILBOXES.find((d) => d.email === toEmail);
+      const mailBridgeOwner = (db.mailBridgeAccounts || []).find((a) => a.officialEmail === toEmail && a.status === 'active');
+      const empOwner = db.employees.find((e) => e.email.toLowerCase() === toEmail);
+
+      const message: CommsEmailMessage = {
+        id: `comms-mail-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        threadId: deriveEmailThreadId(toEmail, fromEmail, subject),
+        direction: 'inbound',
+        mailboxEmail: toEmail,
+        departmentId: deptMailbox?.departmentId || mailBridgeOwner?.departmentId || empOwner?.departmentId || null,
+        fromEmail,
+        fromName,
+        toEmail,
+        subject,
+        bodyText,
+        status: 'received',
+        deliveryMode: 'inbound_webhook',
+        providerNote: 'Verified inbound email webhook.',
+        externalMessageId: extId,
+        ownerUserId: mailBridgeOwner?.userId || empOwner?.id || null,
+        readByUserIds: [],
+        createdAt: new Date().toISOString(),
+      };
+      db.commsEmailMessages.unshift(message);
+      saveDb(db);
+      res.status(201).json({ accepted: true, messageId: message.id });
+    } catch {
+      res.status(500).json({ accepted: false, error: 'Failed to process inbound email.' });
+    }
+  });
+
+  app.get('/api/comms/whatsapp/messages', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const phoneFilter = normalizePhoneToWaDigits(String(req.query.contactPhone || ''));
+    const all = Array.isArray(db.commsWhatsappMessages) ? db.commsWhatsappMessages : [];
+    const filtered = all.filter((msg) => {
+      if (!canAccessWhatsappMessage(viewer, msg)) return false;
+      if (phoneFilter && normalizePhoneToWaDigits(msg.contactPhone) !== phoneFilter) return false;
+      return true;
+    });
+    res.json({
+      messages: [...filtered].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    });
+  });
+
+  app.post('/api/comms/whatsapp/send', authMiddleware, async (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canSendComms(viewer) || ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot send WhatsApp messages.' });
+      return;
+    }
+    const contactDigits = normalizePhoneToWaDigits(String(req.body?.contactPhone || ''));
+    const contactName = String(req.body?.contactName || '').trim().slice(0, 120);
+    const bodyText = String(req.body?.bodyText || '').trim().slice(0, 2000);
+
+    if (!contactDigits) {
+      res.status(400).json({ error: 'Enter a valid mobile number (e.g. 01711-000000 or +8801711000000).' });
+      return;
+    }
+    if (!bodyText) {
+      res.status(400).json({ error: 'Enter a message before sending.' });
+      return;
+    }
+
+    const env = getCommsProviderEnvStatus();
+    let status: CommsWhatsappMessage['status'] = 'queued_local';
+    let deliveryMode: CommsWhatsappMessage['deliveryMode'] = 'queued_local';
+    let providerNote: string | null = 'Meta WhatsApp Cloud API not configured yet (set WHATSAPP_ACCESS_TOKEN & WHATSAPP_PHONE_NUMBER_ID). Message saved locally — click Open in WhatsApp to send instantly.';
+    let externalMessageId: string | null = null;
+
+    if (env.whatsappConfigured) {
+      try {
+        const endpoint = `https://graph.facebook.com/v21.0/${encodeURIComponent(env.waPhoneId)}/messages`;
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${env.waToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: contactDigits,
+            type: 'text',
+            text: { body: bodyText },
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (response.ok) {
+          const data = (await response.json().catch(() => ({}))) as {
+            messages?: Array<{ id?: string }>;
+          };
+          status = 'sent';
+          deliveryMode = 'live_provider';
+          providerNote = 'Sent via Meta WhatsApp Business Cloud API.';
+          externalMessageId = data.messages?.[0]?.id || null;
+        } else {
+          const errText = (await response.text().catch(() => '')).slice(0, 200);
+          status = 'failed';
+          deliveryMode = 'live_provider';
+          providerNote = `WhatsApp Cloud API returned HTTP ${response.status}${errText ? `: ${errText}` : ''}`;
+        }
+      } catch (err: any) {
+        status = 'failed';
+        deliveryMode = 'live_provider';
+        providerNote = `WhatsApp API connection failed: ${String(err?.message || 'timeout').slice(0, 120)}`;
+      }
+    }
+
+    const message: CommsWhatsappMessage = {
+      id: `comms-wa-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      contactPhone: contactDigits,
+      contactName: contactName || formatWaDigitsDisplay(contactDigits),
+      direction: 'outbound',
+      bodyText,
+      status,
+      deliveryMode,
+      providerNote,
+      externalMessageId,
+      departmentId: viewer.departmentId || null,
+      senderUserId: viewer.id,
+      senderName: viewer.nameEn,
+      createdAt: new Date().toISOString(),
+    };
+
+    if (!Array.isArray(db.commsWhatsappMessages)) db.commsWhatsappMessages = [];
+    db.commsWhatsappMessages.push(message);
+    if (db.commsWhatsappMessages.length > 500) {
+      db.commsWhatsappMessages = db.commsWhatsappMessages.slice(-500);
+    }
+
+    pushModuleCommandMonitorLog({
+      module: 'Zero-Trust Mail Bridge',
+      command: `WhatsApp Outbound (+${contactDigits}) · ${status}`,
+      referenceNo: message.id,
+      actor: viewer,
+      routedTo: env.whatsappConfigured ? 'Meta Cloud API' : 'wa.me Fallback',
+      actionTaken: bodyText.slice(0, 80),
+      nextUser: message.contactName,
+      status: status === 'failed' ? 'Rejected' : 'Approved',
+      reason: providerNote || 'Outbound WhatsApp message processed',
+    });
+    saveDb(db);
+    res.status(status === 'failed' ? 502 : 201).json({
+      message,
+      waMeUrl: buildSafeWaMeUrl(contactDigits, bodyText),
+      whatsappConfigured: env.whatsappConfigured,
+    });
+  });
+
+  app.get('/api/comms/whatsapp/webhook', (req: Request, res: Response) => {
+    const mode = String(req.query['hub.mode'] || '');
+    const token = String(req.query['hub.verify_token'] || '');
+    const challenge = String(req.query['hub.challenge'] || '');
+    const expected = String(process.env.WHATSAPP_VERIFY_TOKEN || '').trim();
+    if (!expected || mode !== 'subscribe' || !safeTokenEquals(token, expected)) {
+      res.status(403).send('Verification failed');
+      return;
+    }
+    res.status(200).type('text/plain').send(challenge);
+  });
+
+  app.post('/api/comms/whatsapp/webhook', (req: Request, res: Response) => {
+    if (!checkRateLimit(`wh-wa:${req.ip || 'unknown'}`, 120)) {
+      res.status(429).json({ error: 'Rate limit exceeded.' });
+      return;
+    }
+    const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body || {});
+    const check = verifyMetaWhatsappSignature(rawBody, req.header('x-hub-signature-256'), [
+      process.env.WHATSAPP_APP_SECRET,
+      process.env.WHATSAPP_APP_SECRET_PREV,
+    ]);
+    if (!check.valid) {
+      res.status(401).json({ accepted: false, reason: check.reason });
+      return;
+    }
+
+    if (!Array.isArray(db.commsWhatsappMessages)) db.commsWhatsappMessages = [];
+    const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
+    let storedCount = 0;
+
+    for (const entry of entries) {
+      const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+      for (const change of changes) {
+        const value = change?.value;
+        const contacts = Array.isArray(value?.contacts) ? value.contacts : [];
+        const messages = Array.isArray(value?.messages) ? value.messages : [];
+        for (const inbound of messages) {
+          const extId = String(inbound?.id || '').trim() || null;
+          if (extId && db.commsWhatsappMessages.some((m) => m.externalMessageId === extId)) {
+            continue;
+          }
+          const fromDigits = normalizePhoneToWaDigits(String(inbound?.from || ''));
+          if (!fromDigits) continue;
+          const contactMatch = contacts.find(
+            (c: any) => normalizePhoneToWaDigits(String(c?.wa_id || '')) === fromDigits,
+          );
+          const contactName = String(contactMatch?.profile?.name || '').trim().slice(0, 120) || formatWaDigitsDisplay(fromDigits);
+          const bodyText =
+            String(inbound?.text?.body || inbound?.button?.text || `[${String(inbound?.type || 'message')} received]`)
+              .trim()
+              .slice(0, 2000);
+          db.commsWhatsappMessages.push({
+            id: `comms-wa-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+            contactPhone: fromDigits,
+            contactName,
+            direction: 'inbound',
+            bodyText,
+            status: 'received',
+            deliveryMode: 'inbound_webhook',
+            providerNote: 'Verified Meta WhatsApp inbound webhook.',
+            externalMessageId: extId,
+            departmentId: 'dept-sales',
+            senderUserId: null,
+            senderName: null,
+            createdAt: new Date().toISOString(),
+          });
+          storedCount += 1;
+        }
+      }
+    }
+
+    if (storedCount > 0) saveDb(db);
+    res.status(200).json({ accepted: true, storedCount });
+  });
+
+  // Saved WhatsApp Business quick-response templates (per-user private + built-ins)
+  app.get('/api/comms/whatsapp/templates', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    const all = Array.isArray(db.commsWhatsappTemplates) ? db.commsWhatsappTemplates : [];
+    const mine = all
+      .filter((tpl) => tpl.ownerUserId === viewer.id)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    res.json({
+      templates: mine,
+      builtInTemplates: PREBUILT_WHATSAPP_TEMPLATES,
+    });
+  });
+
+  app.post('/api/comms/whatsapp/templates', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canSendComms(viewer) || ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot modify WhatsApp templates.' });
+      return;
+    }
+    if (findForbiddenPasswordKey(req.body)) {
+      res.status(400).json({ error: 'Password fields are strictly forbidden in template payloads.' });
+      return;
+    }
+    const checked = sanitizeWhatsappTemplateInput({
+      name: req.body?.name,
+      category: req.body?.category,
+      shortcut: req.body?.shortcut,
+      body: req.body?.body,
+    });
+    if (!checked.ok) {
+      res.status(400).json({ error: checked.error });
+      return;
+    }
+    if (!Array.isArray(db.commsWhatsappTemplates)) db.commsWhatsappTemplates = [];
+    const editId = String(req.body?.id || '').trim();
+    const nowIso = new Date().toISOString();
+
+    if (editId) {
+      const existing = db.commsWhatsappTemplates.find((t) => t.id === editId);
+      if (!existing || existing.ownerUserId !== viewer.id) {
+        res.status(404).json({ error: 'WhatsApp template not found for your account.' });
+        return;
+      }
+      existing.name = checked.data.name;
+      existing.category = checked.data.category;
+      existing.shortcut = checked.data.shortcut;
+      existing.body = checked.data.body;
+      existing.variables = checked.data.variables;
+      existing.updatedAt = nowIso;
+      saveDb(db);
+      res.json({ template: existing });
+      return;
+    }
+
+    const mineCount = db.commsWhatsappTemplates.filter((t) => t.ownerUserId === viewer.id).length;
+    if (mineCount >= MAX_WHATSAPP_TEMPLATES) {
+      res.status(400).json({ error: `Limit reached (${MAX_WHATSAPP_TEMPLATES} WhatsApp templates per user).` });
+      return;
+    }
+    const created = {
+      id: `watpl-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      ownerUserId: viewer.id,
+      ...checked.data,
+      updatedAt: nowIso,
+    };
+    db.commsWhatsappTemplates.unshift(created);
+    saveDb(db);
+    res.status(201).json({ template: created });
+  });
+
+  app.delete('/api/comms/whatsapp/templates/:id', authMiddleware, (req: AuthedRequest, res) => {
+    const viewer = req.viewer!;
+    if (!canSendComms(viewer) || ROLE_MATRIX[viewer.role].isReadOnly) {
+      res.status(403).json({ error: 'Read-only roles cannot delete WhatsApp templates.' });
+      return;
+    }
+    const tplId = String(req.params.id || '').trim();
+    const all = Array.isArray(db.commsWhatsappTemplates) ? db.commsWhatsappTemplates : [];
+    const target = all.find((t) => t.id === tplId);
+    if (!target || target.ownerUserId !== viewer.id) {
+      res.status(404).json({ error: 'WhatsApp template not found for your account.' });
+      return;
+    }
+    db.commsWhatsappTemplates = all.filter((t) => t.id !== tplId);
+    saveDb(db);
+    res.json({ deletedId: tplId });
   });
 
   // Immutable hash-chained audit logging for RDR Policy Engine (Revision #4 lock, MD Override Step-Up, Freeze)

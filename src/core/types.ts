@@ -1189,6 +1189,50 @@ export interface ErpDatabaseState {
     revokeReason?: string | null;
     lastWebhookAt?: string | null;
   }>;
+  commsEmailMessages?: Array<{
+    id: string;
+    threadId: string;
+    direction: 'inbound' | 'outbound';
+    mailboxEmail: string;
+    departmentId: string | null;
+    fromEmail: string;
+    fromName: string;
+    toEmail: string;
+    subject: string;
+    bodyText: string;
+    status: 'sent' | 'received' | 'queued_local' | 'failed';
+    deliveryMode: 'live_provider' | 'queued_local' | 'inbound_webhook';
+    providerNote: string | null;
+    externalMessageId: string | null;
+    ownerUserId: string | null;
+    readByUserIds: string[];
+    createdAt: string;
+  }>;
+  commsWhatsappMessages?: Array<{
+    id: string;
+    contactPhone: string;
+    contactName: string;
+    direction: 'inbound' | 'outbound';
+    bodyText: string;
+    status: 'sent' | 'received' | 'queued_local' | 'failed';
+    deliveryMode: 'live_provider' | 'queued_local' | 'inbound_webhook';
+    providerNote: string | null;
+    externalMessageId: string | null;
+    departmentId: string | null;
+    senderUserId: string | null;
+    senderName: string | null;
+    createdAt: string;
+  }>;
+  commsWhatsappTemplates?: Array<{
+    id: string;
+    ownerUserId: string;
+    name: string;
+    category: 'quote' | 'follow_up' | 'order_update' | 'dispatch' | 'support' | 'general';
+    shortcut: string;
+    body: string;
+    variables: string[];
+    updatedAt: string;
+  }>;
   mailBridgeDraftTasks?: Array<{
     id: string;
     ownerUserId: string;

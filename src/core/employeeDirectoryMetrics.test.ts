@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import {
   classifyDepartmentTier,
@@ -6,6 +8,11 @@ import {
   computeWeeklyAttendanceTrend,
   groupDepartmentsByTier,
 } from './employeeDirectoryMetrics';
+import {
+  canViewCompensation,
+  canViewEmployee,
+  sanitizeEmployeeForViewer,
+} from './rbac';
 
 test('groupDepartmentsByTier groups active divisions by tier, orders operations ENG -> SCM -> PRD -> QC, and excludes obsolete units', () => {
   const departments = [
@@ -79,3 +86,76 @@ test('computeHeadcountGrowthTrend computes cumulative active headcount by joinDa
   assert.equal(trend.points[5].value, 3); // Dec 30: 3 non-exited staff
   assert.equal(trend.delta, 2);
 });
+
+test('RBAC strictly restricts employee visibility and compensation/bank/NID exposure by role', () => {
+  const base = {
+    companyId: 'comp-rack',
+    employeeCode: 'MM-1',
+    nameEn: 'User',
+    nameBn: 'ইউজার',
+    positionTitleEn: 'Title',
+    positionTitleBn: 'পদবি',
+    subDepartmentId: null,
+    supervisorId: 'emp-md',
+    email: 'u@minmaxbd.net',
+    phone: '+880',
+    location: 'Dhaka',
+    joinDate: '2026-01-01',
+    status: 'active' as const,
+    onLeave: false,
+    delegateEmployeeId: null,
+    kpiScore: 90,
+    leaveBalanceDays: 10,
+    salaryBdt: 55000,
+    bankAccountMasked: '****1234',
+    nidMasked: '****9999',
+    showOnWebsite: false,
+    createdAt: '2026-01-01',
+    updatedAt: '2026-01-01',
+    syncStatus: 'synced' as const,
+  };
+  const staff = { ...base, id: 'emp-s1', role: 'STAFF' as const, departmentId: 'dept-prod' };
+  const peer = { ...base, id: 'emp-s2', role: 'STAFF' as const, departmentId: 'dept-prod' };
+  const otherDept = { ...base, id: 'emp-s3', role: 'STAFF' as const, departmentId: 'dept-sales' };
+  const prodHead = { ...base, id: 'emp-h1', role: 'DEPT_HEAD' as const, departmentId: 'dept-prod' };
+  const all = [staff, peer, otherDept, prodHead];
+
+  // STAFF can only view self
+  assert.equal(canViewEmployee(staff, staff, all), true);
+  assert.equal(canViewEmployee(staff, peer, all), false);
+  assert.equal(canViewEmployee(staff, otherDept, all), false);
+
+  // DEPT_HEAD sees own dept, not other dept, and cannot view peers' salary unless HR/Accounts
+  assert.equal(canViewEmployee(prodHead, staff, all), true);
+  assert.equal(canViewEmployee(prodHead, otherDept, all), false);
+  assert.equal(canViewCompensation(prodHead, staff), false);
+  assert.equal(canViewCompensation(prodHead, prodHead), true);
+
+  const sanitizedPeer = sanitizeEmployeeForViewer(prodHead, staff);
+  assert.equal(sanitizedPeer.compensationRedacted, true);
+  assert.equal(sanitizedPeer.salaryBdt, null);
+});
+
+test('Server and Employee Directory enforce scoped attendance, hidden restricted rows, and role-gated drill-down controls', () => {
+  const root = process.cwd();
+  const serverSrc = fs.readFileSync(path.join(root, 'server.ts'), 'utf8');
+  const dirSrc = fs.readFileSync(path.join(root, 'src/components/EmployeeDirectory.tsx'), 'utf8');
+  const modalSrc = fs.readFileSync(path.join(root, 'src/components/EmployeeKpiDrilldownModal.tsx'), 'utf8');
+
+  // Server filters attendanceRecords to visibleEmployees for non-company-wide viewers
+  assert.match(serverSrc, /attendanceRecords:[\s\S]{0,300}visibleEmployees\.some\(\(emp\) => emp\.id === rec\.employeeId\)/);
+
+  // Directory hides compensation rows completely when redacted & gates filters/CSV/buttons
+  assert.match(dirSrc, /!selectedEmp\.compensationRedacted && selectedEmp\.salaryBdt !== null/);
+  assert.match(dirSrc, /canViewAllEmployees \|\| data\.employees\.length > 1/);
+  assert.match(dirSrc, /data\.roleCapabilities\.canExportData/);
+  assert.match(dirSrc, /data-testid="kpi-card-headcount"/);
+  assert.match(dirSrc, /data-testid="kpi-card-departments"/);
+  assert.match(dirSrc, /data-testid="kpi-card-attendance"/);
+
+  // Drill-down modal gates Edit, Export CSV, and Salary column cleanly
+  assert.match(modalSrc, /canExportData &&/);
+  assert.match(modalSrc, /canEditEmployees &&/);
+  assert.match(modalSrc, /canSeeAnyCompensation &&/);
+});
+

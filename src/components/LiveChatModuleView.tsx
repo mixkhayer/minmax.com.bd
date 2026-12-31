@@ -3,6 +3,8 @@ import { ChatMessageRecord, Language } from '../core/types';
 import { SanitizedEmployee } from '../core/rbac';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import { logCommandFlow } from '../core/commandMonitor';
+import { canSendComms } from '../core/commsHub';
+import { WhatsappTemplatesBar } from './WhatsappTemplatesBar';
 import {
   MessageSquare,
   Send,
@@ -289,32 +291,38 @@ export const LiveChatModuleView: React.FC<LiveChatModuleViewProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input Form */}
-      <form
-        onSubmit={handleSend}
-        className="flex items-center gap-2.5 bg-[var(--surface-card)] border border-[var(--border-subtle)] p-2.5 rounded-xl shadow-sm shrink-0"
-      >
-        <input
-          type="text"
-          value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
-          placeholder={
-            isBn
-              ? `#${channel} চ্যানেলে বার্তা লিখুন...`
-              : `Message #${channel} as ${viewer.nameEn} (${viewer.role})...`
+      {/* Quick-Response Templates & Input Form */}
+      <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] p-2.5 rounded-xl shadow-sm shrink-0 space-y-2">
+        <WhatsappTemplatesBar
+          language={language}
+          canManage={canSendComms(viewer)}
+          onInsertText={(text) =>
+            setInputText((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
           }
-          className="flex-1 bg-transparent border-none px-3 py-1.5 text-[var(--text-primary)] text-sm focus:outline-none placeholder:text-[var(--text-secondary)]"
         />
-        <button
-          type="submit"
-          disabled={loading || !inputText.trim()}
-          aria-label="Send message"
-          className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white px-3.5 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5 text-xs font-semibold"
-        >
-          <Send className="w-4 h-4" />
-          <span className="hidden sm:inline">{isBn ? 'পাঠান' : 'Send'}</span>
-        </button>
-      </form>
+        <form onSubmit={handleSend} className="flex items-center gap-2.5">
+          <input
+            type="text"
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            placeholder={
+              isBn
+                ? `#${channel} চ্যানেলে বার্তা লিখুন...`
+                : `Message #${channel} as ${viewer.nameEn} (${viewer.role})...`
+            }
+            className="flex-1 bg-transparent border-none px-3 py-1.5 text-[var(--text-primary)] text-sm focus:outline-none placeholder:text-[var(--text-secondary)]"
+          />
+          <button
+            type="submit"
+            disabled={loading || !inputText.trim()}
+            aria-label="Send message"
+            className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white px-3.5 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5 text-xs font-semibold"
+          >
+            <Send className="w-4 h-4" />
+            <span className="hidden sm:inline">{isBn ? 'পাঠান' : 'Send'}</span>
+          </button>
+        </form>
+      </div>
 
       {/* Safe Work Profile Modal */}
       {selectedUser && (

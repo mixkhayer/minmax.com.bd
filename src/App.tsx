@@ -1927,7 +1927,11 @@ export default function App() {
             )}
 
             {activeModule === 'mail-bridge' && (
-              <MailBridgeView language={language} onBootstrapUpdated={handleBootstrapUpdated} />
+              <MailBridgeView
+                language={language}
+                data={bootstrap}
+                onBootstrapUpdated={handleBootstrapUpdated}
+              />
             )}
 
             {activeModule === 'design-studio' && (

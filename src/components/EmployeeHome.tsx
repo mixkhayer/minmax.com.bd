@@ -34,6 +34,7 @@ import { DailyScheduleCalendarPanel } from './DailyScheduleCalendarPanel';
 import { ErrorBoundary } from './ErrorBoundary';
 import { logCommandFlow } from '../core/commandMonitor';
 import { OfficeDepartmentHub } from './OfficeDepartmentHub';
+import { useAnimatedNumber } from './AnimatedCounter';
 import {
   clearOfflineVault,
   enqueueMutation,
@@ -55,46 +56,7 @@ interface EmployeeHomeProps {
   onOpenNewRequest: () => void;
 }
 
-function useCountUp(target: number, durationMs = 760): number {
-  const safeTarget = Number.isFinite(target) ? target : 0;
-  const [display, setDisplay] = useState<number>(() => {
-    if (typeof window === 'undefined') return safeTarget;
-    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? safeTarget : 0;
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined') {
-      setDisplay(safeTarget);
-      return;
-    }
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      setDisplay(safeTarget);
-      return;
-    }
-    let rafId = 0;
-    const startVal = display === safeTarget ? 0 : display;
-    const startTime = performance.now();
-
-    const step = (now: number) => {
-      const progress = Math.min(1, (now - startTime) / durationMs);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const next = startVal + (safeTarget - startVal) * eased;
-      setDisplay(next);
-      if (progress < 1) {
-        rafId = window.requestAnimationFrame(step);
-      } else {
-        setDisplay(safeTarget);
-      }
-    };
-
-    rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
-    // Intentionally depend on safeTarget and durationMs only to animate toward new values smoothly
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [safeTarget, durationMs]);
-
-  return display;
-}
+const useCountUp = useAnimatedNumber;
 
 const AnimatedMoney: React.FC<{ amountBdt: number; currency: CurrencyCode }> = ({
   amountBdt,

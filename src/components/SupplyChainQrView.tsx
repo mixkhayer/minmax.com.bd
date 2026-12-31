@@ -23,6 +23,7 @@ import { formatDateDDMMYYYY } from '../core/locale';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import { QrCodeDisplay, QrLabelModal, QrScannerModal } from './QrCodeTools';
 import { SupplierReliabilityPanel } from './SupplierReliabilityPanel';
+import { AnimatedCounter } from './AnimatedCounter';
 
 interface SupplyChainQrViewProps {
   data: ErpBootstrapPayload;
@@ -270,12 +271,14 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Tracked Rack SKUs</div>
-          <div className="text-2xl font-mono font-bold tabular-nums mt-1">{components.length}</div>
+          <div className="text-2xl font-mono font-bold tabular-nums mt-1">
+            <AnimatedCounter value={components.length} />
+          </div>
         </div>
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">Total Physical Stock</div>
           <div className="text-2xl font-mono font-bold tabular-nums text-[var(--brand-interactive)] mt-1">
-            {totalUnits.toLocaleString()}
+            <AnimatedCounter value={totalUnits} />
           </div>
         </div>
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
@@ -285,7 +288,7 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
           </div>
           <div className="flex items-end justify-between gap-2 mt-1">
             <div className="text-2xl font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
-              {lowStockCount}
+              <AnimatedCounter value={lowStockCount} />
             </div>
             {lowStockCount > 0 && onNavigate && (
               <button
@@ -301,7 +304,7 @@ export const SupplyChainQrView: React.FC<SupplyChainQrViewProps> = ({
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-[var(--text-secondary)]">QR Scan Updates</div>
           <div className="text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
-            {scanEvents.length}
+            <AnimatedCounter value={scanEvents.length} />
           </div>
         </div>
       </div>

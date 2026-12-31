@@ -16,10 +16,12 @@ import {
   isValidOfficialEmail,
   normalizeTemplateTags,
   parseAndValidateCannedTemplateImportJson,
+  PREBUILT_EMAIL_TEMPLATES,
   renderTemplatePreviewSegments,
   resolveTemplateColor,
   sanitizeCannedTemplateInput,
   sanitizeSignatureHtml,
+  selectMissingBuiltInEmailTemplates,
   toMailBridgeAdminTokenView,
 } from './mailBridge.ts';
 
@@ -333,4 +335,26 @@ test('custom tags, color-coded filtering, stats, and JSON export/import preserve
     assert.equal(parsed.valid[1].color, 'rose');
     assert.deepEqual(parsed.valid[1].tags, ['vip', 'urgent']);
   }
+});
+
+test('pre-built professional quote and follow-up email templates validate cleanly without duplicates', () => {
+  assert.ok(PREBUILT_EMAIL_TEMPLATES.length >= 6);
+  const seenNames = new Set<string>();
+  for (const tpl of PREBUILT_EMAIL_TEMPLATES) {
+    const lower = tpl.name.trim().toLowerCase();
+    assert.equal(seenNames.has(lower), false, `Duplicate pre-built template name: ${tpl.name}`);
+    seenNames.add(lower);
+    const checked = sanitizeCannedTemplateInput({
+      name: tpl.name,
+      category: tpl.category,
+      color: tpl.color,
+      tags: tpl.tags,
+      subject: tpl.subject,
+      body: tpl.body,
+    });
+    assert.equal(checked.ok, true, `Invalid pre-built email template: ${tpl.name}`);
+  }
+  const missing = selectMissingBuiltInEmailTemplates([{ name: PREBUILT_EMAIL_TEMPLATES[0].name }]);
+  assert.equal(missing.length, PREBUILT_EMAIL_TEMPLATES.length - 1);
+  assert.equal(selectMissingBuiltInEmailTemplates(PREBUILT_EMAIL_TEMPLATES).length, 0);
 });

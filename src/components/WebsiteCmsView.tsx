@@ -28,6 +28,7 @@ import {
   ProductItem,
   SiteSettings,
 } from '../core/types';
+import { AnimatedCounter } from './AnimatedCounter';
 import {
   DEFAULT_COMMANDER_PROFILE,
   DEFAULT_FOOTER_CONTROL,
@@ -538,25 +539,26 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
           <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
             <div className="text-[var(--text-secondary)]">Placeholder Specs</div>
             <div className="text-lg font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
-              {health.staleProducts} / {data.products.length}
+              <AnimatedCounter value={health.staleProducts} /> / <AnimatedCounter value={data.products.length} />
             </div>
           </div>
           <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
             <div className="text-[var(--text-secondary)]">Missing Photos</div>
             <div className="text-lg font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
-              {health.missingProductImages}
+              <AnimatedCounter value={health.missingProductImages} />
             </div>
           </div>
           <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
             <div className="text-[var(--text-secondary)]">Live Clients</div>
             <div className="text-lg font-mono font-bold tabular-nums mt-1">
-              {health.publishedClients} live · {health.expiringClientLogos} exp
+              <AnimatedCounter value={health.publishedClients} /> live ·{' '}
+              <AnimatedCounter value={health.expiringClientLogos} /> exp
             </div>
           </div>
           <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
             <div className="text-[var(--text-secondary)]">Brochures Live</div>
             <div className="text-lg font-mono font-bold tabular-nums text-[var(--brand-interactive)] mt-1">
-              {publishedBrochuresCount}
+              <AnimatedCounter value={publishedBrochuresCount} />
             </div>
           </div>
           <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
@@ -566,13 +568,13 @@ export const WebsiteCmsView: React.FC<WebsiteCmsViewProps> = ({ data, onUpdated 
                 openComplaintsCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'
               }`}
             >
-              {openComplaintsCount}
+              <AnimatedCounter value={openComplaintsCount} />
             </div>
           </div>
           <div className="p-3 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)]/50">
             <div className="text-[var(--text-secondary)]">Leads / Actions</div>
             <div className="text-lg font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
-              {health.totalConversions}
+              <AnimatedCounter value={health.totalConversions} />
             </div>
           </div>
         </div>

@@ -2,10 +2,10 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Building2,
+  ChevronRight,
   Download,
   Edit3,
   GitBranch,
-  Lock,
   Plus,
   Search,
   Upload,
@@ -46,6 +46,11 @@ import {
 import { ActionStatusNotice } from './ActionStatusNotice';
 import { UploadProgressModal } from './UploadProgressModal';
 import { MiniSparkline } from './MiniSparkline';
+import { AnimatedCounter } from './AnimatedCounter';
+import {
+  EmployeeKpiDrilldown,
+  EmployeeKpiDrilldownModal,
+} from './EmployeeKpiDrilldownModal';
 
 interface EmployeeDirectoryProps {
   data: ErpBootstrapPayload;
@@ -102,6 +107,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
   const [page, setPage] = useState(1);
   const [selectedEmp, setSelectedEmp] = useState<SanitizedEmployee | null>(null);
+  const [kpiDrilldown, setKpiDrilldown] = useState<EmployeeKpiDrilldown | null>(null);
   const [editingModalOpen, setEditingModalOpen] = useState(false);
   const [editForm, setEditForm] = useState<EmployeeFormState | null>(null);
   const [canEditSalaryField, setCanEditSalaryField] = useState(false);
@@ -166,9 +172,26 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
     return counts;
   }, [data.employees]);
 
+  const canViewAllEmployees = data.roleCapabilities.canViewAllEmployees;
+
+  const canSeeAnyCompensation = useMemo(
+    () => data.employees.some((e) => !e.compensationRedacted && e.salaryBdt !== null),
+    [data.employees]
+  );
+
+  const visibleDeptIds = useMemo(
+    () => new Set(data.employees.map((e) => e.departmentId)),
+    [data.employees]
+  );
+
+  const scopedAssignableDepartments = useMemo(() => {
+    if (canViewAllEmployees) return deptPartition.assignable;
+    return deptPartition.assignable.filter((d) => visibleDeptIds.has(d.id));
+  }, [canViewAllEmployees, deptPartition.assignable, visibleDeptIds]);
+
   const tieredDepartments = useMemo(
-    () => groupDepartmentsByTier(data.departments || [], departmentHeadcounts),
-    [data.departments, departmentHeadcounts]
+    () => groupDepartmentsByTier(scopedAssignableDepartments, departmentHeadcounts),
+    [scopedAssignableDepartments, departmentHeadcounts]
   );
 
   const tierLabelByKey = useMemo(() => {
@@ -208,7 +231,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
       if (emp.status === 'exited') continue;
       deptCounts.set(emp.departmentId, (deptCounts.get(emp.departmentId) || 0) + 1);
     }
-    const breakdown = deptPartition.assignable
+    const breakdown = scopedAssignableDepartments
       .map((dept) => ({
         id: dept.id,
         code: dept.code,
@@ -232,7 +255,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
     const deptSparkPoints = breakdown.map((item) => ({
       label: item.code,
       value: item.count,
-      detail: `${item.name}: ${item.count}`,
+      detail: `${item.code} · ${item.count} staff`,
     }));
 
     return {
@@ -248,7 +271,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
       attendanceTrend,
       deptSparkPoints,
     };
-  }, [filtered, data.employees, data.attendanceRecords, deptPartition.assignable, language]);
+  }, [filtered, data.employees, data.attendanceRecords, scopedAssignableDepartments, language]);
 
   const filteredSubDepts = useMemo(() => {
     if (!editForm) return [];
@@ -502,8 +525,8 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
     }
   }
 
-  function exportCsv() {
-    if (filtered.length === 0) return;
+  function exportCsv(rowsToExport: SanitizedEmployee[] = filtered, fileTag?: string) {
+    if (!data.roleCapabilities.canExportData || rowsToExport.length === 0) return;
     const csvEscape = (value: unknown): string => {
       const str = String(value ?? '');
       if (/[",\r\n]/.test(str)) {
@@ -511,6 +534,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
       }
       return str;
     };
+    const includeSalary = rowsToExport.some((e) => !e.compensationRedacted && e.salaryBdt !== null);
     const headers = [
       'Code',
       'Name',
@@ -521,9 +545,9 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
       'Position',
       'Location',
       'Status',
-      'SalaryBDT',
+      ...(includeSalary ? ['SalaryBDT'] : []),
     ];
-    const rows = filtered.map((e) => [
+    const rows = rowsToExport.map((e) => [
       csvEscape(e.employeeCode),
       csvEscape(e.nameEn),
       csvEscape(e.email),
@@ -533,15 +557,17 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
       csvEscape(e.positionTitleEn),
       csvEscape(e.location),
       csvEscape(e.status),
-      csvEscape(e.salaryBdt === null ? 'RESTRICTED' : String(e.salaryBdt)),
+      ...(includeSalary
+        ? [csvEscape(!e.compensationRedacted && e.salaryBdt !== null ? String(e.salaryBdt) : '')]
+        : []),
     ]);
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const filterTag = effectiveDeptFilter === 'ALL' ? 'all-active' : effectiveDeptFilter;
-    a.download = `minmax-employees-${filterTag}.csv`;
+    const resolvedTag = fileTag || (effectiveDeptFilter === 'ALL' ? 'all-active' : effectiveDeptFilter);
+    a.download = `minmax-employees-${resolvedTag}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -554,10 +580,26 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
             {copy.modules.employees}
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Scope active: showing{' '}
-            <span className="font-mono font-semibold text-[var(--text-primary)]">{data.employees.length}</span> of{' '}
-            <span className="font-mono">{data.orgNodes.length}</span> company employees based on your role (
-            {copy.roles[data.viewer.role]}).
+            {canViewAllEmployees ? (
+              <>
+                Scope active: showing{' '}
+                <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+                  {data.employees.length}
+                </span>{' '}
+                of{' '}
+                <span className="font-mono tabular-nums">{data.orgNodes.length}</span> company employees based on your role (
+                {copy.roles[data.viewer.role]}).
+              </>
+            ) : (
+              <>
+                Authorized scope:{' '}
+                <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+                  {data.employees.length}
+                </span>{' '}
+                {data.employees.length === 1 ? 'record' : 'records'} visible for your role (
+                {copy.roles[data.viewer.role]}).
+              </>
+            )}
           </p>
         </div>
 
@@ -578,7 +620,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               type="button"
               data-testid="export-filtered-csv-btn"
               disabled={filtered.length === 0}
-              onClick={exportCsv}
+              onClick={() => exportCsv()}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-elevated)] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -592,13 +634,25 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
         </div>
       </div>
 
-      {/* Summary KPI Cards */}
+      {/* Summary KPI Cards (Click-through Drill-Down Modals, strictly scoped to viewer role) */}
       <div
         data-testid="employee-directory-kpis"
         className="grid grid-cols-1 md:grid-cols-3 gap-4"
       >
         {/* Total Active Employees */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 flex flex-col justify-between gap-3">
+        <div
+          role="button"
+          tabIndex={0}
+          data-testid="kpi-card-headcount"
+          onClick={() => setKpiDrilldown({ kind: 'employees', filter: 'active' })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setKpiDrilldown({ kind: 'employees', filter: 'active' });
+            }
+          }}
+          className="group cursor-pointer rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 flex flex-col justify-between gap-3 transition-colors hover:border-[var(--brand-bright)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-bright)]"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--text-secondary)]">
               {language === 'bn' ? 'মোট সক্রিয় কর্মী' : 'Total Active Employees'}
@@ -611,7 +665,7 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                 data-testid="kpi-active-employees"
                 className="text-3xl font-display font-bold tracking-tight font-mono tabular-nums text-[var(--text-primary)]"
               >
-                {directoryKpis.totalActive}
+                <AnimatedCounter value={directoryKpis.totalActive} />
               </span>
               <div className="text-[11px] font-mono tabular-nums text-[var(--text-secondary)]">
                 {language === 'bn'
@@ -640,19 +694,37 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               </span>
             </div>
           </div>
-          <div className="text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
-            {directoryKpis.onLeave > 0
-              ? language === 'bn'
-                ? `ছুটিতে: ${directoryKpis.onLeave} জন`
-                : `${directoryKpis.onLeave} currently on leave`
-              : language === 'bn'
-                ? `ফিল্টারকৃত: ${filtered.length} জন`
-                : `${filtered.length} matching current filter`}
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
+            <span>
+              {directoryKpis.onLeave > 0
+                ? language === 'bn'
+                  ? `ছুটিতে: ${directoryKpis.onLeave} জন`
+                  : `${directoryKpis.onLeave} currently on leave`
+                : language === 'bn'
+                  ? `ফিল্টারকৃত: ${filtered.length} জন`
+                  : `${filtered.length} matching current filter`}
+            </span>
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-sans font-semibold text-[var(--brand-interactive)] opacity-80 group-hover:opacity-100">
+              <span>{language === 'bn' ? 'বিস্তারিত' : 'Inspect list'}</span>
+              <ChevronRight className="w-3 h-3" aria-hidden="true" />
+            </span>
           </div>
         </div>
 
         {/* Department Breakdown */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-2.5">
+        <div
+          role="button"
+          tabIndex={0}
+          data-testid="kpi-card-departments"
+          onClick={() => setKpiDrilldown({ kind: 'departments' })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setKpiDrilldown({ kind: 'departments' });
+            }
+          }}
+          className="group cursor-pointer rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 space-y-2.5 transition-colors hover:border-[var(--brand-bright)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-bright)]"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--text-secondary)]">
               {language === 'bn' ? 'বিভাগীয় বণ্টন' : 'Department Breakdown'}
@@ -676,16 +748,25 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
               <Building2 className="w-4 h-4 text-[var(--brand-bright)] shrink-0" aria-hidden="true" />
             </div>
           </div>
-          <div className="space-y-2" data-testid="kpi-dept-breakdown">
+          <div className="space-y-1.5" data-testid="kpi-dept-breakdown">
             {directoryKpis.breakdown.map((item) => (
-              <div key={item.id} className="space-y-1">
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`kpi-dept-row-${item.id}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setKpiDrilldown({ kind: 'department', departmentId: item.id });
+                }}
+                className="w-full text-left space-y-1 rounded-lg px-1.5 py-1 -mx-1.5 transition-colors hover:bg-[var(--surface-elevated)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-bright)]"
+              >
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="truncate text-[var(--text-primary)] font-medium">
                     <span className="font-mono text-[var(--text-secondary)] mr-1">{item.code}</span>
                     {item.name}
                   </span>
                   <span className="font-mono tabular-nums font-semibold text-[var(--text-primary)] shrink-0">
-                    {item.count}
+                    <AnimatedCounter value={item.count} durationMs={520} />
                   </span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-[var(--surface-elevated)] overflow-hidden">
@@ -694,18 +775,30 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                     style={{ width: `${Math.round((item.count / directoryKpis.maxDeptCount) * 100)}%` }}
                   />
                 </div>
-              </div>
+              </button>
             ))}
             {directoryKpis.breakdown.length === 0 && (
               <p className="text-[11px] text-[var(--text-secondary)]">
-                {language === 'bn' ? 'কোনো সক্রিয় বিভাগ নেই।' : 'No active divisions available.'}
+                {language === 'bn' ? 'কোনো অনুমোদিত বিভাগ নেই।' : 'No accessible divisions available.'}
               </p>
             )}
           </div>
         </div>
 
         {/* Attendance Rate */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 flex flex-col justify-between gap-3">
+        <div
+          role="button"
+          tabIndex={0}
+          data-testid="kpi-card-attendance"
+          onClick={() => setKpiDrilldown({ kind: 'attendance' })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setKpiDrilldown({ kind: 'attendance' });
+            }
+          }}
+          className="group cursor-pointer rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 flex flex-col justify-between gap-3 transition-colors hover:border-[var(--brand-bright)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-bright)]"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--text-secondary)]">
               {language === 'bn' ? 'উপস্থিতির হার' : 'Attendance Rate'}
@@ -718,7 +811,11 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                 data-testid="kpi-attendance-rate"
                 className="text-3xl font-display font-bold tracking-tight font-mono tabular-nums text-[var(--text-primary)]"
               >
-                {directoryKpis.attendanceRate === null ? '—' : `${directoryKpis.attendanceRate.toFixed(1)}%`}
+                {directoryKpis.attendanceRate === null ? (
+                  '—'
+                ) : (
+                  <AnimatedCounter value={directoryKpis.attendanceRate} decimals={1} suffix="%" />
+                )}
               </span>
               <div className="text-[11px] font-mono tabular-nums text-[var(--text-secondary)]">
                 {directoryKpis.attendanceTotalLogs > 0
@@ -760,82 +857,90 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                 style={{ width: `${directoryKpis.attendanceRate ?? 0}%` }}
               />
             </div>
-            <p className="text-[11px] text-[var(--text-secondary)]">
-              {directoryKpis.attendanceTotalLogs > 0
-                ? language === 'bn'
-                  ? 'উপস্থিত, বিলম্ব ও আর্লি আউট লগ অন্তর্ভুক্ত'
-                  : 'Includes Present, Late & Early Out biometric logs'
-                : language === 'bn'
-                  ? 'এখনো কোনো বায়োমেট্রিক হাজিরা লগ নেই'
-                  : 'No biometric attendance logs recorded yet'}
-            </p>
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+              <span className="truncate">
+                {directoryKpis.attendanceTotalLogs > 0
+                  ? language === 'bn'
+                    ? 'উপস্থিত, বিলম্ব ও আর্লি আউট লগ'
+                    : 'Present, Late & Early Out logs'
+                  : language === 'bn'
+                    ? 'এখনো হাজিরা লগ নেই'
+                    : 'No attendance logs yet'}
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0 opacity-80 group-hover:opacity-100">
+                <span>{language === 'bn' ? 'লগ দেখুন' : 'View logs'}</span>
+                <ChevronRight className="w-3 h-3" aria-hidden="true" />
+              </span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 print:hidden">
-        <div className="sm:col-span-2 relative">
-          <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-2.5" aria-hidden="true" />
-          <input
-            type="text"
-            aria-label="Search visible employees"
-            value={search}
+      {/* Filters (hidden for single-record self-view roles) */}
+      {(canViewAllEmployees || data.employees.length > 1) && (
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 print:hidden">
+          <div className="sm:col-span-2 relative">
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-2.5" aria-hidden="true" />
+            <input
+              type="text"
+              aria-label="Search visible employees"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search by code, name, title, or email..."
+              className="w-full pl-9 pr-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+            />
+          </div>
+
+          <select
+            data-testid="employee-dept-filter"
+            aria-label="Filter by active division"
+            value={effectiveDeptFilter}
             onChange={(e) => {
-              setSearch(e.target.value);
+              setDeptFilter(e.target.value);
               setPage(1);
             }}
-            placeholder="Search by code, name, title, or email..."
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
-          />
-        </div>
-
-        <select
-          data-testid="employee-dept-filter"
-          aria-label="Filter by active division"
-          value={effectiveDeptFilter}
-          onChange={(e) => {
-            setDeptFilter(e.target.value);
-            setPage(1);
-          }}
-          className="px-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] tabular-nums"
-        >
-          <option value="ALL">
-            {language === 'bn'
-              ? `সকল সক্রিয় বিভাগ (${deptPartition.assignable.length}) · ${data.employees.filter((e) => e.status !== 'exited').length}`
-              : `All Active Divisions (${deptPartition.assignable.length}) · ${data.employees.filter((e) => e.status !== 'exited').length}`}
-          </option>
-          {tieredDepartments.map((group) => (
-            <optgroup
-              key={group.key}
-              label={`${language === 'bn' ? group.labelBn : group.labelEn} · ${group.totalHeadcount}`}
-            >
-              {group.items.map(({ dept, headcount }) => (
-                <option key={dept.id} value={dept.id}>
-                  {`${language === 'bn' ? dept.nameBn : dept.nameEn} (${headcount})`}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-
-        <select
-          aria-label="Filter by role"
-          value={roleFilter}
-          onChange={(e) => {
-            setRoleFilter(e.target.value);
-            setPage(1);
-          }}
-          className="px-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
-        >
-          <option value="ALL">All Roles</option>
-          {(Object.keys(copy.roles) as RoleLevel[]).map((role) => (
-            <option key={role} value={role}>
-              {copy.roles[role]}
+            className="px-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] tabular-nums"
+          >
+            <option value="ALL">
+              {language === 'bn'
+                ? `সকল অনুমোদিত বিভাগ (${scopedAssignableDepartments.length}) · ${data.employees.filter((e) => e.status !== 'exited').length}`
+                : `All Active Divisions (${scopedAssignableDepartments.length}) · ${data.employees.filter((e) => e.status !== 'exited').length}`}
             </option>
-          ))}
-        </select>
-      </div>
+            {tieredDepartments.map((group) => (
+              <optgroup
+                key={group.key}
+                label={`${language === 'bn' ? group.labelBn : group.labelEn} · ${group.totalHeadcount}`}
+              >
+                {group.items.map(({ dept, headcount }) => (
+                  <option key={dept.id} value={dept.id}>
+                    {`${language === 'bn' ? dept.nameBn : dept.nameEn} (${headcount})`}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by role"
+            value={roleFilter}
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-3 py-2 text-sm rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)]"
+          >
+            <option value="ALL">All Roles</option>
+            {(Object.keys(copy.roles) as RoleLevel[]).map((role) => (
+              <option key={role} value={role}>
+                {copy.roles[role]}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Data Grid */}
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
@@ -850,7 +955,9 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                 <th className="py-2.5 px-4 font-semibold">Role</th>
                 <th className="py-2.5 px-4 font-semibold">Location</th>
                 <th className="py-2.5 px-4 font-semibold text-right">KPI</th>
-                <th className="py-2.5 px-4 font-semibold text-right">Compensation</th>
+                {canSeeAnyCompensation && (
+                  <th className="py-2.5 px-4 font-semibold text-right">Compensation</th>
+                )}
                 <th className="py-2.5 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
@@ -920,18 +1027,17 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                       {emp.kpiScore}%
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                      {emp.compensationRedacted || emp.salaryBdt === null ? (
-                        <span className="inline-flex items-center gap-1 text-zinc-400">
-                          <Lock className="w-3 h-3" aria-hidden="true" />
-                          <span>Restricted</span>
-                        </span>
-                      ) : (
-                        <span className="text-[var(--text-primary)]">
-                          {formatMoney(emp.salaryBdt, currency, data.exchangeRates)}
-                        </span>
-                      )}
-                    </td>
+                    {canSeeAnyCompensation && (
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                        {emp.compensationRedacted || emp.salaryBdt === null ? (
+                          <span className="text-[var(--text-secondary)]">—</span>
+                        ) : (
+                          <span className="text-[var(--text-primary)]">
+                            {formatMoney(emp.salaryBdt, currency, data.exchangeRates)}
+                          </span>
+                        )}
+                      </td>
+                    )}
                     <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-2">
                       {canEditEmployees && (
                         <button
@@ -958,7 +1064,10 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
 
               {paged.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-[var(--text-secondary)]">
+                  <td
+                    colSpan={canSeeAnyCompensation ? 9 : 8}
+                    className="py-10 text-center text-[var(--text-secondary)]"
+                  >
                     No employees match the current search or hierarchy filter.
                   </td>
                 </tr>
@@ -1097,22 +1206,24 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
                 <dt className="text-[var(--text-secondary)]">Leave Balance</dt>
                 <dd className="font-mono tabular-nums">{selectedEmp.leaveBalanceDays} days</dd>
               </div>
-              <div className="py-2.5 flex justify-between">
-                <dt className="text-[var(--text-secondary)]">Monthly Salary</dt>
-                <dd className="font-mono tabular-nums">
-                  {selectedEmp.salaryBdt === null
-                    ? '•••• Restricted'
-                    : formatMoney(selectedEmp.salaryBdt, currency, data.exchangeRates)}
-                </dd>
-              </div>
-              <div className="py-2.5 flex justify-between">
-                <dt className="text-[var(--text-secondary)]">Bank Account</dt>
-                <dd className="font-mono tabular-nums">{selectedEmp.bankAccountMasked}</dd>
-              </div>
-              <div className="py-2.5 flex justify-between">
-                <dt className="text-[var(--text-secondary)]">National ID</dt>
-                <dd className="font-mono tabular-nums">{selectedEmp.nidMasked}</dd>
-              </div>
+              {!selectedEmp.compensationRedacted && selectedEmp.salaryBdt !== null && (
+                <>
+                  <div className="py-2.5 flex justify-between" data-testid="drawer-salary-row">
+                    <dt className="text-[var(--text-secondary)]">Monthly Salary</dt>
+                    <dd className="font-mono tabular-nums">
+                      {formatMoney(selectedEmp.salaryBdt, currency, data.exchangeRates)}
+                    </dd>
+                  </div>
+                  <div className="py-2.5 flex justify-between" data-testid="drawer-bank-row">
+                    <dt className="text-[var(--text-secondary)]">Bank Account</dt>
+                    <dd className="font-mono tabular-nums">{selectedEmp.bankAccountMasked}</dd>
+                  </div>
+                  <div className="py-2.5 flex justify-between" data-testid="drawer-nid-row">
+                    <dt className="text-[var(--text-secondary)]">National ID</dt>
+                    <dd className="font-mono tabular-nums">{selectedEmp.nidMasked}</dd>
+                  </div>
+                </>
+              )}
             </dl>
 
             {/* Active-Tier Chain of Command */}
@@ -1565,6 +1676,31 @@ export const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({
         }
         onClose={() => setPhotoModalOpen(false)}
       />
+
+      {kpiDrilldown && (
+        <EmployeeKpiDrilldownModal
+          drilldown={kpiDrilldown}
+          onChangeDrilldown={setKpiDrilldown}
+          onClose={() => setKpiDrilldown(null)}
+          language={language}
+          currency={currency}
+          exchangeRates={data.exchangeRates}
+          employees={data.employees}
+          departments={data.departments}
+          tieredDepartments={tieredDepartments}
+          attendanceRecords={data.attendanceRecords || []}
+          attendanceTrendPoints={directoryKpis.attendanceTrend.points}
+          canEditEmployees={canEditEmployees}
+          canExportData={data.roleCapabilities.canExportData}
+          onInspectEmployee={(emp) => setSelectedEmp(emp)}
+          onEditEmployee={(emp) => openEditModal(emp)}
+          onApplyDepartmentFilter={(departmentId) => {
+            setDeptFilter(departmentId);
+            setPage(1);
+          }}
+          onExportCsv={(rows, tag) => exportCsv(rows, tag)}
+        />
+      )}
     </div>
   );
 };

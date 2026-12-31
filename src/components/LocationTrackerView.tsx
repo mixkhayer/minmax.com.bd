@@ -27,6 +27,7 @@ import {
 import { formatDateTimeDhaka } from '../core/locale';
 import { Language, UserLocationRecord } from '../core/types';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
+import { AnimatedCounter } from './AnimatedCounter';
 
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
 
@@ -240,11 +241,15 @@ export const LocationTrackerView: React.FC<LocationTrackerViewProps> = ({ data, 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">Tracked Employees</div>
-          <div className="text-2xl font-display font-bold mt-1 tabular-nums">{latest.length}</div>
+          <div className="text-2xl font-display font-bold mt-1 tabular-nums">
+            <AnimatedCounter value={latest.length} />
+          </div>
         </div>
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">Total Location Check-Ins</div>
-          <div className="text-2xl font-display font-bold mt-1 tabular-nums">{history.length}</div>
+          <div className="text-2xl font-display font-bold mt-1 tabular-nums">
+            <AnimatedCounter value={history.length} />
+          </div>
         </div>
         <div className="p-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)]">
           <div className="text-xs text-[var(--text-secondary)]">Latest Check-In</div>

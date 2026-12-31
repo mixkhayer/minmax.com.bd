@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  FileSpreadsheet,
   FileText,
   Landmark,
   Lock,
@@ -69,7 +70,14 @@ import {
   validateActionExecutionContext,
 } from '../lib/actionStatus';
 import { ActionStatusNotice } from './ActionStatusNotice';
+import { AnimatedMoneyCounter } from './AnimatedCounter';
 import { generateAndDownloadFinanceLedgerPdf } from '../lib/financePdfExporter';
+import {
+  buildMonthlySalarySheetCsv,
+  canExportCompanySalarySheet,
+  getAuthorizedSalaryEmployees,
+  normalizeSalaryMonth,
+} from '../core/payrollCsv';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 
 interface FinanceModuleViewProps {
@@ -116,8 +124,21 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [pdfGroupBy, setPdfGroupBy] = useState<FinanceCostCenterGroupBy>('cost_center');
+  const [salaryMonth, setSalaryMonth] = useState<string>(() => normalizeSalaryMonth());
   const [actionStatus, setActionStatus] = useState<ActionStatusState>(createIdleStatus());
   const [lastRetryAction, setLastRetryAction] = useState<(() => Promise<void>) | null>(null);
+
+  const authorizedSalaryEmployees = useMemo(
+    () => getAuthorizedSalaryEmployees(data.employees || []),
+    [data.employees]
+  );
+
+  const canExportSalaryCsv = useMemo(
+    () =>
+      canExportCompanySalarySheet(data.viewer, data.roleCapabilities.canExportData) &&
+      authorizedSalaryEmployees.length > 0,
+    [data.viewer, data.roleCapabilities.canExportData, authorizedSalaryEmployees.length]
+  );
 
   // Modals
   const [showEntryModal, setShowEntryModal] = useState(false);
@@ -830,6 +851,68 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
     URL.revokeObjectURL(url);
   }
 
+  function exportSalarySheetCsv() {
+    if (!canExportSalaryCsv) {
+      setActionStatus(
+        createFailedStatus(
+          'Salary sheet export is restricted to MD, Internal Audit, authorized External Auditors, or Accounts/HR Department Heads.',
+          'RBAC_FORBIDDEN',
+          false
+        )
+      );
+      return;
+    }
+
+    try {
+      const companyRecord = data.companies.find((c) => c.id === data.activeCompanyId);
+      const res = buildMonthlySalarySheetCsv({
+        month: salaryMonth,
+        employees: data.employees || [],
+        departments: data.departments || [],
+        attendanceRecords: data.attendanceRecords || [],
+        companyLabel: data.consolidatedMode
+          ? 'MinMax Group (Consolidated)'
+          : companyRecord?.nameEn || data.activeCompanyId,
+      });
+
+      const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      const skippedNote =
+        res.skippedRedactedCount > 0
+          ? ` (${res.skippedRedactedCount} restricted record(s) omitted)`
+          : '';
+      const msg = isBn
+        ? `${res.month} মাসের বেতন শীট ডাউনলোড হয়েছে: ${res.filename} (${res.rowCount} জন · মোট ৳${res.totalGrossSalaryBdt.toLocaleString('en-US')})${skippedNote}`
+        : `Exported ${res.filename} (${res.rowCount} authorized employee${res.rowCount === 1 ? '' : 's'} · Total BDT ${res.totalGrossSalaryBdt.toLocaleString('en-US')})${skippedNote}.`;
+      setActionStatus(createDoneStatus(msg));
+
+      logCommandFlow({
+        companyId: data.activeCompanyId,
+        module: 'Finance & Accounts',
+        command: `Export Monthly Salary Sheet CSV (${res.month})`,
+        initiatedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+        routedTo: 'Payroll CSV Download',
+        approvedBy: `${data.viewer.nameEn} (${data.viewer.role})`,
+        actionTaken: 'Salary Sheet Exported',
+        nextUser: 'Accounts & Payroll',
+        status: 'Approved',
+        progressPct: 100,
+        reason: msg,
+      });
+    } catch (err) {
+      const mapped = mapErrorToActionReason(err, 'Could not export monthly salary sheet CSV.');
+      setActionStatus(createFailedStatus(mapped.reason, mapped.code, false));
+    }
+  }
+
   function exportPdf() {
     if (!dateFilterResult.ok) {
       setActionStatus(
@@ -971,6 +1054,28 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
             </button>
           )}
 
+          {canExportSalaryCsv && (
+            <div className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/5 px-1.5 py-1 shrink-0">
+              <input
+                type="month"
+                aria-label={isBn ? 'বেতন শীটের মাস নির্বাচন করুন' : 'Select salary sheet month'}
+                data-testid="salary-sheet-month-input"
+                value={salaryMonth}
+                onChange={(e) => setSalaryMonth(e.target.value)}
+                className="bg-transparent text-[11px] font-mono text-[var(--text-primary)] px-1 py-0.5 focus:outline-none"
+              />
+              <button
+                type="button"
+                data-testid="export-salary-csv-btn"
+                onClick={exportSalarySheetCsv}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{isBn ? 'বেতন CSV' : 'Export Salary CSV'}</span>
+              </button>
+            </div>
+          )}
+
           {data.roleCapabilities.canExportData && (
             <>
               <button
@@ -1099,7 +1204,11 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
             data-testid="balance-card-bank"
             className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums text-[var(--brand-interactive)]"
           >
-            {formatMoney(accountBalances.bankBalanceBdt, currency, data.exchangeRates)}
+            <AnimatedMoneyCounter
+              amountBdt={accountBalances.bankBalanceBdt}
+              currency={currency}
+              exchangeRates={data.exchangeRates}
+            />
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
             {accounts.filter((a) => a.type === 'bank' && a.active).length} active bank account(s)
@@ -1114,7 +1223,11 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
             data-testid="balance-card-cash"
             className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400"
           >
-            {formatMoney(accountBalances.cashBalanceBdt, currency, data.exchangeRates)}
+            <AnimatedMoneyCounter
+              amountBdt={accountBalances.cashBalanceBdt}
+              currency={currency}
+              exchangeRates={data.exchangeRates}
+            />
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
             {accounts.filter((a) => a.type === 'cash' && a.active).length} active cash account(s)
@@ -1129,7 +1242,11 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
             data-testid="balance-card-petty"
             className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums text-[var(--text-primary)]"
           >
-            {formatMoney(accountBalances.pettyCashBalanceBdt, currency, data.exchangeRates)}
+            <AnimatedMoneyCounter
+              amountBdt={accountBalances.pettyCashBalanceBdt}
+              currency={currency}
+              exchangeRates={data.exchangeRates}
+            />
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
             {accounts.filter((a) => a.type === 'petty_cash' && a.active).length} active petty cash box(es)
@@ -1144,7 +1261,11 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({
             data-testid="balance-card-pending-md"
             className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400"
           >
-            {formatMoney(accountBalances.pendingMdApprovalOutflowBdt, currency, data.exchangeRates)}
+            <AnimatedMoneyCounter
+              amountBdt={accountBalances.pendingMdApprovalOutflowBdt}
+              currency={currency}
+              exchangeRates={data.exchangeRates}
+            />
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
             {accountBalances.pendingMdApprovalCount} payment(s) locked · To collect:{' '}

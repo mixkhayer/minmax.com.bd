@@ -26,6 +26,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
+import { AnimatedCounter } from './AnimatedCounter';
 import {
   PROCUREMENT_MD_APPROVAL_THRESHOLD_BDT,
   buildDefaultVendorRfqFormConfig,
@@ -594,27 +595,48 @@ export const ProcurementStudioView: React.FC<ProcurementStudioViewProps> = ({
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         {[
-          { label: bn ? 'চলমান PR' : 'Open PRs', val: String(kpis.openPrs), tone: 'text-[var(--text-primary)]' },
-          { label: bn ? 'RFQ / বিড' : 'Active RFQs', val: String(kpis.openRfqs), tone: 'text-[var(--brand-interactive)]' },
+          {
+            label: bn ? 'চলমান PR' : 'Open PRs',
+            node: <AnimatedCounter value={kpis.openPrs} />,
+            tone: 'text-[var(--text-primary)]',
+          },
+          {
+            label: bn ? 'RFQ / বিড' : 'Active RFQs',
+            node: <AnimatedCounter value={kpis.openRfqs} />,
+            tone: 'text-[var(--brand-interactive)]',
+          },
           {
             label: bn ? 'MD অনুমোদনের অপেক্ষায়' : 'Pending MD Gate',
-            val: String(kpis.pendingMd),
+            node: <AnimatedCounter value={kpis.pendingMd} />,
             tone: kpis.pendingMd > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400',
           },
-          { label: bn ? 'কমিটেড PO' : 'Committed POs', val: fmtBdt(kpis.totalCommitted), tone: 'text-[var(--text-primary)]' },
+          {
+            label: bn ? 'কমিটেড PO' : 'Committed POs',
+            node: <AnimatedCounter value={kpis.totalCommitted} format={(n) => fmtBdt(Math.round(n))} />,
+            tone: 'text-[var(--text-primary)]',
+          },
           {
             label: bn ? 'বাজার দরের সাশ্রয়' : 'Savings vs Market',
-            val: `${kpis.totalSavings >= 0 ? '+' : ''}${fmtBdt(kpis.totalSavings)}`,
+            node: (
+              <AnimatedCounter
+                value={kpis.totalSavings}
+                format={(n) => `${kpis.totalSavings >= 0 ? '+' : ''}${fmtBdt(Math.round(n))}`}
+              />
+            ),
             tone: kpis.totalSavings >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400',
           },
-          { label: bn ? 'বকেয়া ভেন্ডর বিল' : 'Vendor Payables', val: fmtBdt(kpis.outstandingPayable), tone: 'text-rose-600 dark:text-rose-400' },
+          {
+            label: bn ? 'বকেয়া ভেন্ডর বিল' : 'Vendor Payables',
+            node: <AnimatedCounter value={kpis.outstandingPayable} format={(n) => fmtBdt(Math.round(n))} />,
+            tone: 'text-rose-600 dark:text-rose-400',
+          },
         ].map((k) => (
           <div
             key={k.label}
             className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-3"
           >
             <div className="text-[11px] text-[var(--text-secondary)] truncate">{k.label}</div>
-            <div className={`text-lg font-mono font-bold tabular-nums mt-0.5 ${k.tone}`}>{k.val}</div>
+            <div className={`text-lg font-mono font-bold tabular-nums mt-0.5 ${k.tone}`}>{k.node}</div>
           </div>
         ))}
       </div>
