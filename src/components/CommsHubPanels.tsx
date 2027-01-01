@@ -35,6 +35,7 @@ import {
   CannedEmailTemplate,
   PREBUILT_EMAIL_TEMPLATES,
 } from '../core/mailBridge';
+import { FEATURED_MERGE_TAGS, resolveMergeTags } from '../core/mergeTags';
 import { WhatsappTemplatesBar } from './WhatsappTemplatesBar';
 import { storageService } from '../services/storageService';
 
@@ -113,6 +114,7 @@ export const EmailInboxComposePanel: React.FC<EmailInboxComposePanelProps> = ({
   const [subject, setSubject] = useState('');
   const [bodyText, setBodyText] = useState('');
   const [replyThreadId, setReplyThreadId] = useState<string | undefined>(undefined);
+  const [composeMergeValues, setComposeMergeValues] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
 
   const accessibleMailboxes = status?.accessibleMailboxes || [];
@@ -526,44 +528,61 @@ export const EmailInboxComposePanel: React.FC<EmailInboxComposePanelProps> = ({
                 />
               </div>
 
-              <div>
-                <label htmlFor="comms-tpl-insert" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                  Insert Professional Quote / Follow-Up or Saved Template (Optional)
-                </label>
-                <select
-                  id="comms-tpl-insert"
-                  defaultValue=""
-                  onChange={(e) => {
-                    const selectedId = e.target.value;
-                    const tpl =
-                      templates.find((t) => t.id === selectedId) ||
-                      PREBUILT_EMAIL_TEMPLATES.find((t) => t.id === selectedId);
-                    if (tpl) {
-                      setSubject(tpl.subject);
-                      setBodyText(tpl.body);
-                    }
-                    e.target.value = '';
-                  }}
-                  className="w-full sm:w-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
-                >
-                  <option value="">Select a quote, follow-up, or saved template...</option>
-                  <optgroup label="Pre-Built Quote &amp; Follow-Up">
-                    {PREBUILT_EMAIL_TEMPLATES.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                  {templates.length > 0 && (
-                    <optgroup label="My Saved Templates">
-                      {templates.map((t) => (
+              <div className="rounded-xl border border-sky-500/20 bg-sky-500/[0.04] p-2.5 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                  {FEATURED_MERGE_TAGS.map((tag) => (
+                    <input
+                      key={tag.key}
+                      type="text"
+                      value={composeMergeValues[tag.key] || ''}
+                      onChange={(e) =>
+                        setComposeMergeValues((prev) => ({ ...prev, [tag.key]: e.target.value }))
+                      }
+                      placeholder={`${tag.label} (${tag.token})`}
+                      aria-label={`Inbox compose merge ${tag.label}`}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1 text-[11px] text-[var(--text-primary)]"
+                    />
+                  ))}
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <label htmlFor="comms-tpl-insert" className="sr-only">
+                    Insert Professional Quote / Follow-Up or Saved Template (Optional)
+                  </label>
+                  <select
+                    id="comms-tpl-insert"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const selectedId = e.target.value;
+                      const tpl =
+                        templates.find((t) => t.id === selectedId) ||
+                        PREBUILT_EMAIL_TEMPLATES.find((t) => t.id === selectedId);
+                      if (tpl) {
+                        setSubject(resolveMergeTags(tpl.subject, composeMergeValues));
+                        setBodyText(resolveMergeTags(tpl.body, composeMergeValues));
+                      }
+                      e.target.value = '';
+                    }}
+                    className="w-full sm:w-auto flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="">Select a quote, follow-up, or saved template...</option>
+                    <optgroup label="Pre-Built Quote &amp; Follow-Up">
+                      {PREBUILT_EMAIL_TEMPLATES.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.name}
                         </option>
                       ))}
                     </optgroup>
-                  )}
-                </select>
+                    {templates.length > 0 && (
+                      <optgroup label="My Saved Templates">
+                        {templates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
               </div>
 
               <div className="flex-1 flex flex-col">

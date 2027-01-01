@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   CornerUpLeft,
@@ -59,6 +61,14 @@ import {
   TemplateSortKey,
   TemplateUsageAction,
 } from '../core/mailBridge';
+import {
+  countMergeTagResolution,
+  DYNAMIC_MERGE_TAGS,
+  FEATURED_MERGE_TAGS,
+  insertMergeTagAtCursor,
+  resolveMergeTags,
+} from '../core/mergeTags';
+import { HighlightedMergePreview } from './HighlightedMergePreview';
 import { buildQuickReplyContent, sanitizePlainText } from '../core/offlineAuth';
 import { enqueueMutation, updateMutationStatus } from '../lib/offlineAuthCache';
 import {
@@ -221,6 +231,16 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [importing, setImporting] = useState(false);
   const [loadingPrebuiltId, setLoadingPrebuiltId] = useState<string | null>(null);
+  const [presetGroupFilter, setPresetGroupFilter] = useState<'all' | 'quote' | 'follow_up'>('all');
+  const [selectedPresetId, setSelectedPresetId] = useState<string>('');
+  const [presetMergeValues, setPresetMergeValues] = useState<Record<string, string>>({});
+  const [showPresetCards, setShowPresetCards] = useState(true);
+  const [showMorePresetTags, setShowMorePresetTags] = useState(false);
+  const [insertedPresetId, setInsertedPresetId] = useState<string | null>(null);
+  const [composePulseKey, setComposePulseKey] = useState(0);
+  const [activeComposeField, setActiveComposeField] = useState<'subject' | 'body'>('body');
+  const composeSubjectRef = useRef<HTMLInputElement | null>(null);
+  const composeBodyRef = useRef<HTMLTextAreaElement | null>(null);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -269,6 +289,22 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
     () => selectMissingBuiltInEmailTemplates(templates),
     [templates],
   );
+
+  const filteredPresetOptions = useMemo(() => {
+    const combined = [
+      ...PREBUILT_EMAIL_TEMPLATES.map((t) => ({ ...t, isPresetBuiltIn: true })),
+      ...templates.map((t) => ({ ...t, isPresetBuiltIn: false })),
+    ];
+    if (presetGroupFilter === 'all') return combined;
+    return combined.filter((t) => {
+      const tags = (t.tags || []).map((x) => x.toLowerCase());
+      const haystack = `${t.name} ${t.subject} ${tags.join(' ')}`.toLowerCase();
+      if (presetGroupFilter === 'quote') {
+        return tags.includes('quote') || tags.includes('rfq') || haystack.includes('quot');
+      }
+      return tags.includes('follow-up') || haystack.includes('follow') || haystack.includes('survey') || haystack.includes('check-in');
+    });
+  }, [presetGroupFilter, templates]);
 
   const handleLoadPrebuiltEmailTemplates = async (templateId?: string) => {
     setLoadingPrebuiltId(templateId || 'all');
@@ -596,7 +632,19 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
         ...extractTemplateVariables(`${tpl.subject}\n${tpl.body}`),
       ]),
     );
-    setPreviewVars(buildDefaultTemplatePreviewValues(vars));
+    const defaults = buildDefaultTemplatePreviewValues(vars);
+    const merged: Record<string, string> = { ...defaults };
+    for (const v of vars) {
+      const userVal = presetMergeValues[v]?.trim();
+      if (userVal) {
+        merged[v] = userVal;
+      } else if (v === 'client_company' && presetMergeValues.client_name?.trim()) {
+        merged[v] = presetMergeValues.client_name.trim();
+      } else if (v === 'amount' && presetMergeValues.quote_amount?.trim()) {
+        merged[v] = presetMergeValues.quote_amount.trim();
+      }
+    }
+    setPreviewVars(merged);
     setPreviewIncludeSig(composeIncludeSig);
     setPreviewCopied(false);
     setPreviewTemplate(tpl);
@@ -645,22 +693,93 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
     }
   };
 
-  const handleQuickReplyInsert = (tpl: CannedEmailTemplate) => {
+  const handleQuickReplyInsert = (tpl: CannedEmailTemplate, applyMergeTags = false) => {
+    const rawSubject = applyMergeTags
+      ? resolveMergeTags(tpl.subject, presetMergeValues)
+      : tpl.subject;
+    const rawBody = applyMergeTags
+      ? resolveMergeTags(tpl.body, presetMergeValues)
+      : tpl.body;
     const built = buildQuickReplyContent({
-      templateSubject: tpl.subject,
-      templateBody: tpl.body,
+      templateSubject: rawSubject,
+      templateBody: rawBody,
       includeSignature: composeIncludeSig,
       signatureText: safeSignaturePreviewLines,
     });
     setComposeSubject(built.subject);
     setComposeBody(built.body);
     setComposeSourceName(tpl.name);
+    setSelectedPresetId(tpl.id);
+    setInsertedPresetId(tpl.id);
+    setComposePulseKey((k) => k + 1);
+    window.setTimeout(() => {
+      setInsertedPresetId((prev) => (prev === tpl.id ? null : prev));
+    }, 1200);
     trackTemplateUse(tpl.id, 'quick_reply');
-    setNotice(`Inserted "${tpl.name}" into active compose view.`);
+    setNotice(
+      applyMergeTags
+        ? `Inserted "${tpl.name}" with dynamic merge tags into active compose view.`
+        : `Inserted "${tpl.name}" into active compose view.`,
+    );
     setTimeout(() => {
       composeCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 40);
   };
+
+  const handleInsertTagIntoCompose = (token: string) => {
+    if (activeComposeField === 'subject') {
+      const el = composeSubjectRef.current;
+      const { nextText, nextCursor } = insertMergeTagAtCursor(
+        composeSubject,
+        token,
+        el?.selectionStart,
+        el?.selectionEnd,
+      );
+      setComposeSubject(nextText);
+      requestAnimationFrame(() => {
+        if (composeSubjectRef.current) {
+          composeSubjectRef.current.focus();
+          composeSubjectRef.current.setSelectionRange(nextCursor, nextCursor);
+        }
+      });
+      return;
+    }
+    const el = composeBodyRef.current;
+    const { nextText, nextCursor } = insertMergeTagAtCursor(
+      composeBody,
+      token,
+      el?.selectionStart,
+      el?.selectionEnd,
+    );
+    setComposeBody(nextText);
+    requestAnimationFrame(() => {
+      if (composeBodyRef.current) {
+        composeBodyRef.current.focus();
+        composeBodyRef.current.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const filledPresetTagCount = useMemo(
+    () => Object.values(presetMergeValues).filter((v) => v && v.trim().length > 0).length,
+    [presetMergeValues],
+  );
+
+  const extraPresetTags = useMemo(
+    () =>
+      DYNAMIC_MERGE_TAGS.filter((t) =>
+        ['quote_no', 'quote_amount', 'lead_time', 'site_location', 'sender_name', 'dispatch_date'].includes(t.key),
+      ),
+    [],
+  );
+
+  const composeTagChips = useMemo(
+    () =>
+      DYNAMIC_MERGE_TAGS.filter((t) =>
+        ['client_name', 'project_no', 'rack_capacity', 'quote_no', 'quote_amount', 'lead_time', 'site_location'].includes(t.key),
+      ),
+    [],
+  );
 
   const handleQueueComposeDraft = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1956,8 +2075,11 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
 
       {/* Active Quick-Reply Compose View */}
       <div
+        key={composePulseKey}
         ref={composeCardRef}
-        className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 sm:p-6 space-y-4"
+        className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 sm:p-6 space-y-4 ${
+          composePulseKey > 0 ? 'mm-compose-pulse' : ''
+        }`}
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -1966,7 +2088,7 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
               Active Compose View
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Click Quick Reply on any template above to populate subject and message body. Drafts queue offline automatically if disconnected.
+              Fill dynamic merge tags below, then click any preset card or choose from the dropdown to populate subject &amp; body instantly.
             </p>
           </div>
           {composeSourceName && (
@@ -1976,7 +2098,291 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
           )}
         </div>
 
+        {/* Outbound Quote & Follow-Up Preset Selector with Dynamic Merge Tags */}
+        <div
+          data-testid="compose-preset-selector"
+          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3.5 space-y-3"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-secondary)] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
+              <span>
+                {language === 'bn'
+                  ? 'আউটবাউন্ড কোট ও ফলো-আপ প্রিসেট সিলেক্টর'
+                  : 'Outbound Quote & Follow-Up Preset Selector'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Preset category filter">
+              {([
+                { id: 'all', label: 'All Presets' },
+                { id: 'quote', label: 'Outbound Quotes' },
+                { id: 'follow_up', label: 'Follow-Ups' },
+              ] as const).map((grp) => (
+                <button
+                  key={grp.id}
+                  type="button"
+                  onClick={() => {
+                    setPresetGroupFilter(grp.id);
+                    setSelectedPresetId('');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                    presetGroupFilter === grp.id
+                      ? 'border-[var(--brand-interactive)] bg-[var(--brand-interactive)] text-white'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {grp.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                aria-expanded={showPresetCards}
+                data-testid="toggle-preset-cards-btn"
+                onClick={() => setShowPresetCards((v) => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:border-[var(--brand-interactive)] transition cursor-pointer"
+              >
+                <span>{showPresetCards ? 'Hide Cards' : 'Show Cards'}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${showPresetCards ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+          </div>
+
+          {/* Dynamic Merge Tags Bar */}
+          <div
+            data-testid="mailbridge-merge-tags"
+            className="rounded-xl border border-sky-500/20 bg-sky-500/[0.04] p-3 space-y-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-primary)]">
+                <Tag className="w-3.5 h-3.5 text-[var(--brand-interactive)]" aria-hidden="true" />
+                <span>
+                  {language === 'bn' ? 'ডায়নামিক মার্জ ট্যাগ' : 'Dynamic Merge Tags'}
+                </span>
+                <span className="text-[10px] font-normal text-[var(--text-secondary)]">
+                  (auto-applied on preset insert)
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {filledPresetTagCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPresetMergeValues({})}
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>Clear ({filledPresetTagCount})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-expanded={showMorePresetTags}
+                  onClick={() => setShowMorePresetTags((v) => !v)}
+                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[var(--brand-interactive)] hover:underline cursor-pointer"
+                >
+                  <span>{showMorePresetTags ? 'Fewer tags' : 'More tags'}</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-200 ${showMorePresetTags ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {FEATURED_MERGE_TAGS.map((tag) => (
+                <label key={tag.key} className="block space-y-1">
+                  <span className="flex items-center justify-between text-[10px] font-semibold text-[var(--text-secondary)]">
+                    <span>{language === 'bn' ? tag.labelBn : tag.label}</span>
+                    <code className="font-mono text-[var(--brand-interactive)]">{tag.token}</code>
+                  </span>
+                  <input
+                    type="text"
+                    data-testid={`mailbridge-merge-input-${tag.key}`}
+                    value={presetMergeValues[tag.key] || ''}
+                    onChange={(e) =>
+                      setPresetMergeValues((prev) => ({ ...prev, [tag.key]: e.target.value }))
+                    }
+                    placeholder={tag.placeholder}
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-interactive)] transition"
+                  />
+                </label>
+              ))}
+            </div>
+
+            <div className="mm-preset-accordion" data-open={showMorePresetTags ? 'true' : 'false'}>
+              <div className="mm-preset-accordion-inner">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5">
+                  {extraPresetTags.map((tag) => (
+                    <label key={tag.key} className="block space-y-1">
+                      <span className="flex items-center justify-between text-[10px] font-semibold text-[var(--text-secondary)]">
+                        <span>{language === 'bn' ? tag.labelBn : tag.label}</span>
+                        <code className="font-mono text-[var(--text-secondary)]">{tag.token}</code>
+                      </span>
+                      <input
+                        type="text"
+                        data-testid={`mailbridge-merge-input-${tag.key}`}
+                        value={presetMergeValues[tag.key] || ''}
+                        onChange={(e) =>
+                          setPresetMergeValues((prev) => ({ ...prev, [tag.key]: e.target.value }))
+                        }
+                        placeholder={tag.placeholder}
+                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-interactive)] transition"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <label htmlFor="mailbridge-preset-select" className="sr-only">
+              Select outbound quote or follow-up preset
+            </label>
+            <select
+              id="mailbridge-preset-select"
+              data-testid="mailbridge-preset-select"
+              value={selectedPresetId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setSelectedPresetId(id);
+                const found = filteredPresetOptions.find((t) => t.id === id);
+                if (found) {
+                  handleQuickReplyInsert(found, true);
+                }
+              }}
+              className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-xs font-medium text-[var(--text-primary)]"
+            >
+              <option value="">Choose an outbound quote or follow-up preset...</option>
+              {filteredPresetOptions.some((t) => t.isPresetBuiltIn) && (
+                <optgroup label="Pre-Built Professional Presets">
+                  {filteredPresetOptions
+                    .filter((t) => t.isPresetBuiltIn)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+              {filteredPresetOptions.some((t) => !t.isPresetBuiltIn) && (
+                <optgroup label="My Saved Templates">
+                  {filteredPresetOptions
+                    .filter((t) => !t.isPresetBuiltIn)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+            </select>
+
+            <button
+              type="button"
+              disabled={!selectedPresetId}
+              onClick={() => {
+                const found = filteredPresetOptions.find((t) => t.id === selectedPresetId);
+                if (found) handleOpenTemplatePreview(found);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-interactive)] disabled:opacity-50 cursor-pointer shrink-0 transition"
+            >
+              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Preview &amp; Fill</span>
+            </button>
+          </div>
+
+          {/* Smooth Sliding Instant Click-to-Insert Preset Cards */}
+          <div className="mm-preset-accordion" data-open={showPresetCards ? 'true' : 'false'}>
+            <div className="mm-preset-accordion-inner">
+              <div
+                key={presetGroupFilter}
+                data-testid="mailbridge-preset-cards"
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 pt-1"
+              >
+                {filteredPresetOptions.map((preset, idx) => {
+                  const counts = countMergeTagResolution(
+                    `${preset.subject}\n${preset.body}`,
+                    presetMergeValues,
+                  );
+                  const isSelected = selectedPresetId === preset.id;
+                  const isInserted = insertedPresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`preset-card-${preset.id}`}
+                      onClick={() => handleQuickReplyInsert(preset, true)}
+                      style={{ animationDelay: `${Math.min(idx * 40, 200)}ms` }}
+                      className={`mm-preset-slide-item text-left rounded-xl border p-3 flex flex-col gap-1.5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm cursor-pointer ${
+                        isInserted
+                          ? 'mm-insert-flash bg-emerald-500/[0.06] border-emerald-500/60'
+                          : isSelected
+                          ? 'border-[var(--brand-interactive)] bg-[var(--brand-interactive)]/[0.06]'
+                          : 'border-[var(--border-subtle)] bg-[var(--surface-card)] hover:border-[var(--brand-interactive)]/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 w-full">
+                        <span className="text-xs font-bold text-[var(--text-primary)] leading-snug">
+                          {preset.name}
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] text-[10px] font-mono font-semibold text-[var(--brand-interactive)] shrink-0 tabular-nums">
+                          {isInserted ? (
+                            <>
+                              <Check className="w-2.5 h-2.5 text-emerald-600" aria-hidden="true" />
+                              <span className="text-emerald-700 dark:text-emerald-300">Inserted</span>
+                            </>
+                          ) : (
+                            <span>{counts.total > 0 ? `${counts.resolved}/${counts.total}` : 'Insert'}</span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)] line-clamp-2 leading-relaxed">
+                        <HighlightedMergePreview
+                          text={preset.subject}
+                          values={presetMergeValues}
+                          accent="indigo"
+                        />
+                      </div>
+                      <div className="mt-auto pt-1 flex items-center justify-between gap-2 text-[10px] font-semibold text-[var(--brand-interactive)]">
+                        <span className="text-[var(--text-secondary)] font-normal">
+                          {preset.isPresetBuiltIn ? 'Pre-Built' : 'Saved'}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <CornerUpLeft className="w-3 h-3" aria-hidden="true" />
+                          <span>Click to insert</span>
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
         <form onSubmit={handleQueueComposeDraft} className="space-y-3">
+          {/* Quick Click-to-Insert Merge Tag Chips for Subject / Body */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-secondary)] mr-0.5">
+              Insert Tag into {activeComposeField === 'subject' ? 'Subject' : 'Body'}:
+            </span>
+            {composeTagChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                data-testid={`compose-tag-chip-${chip.key}`}
+                onClick={() => handleInsertTagIntoCompose(chip.token)}
+                className="px-2 py-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] font-mono text-[10px] font-semibold text-[var(--brand-interactive)] hover:border-[var(--brand-interactive)] hover:bg-[var(--brand-interactive)]/10 transition cursor-pointer"
+              >
+                +{chip.token}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)] mb-1">
@@ -1995,8 +2401,10 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
                 Subject
               </label>
               <input
+                ref={composeSubjectRef}
                 type="text"
                 value={composeSubject}
+                onFocus={() => setActiveComposeField('subject')}
                 onChange={(e) => setComposeSubject(e.target.value)}
                 placeholder="Re: Storage Rack Quotation & Delivery Schedule"
                 className="w-full px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-sm text-[var(--text-primary)]"
@@ -2010,8 +2418,10 @@ export const MailBridgeView: React.FC<MailBridgeViewProps> = ({
               Message Body
             </label>
             <textarea
+              ref={composeBodyRef}
               rows={5}
               value={composeBody}
+              onFocus={() => setActiveComposeField('body')}
               onChange={(e) => setComposeBody(e.target.value)}
               placeholder="Select a template using Quick Reply or write your response here…"
               className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-sm text-[var(--text-primary)] font-sans"

@@ -4,11 +4,12 @@ import { SanitizedEmployee } from '../core/rbac';
 import { ErpBootstrapPayload, storageService } from '../services/storageService';
 import { logCommandFlow } from '../core/commandMonitor';
 import { canSendComms } from '../core/commsHub';
-import { WhatsappTemplatesBar } from './WhatsappTemplatesBar';
+import { WhatsappTemplatesSidebar } from './WhatsappTemplatesSidebar';
 import {
   MessageSquare,
   Send,
   Shield,
+  Sparkles,
   Phone,
   Briefcase,
   Building2,
@@ -37,6 +38,17 @@ export const LiveChatModuleView: React.FC<LiveChatModuleViewProps> = ({
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const [selectedUser, setSelectedUser] = useState<SanitizedEmployee | null>(null);
+  const [templatesDrawerOpen, setTemplatesDrawerOpen] = useState(false);
+  const [isComposerGlowing, setIsComposerGlowing] = useState(false);
+  const [lastInsertedName, setLastInsertedName] = useState<string | null>(null);
+  const chatInputRef = useRef<HTMLInputElement>(null);
+  const glowTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (glowTimerRef.current) window.clearTimeout(glowTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     loadMessages();
@@ -206,6 +218,20 @@ export const LiveChatModuleView: React.FC<LiveChatModuleViewProps> = ({
               #{ch}
             </button>
           ))}
+          <button
+            type="button"
+            data-testid="toggle-wa-templates-sidebar-btn"
+            aria-expanded={templatesDrawerOpen}
+            onClick={() => setTemplatesDrawerOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+              templatesDrawerOpen
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{isBn ? 'হোয়াটসঅ্যাপ টেমপ্লেট' : 'WA Templates'}</span>
+          </button>
         </div>
       </div>
 
@@ -221,107 +247,147 @@ export const LiveChatModuleView: React.FC<LiveChatModuleViewProps> = ({
         </div>
       )}
 
-      {/* Message Stream */}
-      <div className="flex-1 bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-4 overflow-y-auto space-y-4 shadow-sm">
-        {visibleMessages.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-[var(--text-secondary)]">
-            <MessageSquare className="w-10 h-10 mb-2 opacity-40" />
-            <p className="text-sm font-medium">
-              {isBn
-                ? `#${channel} চ্যানেলে এখনো কোনো বার্তা নেই।`
-                : `No messages in #${channel} yet. Start the conversation below.`}
-            </p>
-          </div>
-        ) : (
-          visibleMessages.map((m) => {
-            const isMe = m.senderId === viewer.id;
-            const isMd = m.isMdMessage || m.senderRole === 'MD';
-            const unitTag = resolveUnitTag(m);
-            return (
-              <div
-                key={m.id}
-                className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}
-              >
-                <div className="flex items-center gap-2 mb-1 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenProfile(m.senderName, m.senderId)}
-                    className={`text-xs font-semibold flex items-center gap-1.5 hover:underline ${
-                      isMd
-                        ? 'text-amber-600 dark:text-amber-400 font-bold'
-                        : 'text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {isMd && (
-                      <span className="text-sm" title="MD Crown">
-                        👑
-                      </span>
-                    )}
-                    <span>{m.senderName}</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-normal">
-                      {m.senderRole}
-                    </span>
-                  </button>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] text-[var(--brand-bright)] border border-[var(--border-subtle)] font-medium">
-                    {unitTag}
-                  </span>
-                  <span className="text-[10px] text-[var(--text-secondary)]">
-                    {new Date(m.createdAt).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                </div>
-
-                <div
-                  className={`max-w-xl rounded-xl px-4 py-2.5 text-sm shadow-xs ${
-                    isMd
-                      ? 'bg-amber-500/10 border border-amber-500/30 text-[var(--text-primary)] font-medium'
-                      : isMe
-                      ? 'bg-[var(--brand-primary)] text-white rounded-br-xs'
-                      : 'bg-[var(--surface-elevated)] text-[var(--text-primary)] rounded-bl-xs border border-[var(--border-subtle)]'
-                  }`}
-                >
-                  {m.text}
-                </div>
+      {/* Main Split Layout: Message Stream + Dedicated WhatsApp Templates Sidebar Drawer */}
+      <div className="flex-1 flex min-h-0">
+        <div className="flex-1 flex flex-col gap-3 min-w-0">
+          {/* Message Stream */}
+          <div className="flex-1 bg-[var(--surface-card)] border border-[var(--border-subtle)] rounded-xl p-4 overflow-y-auto space-y-4 shadow-sm">
+            {visibleMessages.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-[var(--text-secondary)]">
+                <MessageSquare className="w-10 h-10 mb-2 opacity-40" />
+                <p className="text-sm font-medium">
+                  {isBn
+                    ? `#${channel} চ্যানেলে এখনো কোনো বার্তা নেই।`
+                    : `No messages in #${channel} yet. Start the conversation below.`}
+                </p>
               </div>
-            );
-          })
-        )}
-        <div ref={messagesEndRef} />
-      </div>
+            ) : (
+              visibleMessages.map((m) => {
+                const isMe = m.senderId === viewer.id;
+                const isMd = m.isMdMessage || m.senderRole === 'MD';
+                const unitTag = resolveUnitTag(m);
+                return (
+                  <div
+                    key={m.id}
+                    className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}
+                  >
+                    <div className="flex items-center gap-2 mb-1 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenProfile(m.senderName, m.senderId)}
+                        className={`text-xs font-semibold flex items-center gap-1.5 hover:underline ${
+                          isMd
+                            ? 'text-amber-600 dark:text-amber-400 font-bold'
+                            : 'text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {isMd && (
+                          <span className="text-sm" title="MD Crown">
+                            👑
+                          </span>
+                        )}
+                        <span>{m.senderName}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] text-[var(--text-secondary)] border border-[var(--border-subtle)] font-normal">
+                          {m.senderRole}
+                        </span>
+                      </button>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] text-[var(--brand-bright)] border border-[var(--border-subtle)] font-medium">
+                        {unitTag}
+                      </span>
+                      <span className="text-[10px] text-[var(--text-secondary)]">
+                        {new Date(m.createdAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
 
-      {/* Quick-Response Templates & Input Form */}
-      <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] p-2.5 rounded-xl shadow-sm shrink-0 space-y-2">
-        <WhatsappTemplatesBar
+                    <div
+                      className={`max-w-xl rounded-xl px-4 py-2.5 text-sm shadow-xs ${
+                        isMd
+                          ? 'bg-amber-500/10 border border-amber-500/30 text-[var(--text-primary)] font-medium'
+                          : isMe
+                          ? 'bg-[var(--brand-primary)] text-white rounded-br-xs'
+                          : 'bg-[var(--surface-elevated)] text-[var(--text-primary)] rounded-bl-xs border border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      {m.text}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+
+          {/* Input Form */}
+          <div className="shrink-0 space-y-1.5">
+            {lastInsertedName && (
+              <div
+                data-testid="livechat-insert-toast"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 w-fit"
+              >
+                <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>
+                  {isBn
+                    ? `টেমপ্লেট বসানো হয়েছে: ${lastInsertedName}`
+                    : `Inserted: ${lastInsertedName}`}
+                </span>
+              </div>
+            )}
+            <form
+              onSubmit={handleSend}
+              data-testid="livechat-composer-form"
+              data-glowing={isComposerGlowing ? 'true' : 'false'}
+              className={`bg-[var(--surface-card)] border border-[var(--border-subtle)] p-2.5 rounded-xl shadow-sm flex items-center gap-2.5 transition-colors ${
+                isComposerGlowing ? 'mm-composer-glow' : ''
+              }`}
+            >
+              <input
+                ref={chatInputRef}
+                type="text"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                placeholder={
+                  isBn
+                    ? `#${channel} চ্যানেলে বার্তা লিখুন...`
+                    : `Message #${channel} as ${viewer.nameEn} (${viewer.role})...`
+                }
+                className="flex-1 bg-transparent border-none px-3 py-1.5 text-[var(--text-primary)] text-sm focus:outline-none placeholder:text-[var(--text-secondary)]"
+              />
+              <button
+                type="submit"
+                disabled={loading || !inputText.trim()}
+                aria-label="Send message"
+                className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white px-3.5 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5 text-xs font-semibold"
+              >
+                <Send className="w-4 h-4" />
+                <span className="hidden sm:inline">{isBn ? 'পাঠান' : 'Send'}</span>
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <WhatsappTemplatesSidebar
+          open={templatesDrawerOpen}
+          onClose={() => setTemplatesDrawerOpen(false)}
           language={language}
           canManage={canSendComms(viewer)}
-          onInsertText={(text) =>
-            setInputText((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
-          }
+          onInsertTemplate={(text, templateName) => {
+            setInputText((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+            if (glowTimerRef.current) window.clearTimeout(glowTimerRef.current);
+            setIsComposerGlowing(false);
+            setLastInsertedName(templateName);
+            requestAnimationFrame(() => {
+              setIsComposerGlowing(true);
+              chatInputRef.current?.focus();
+            });
+            glowTimerRef.current = window.setTimeout(() => {
+              setIsComposerGlowing(false);
+              setLastInsertedName(null);
+            }, 1600);
+          }}
         />
-        <form onSubmit={handleSend} className="flex items-center gap-2.5">
-          <input
-            type="text"
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            placeholder={
-              isBn
-                ? `#${channel} চ্যানেলে বার্তা লিখুন...`
-                : `Message #${channel} as ${viewer.nameEn} (${viewer.role})...`
-            }
-            className="flex-1 bg-transparent border-none px-3 py-1.5 text-[var(--text-primary)] text-sm focus:outline-none placeholder:text-[var(--text-secondary)]"
-          />
-          <button
-            type="submit"
-            disabled={loading || !inputText.trim()}
-            aria-label="Send message"
-            className="bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] disabled:opacity-50 text-white px-3.5 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5 text-xs font-semibold"
-          >
-            <Send className="w-4 h-4" />
-            <span className="hidden sm:inline">{isBn ? 'পাঠান' : 'Send'}</span>
-          </button>
-        </form>
       </div>
 
       {/* Safe Work Profile Modal */}

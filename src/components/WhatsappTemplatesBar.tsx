@@ -1,24 +1,33 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkPlus,
+  Check,
   Pencil,
   Plus,
   Search,
   Sparkles,
+  Tag,
   Trash2,
   X,
   Zap,
 } from 'lucide-react';
 import type { Language } from '../core/types';
 import {
-  interpolateWhatsappTemplate,
   MAX_WHATSAPP_TEMPLATES,
   PREBUILT_WHATSAPP_TEMPLATES,
   WHATSAPP_TEMPLATE_CATEGORY_LABELS,
   WhatsappQuickTemplate,
   WhatsappTemplateCategory,
 } from '../core/commsHub';
+import {
+  countMergeTagResolution,
+  DYNAMIC_MERGE_TAGS,
+  FEATURED_MERGE_TAGS,
+  insertMergeTagAtCursor,
+  resolveMergeTags,
+} from '../core/mergeTags';
 import { storageService } from '../services/storageService';
+import { HighlightedMergePreview } from './HighlightedMergePreview';
 
 interface WhatsappTemplatesBarProps {
   language?: Language;
@@ -37,6 +46,10 @@ const CATEGORY_OPTIONS: WhatsappTemplateCategory[] = [
   'general',
 ];
 
+const DRAFT_TAG_CHIPS = DYNAMIC_MERGE_TAGS.filter((t) =>
+  ['client_name', 'project_no', 'rack_capacity', 'quote_no', 'order_no'].includes(t.key),
+);
+
 export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
   language = 'en',
   canManage,
@@ -53,6 +66,11 @@ export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | WhatsappTemplateCategory>('all');
+  const [mergeValues, setMergeValues] = useState<Record<string, string>>((): Record<string, string> => {
+    const trimmed = defaultClientName.trim();
+    return trimmed ? { client_name: trimmed } : {};
+  });
+  const [insertedId, setInsertedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -64,6 +82,13 @@ export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
   const [tplShortcut, setTplShortcut] = useState('');
   const [tplBody, setTplBody] = useState('');
   const [saving, setSaving] = useState(false);
+  const tplBodyRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (defaultClientName.trim() && !mergeValues.client_name) {
+      setMergeValues((prev) => ({ ...prev, client_name: defaultClientName.trim() }));
+    }
+  }, [defaultClientName, mergeValues.client_name]);
 
   const loadTemplates = useCallback(async () => {
     setLoading(true);
@@ -100,6 +125,14 @@ export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
     });
   }, [builtInTemplates, categoryFilter, savedTemplates, searchQuery]);
 
+  const effectiveMergeValues = useMemo(
+    () => ({
+      ...(defaultClientName.trim() ? { client_name: defaultClientName.trim() } : {}),
+      ...mergeValues,
+    }),
+    [defaultClientName, mergeValues],
+  );
+
   const resetForm = () => {
     setEditingId(null);
     setTplName('');
@@ -117,6 +150,23 @@ export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
     setFormOpen(true);
     setError(null);
     setNotice(null);
+  };
+
+  const handleInsertDraftChip = (token: string) => {
+    const el = tplBodyRef.current;
+    const { nextText, nextCursor } = insertMergeTagAtCursor(
+      tplBody,
+      token,
+      el?.selectionStart,
+      el?.selectionEnd,
+    );
+    setTplBody(nextText);
+    requestAnimationFrame(() => {
+      if (tplBodyRef.current) {
+        tplBodyRef.current.focus();
+        tplBodyRef.current.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -162,10 +212,10 @@ export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
   };
 
   const handleInsert = (tpl: WhatsappQuickTemplate) => {
-    const resolved = defaultClientName.trim()
-      ? interpolateWhatsappTemplate(tpl.body, { client_name: defaultClientName.trim() })
-      : tpl.body;
+    const resolved = resolveMergeTags(tpl.body, effectiveMergeValues);
     onInsertText(resolved);
+    setInsertedId(tpl.id);
+    window.setTimeout(() => setInsertedId((prev) => (prev === tpl.id ? null : prev)), 900);
     setOpen(false);
   };
 
@@ -200,9 +250,15 @@ export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
             type="button"
             onClick={() => handleInsert(tpl)}
             title={tpl.body}
-            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-emerald-500/40 transition cursor-pointer"
+            className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-emerald-500/40 transition cursor-pointer ${
+              insertedId === tpl.id ? 'mm-insert-flash' : ''
+            }`}
           >
-            {tpl.shortcut && <span className="font-mono text-emerald-700 dark:text-emerald-300">{tpl.shortcut}</span>}
+            {insertedId === tpl.id ? (
+              <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+            ) : (
+              tpl.shortcut && <span className="font-mono text-emerald-700 dark:text-emerald-300">{tpl.shortcut}</span>
+            )}
             <span className="truncate max-w-[120px]">{tpl.name}</span>
           </button>
         ))}
@@ -212,9 +268,9 @@ export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
           data-testid="whatsapp-templates-drawer"
           role="dialog"
           aria-label="WhatsApp Quick-Response Templates"
-          className={`fixed sm:absolute left-3 right-3 sm:left-0 sm:right-auto bottom-14 sm:bottom-full sm:mb-2 z-50 sm:w-[430px] max-h-[70vh] flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl overflow-hidden`}
+          className="mm-wa-popover-in fixed sm:absolute left-3 right-3 sm:left-0 sm:right-auto bottom-14 sm:bottom-full sm:mb-2 z-50 sm:w-[440px] max-h-[72vh] flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-2xl overflow-hidden"
         >
-          <div className="p-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+          <div className="p-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 bg-[var(--surface-elevated)]/60">
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
@@ -301,12 +357,25 @@ export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
                   className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1.5 text-xs font-mono text-[var(--text-primary)]"
                 />
               </div>
+              <div className="flex flex-wrap gap-1">
+                {DRAFT_TAG_CHIPS.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={() => handleInsertDraftChip(chip.token)}
+                    className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                  >
+                    +{chip.token}
+                  </button>
+                ))}
+              </div>
               <textarea
+                ref={tplBodyRef}
                 required
                 rows={3}
                 value={tplBody}
                 onChange={(e) => setTplBody(e.target.value)}
-                placeholder="Write reusable reply... Use {{client_name}}, {{quote_no}}, etc."
+                placeholder="Write reusable reply... Use {{client_name}}, {{project_no}}, {{rack_capacity}}"
                 aria-label="Template message body"
                 className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] resize-none"
               />
@@ -321,6 +390,29 @@ export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
               </button>
             </form>
           )}
+
+          {/* Compact Dynamic Merge Tag Inputs */}
+          <div className="p-2.5 border-b border-[var(--border-subtle)] bg-emerald-500/[0.04] space-y-1.5">
+            <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+              <Tag className="w-3 h-3" aria-hidden="true" />
+              <span>{isBn ? 'মার্জ ট্যাগ ফিল করুন' : 'Fill Merge Tags'}</span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {FEATURED_MERGE_TAGS.map((tag) => (
+                <input
+                  key={tag.key}
+                  type="text"
+                  value={mergeValues[tag.key] || ''}
+                  onChange={(e) =>
+                    setMergeValues((prev) => ({ ...prev, [tag.key]: e.target.value }))
+                  }
+                  placeholder={tag.label}
+                  aria-label={`Quick merge ${tag.label}`}
+                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 py-1 text-[11px] text-[var(--text-primary)] focus:outline-none focus:border-emerald-500"
+                />
+              ))}
+            </div>
+          </div>
 
           <div className="p-2.5 border-b border-[var(--border-subtle)] flex items-center gap-2">
             <div className="relative flex-1">
@@ -359,6 +451,7 @@ export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
             ) : (
               allTemplates.map((tpl) => {
                 const isSaved = !tpl.isBuiltIn;
+                const tagCounts = countMergeTagResolution(tpl.body, effectiveMergeValues);
                 return (
                   <div
                     key={tpl.id}
@@ -382,9 +475,14 @@ export const WhatsappTemplatesBar: React.FC<WhatsappTemplatesBarProps> = ({
                           <span className="px-1.5 py-0.5 rounded bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)]">
                             {isSaved ? 'Saved' : 'Built-In'}
                           </span>
+                          {tagCounts.total > 0 && (
+                            <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 tabular-nums">
+                              {tagCounts.resolved}/{tagCounts.total}
+                            </span>
+                          )}
                         </div>
                         <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2 mt-1">
-                          {tpl.body}
+                          <HighlightedMergePreview text={tpl.body} values={effectiveMergeValues} accent="emerald" />
                         </p>
                       </button>
                       {isSaved && canManage && (

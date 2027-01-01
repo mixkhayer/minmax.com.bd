@@ -315,8 +315,8 @@ export const PREBUILT_WHATSAPP_TEMPLATES: WhatsappQuickTemplate[] = [
     name: 'Quotation Ready',
     category: 'quote',
     shortcut: '/quote',
-    body: 'Salam {{client_name}}, your quotation {{quote_no}} for {{product}} is ready. Total amount: {{amount}}. Please confirm if you need any adjustment or would like to proceed.',
-    variables: ['client_name', 'quote_no', 'product', 'amount'],
+    body: 'Salam {{client_name}}, your quotation {{quote_no}} (Project {{project_no}}) for {{product}} with {{rack_capacity}} capacity is ready. Total amount: {{amount}}. Please confirm if you need any adjustment.',
+    variables: ['client_name', 'quote_no', 'project_no', 'product', 'rack_capacity', 'amount'],
     isBuiltIn: true,
     updatedAt: '2026-01-01T00:00:00.000Z',
   },
@@ -326,8 +326,8 @@ export const PREBUILT_WHATSAPP_TEMPLATES: WhatsappQuickTemplate[] = [
     name: 'Quote Follow-Up',
     category: 'follow_up',
     shortcut: '/followup',
-    body: 'Hello {{client_name}}, following up on our quotation {{quote_no}}. Would you like to review the rack layout, load capacity options, or delivery timeline with our team?',
-    variables: ['client_name', 'quote_no'],
+    body: 'Hello {{client_name}}, following up on quotation {{quote_no}} for project {{project_no}} ({{rack_capacity}}). Would you like to review the rack layout or delivery timeline with our engineering team?',
+    variables: ['client_name', 'quote_no', 'project_no', 'rack_capacity'],
     isBuiltIn: true,
     updatedAt: '2026-01-01T00:00:00.000Z',
   },
@@ -337,8 +337,8 @@ export const PREBUILT_WHATSAPP_TEMPLATES: WhatsappQuickTemplate[] = [
     name: 'Site Survey Booking',
     category: 'follow_up',
     shortcut: '/survey',
-    body: 'Salam {{client_name}}, our engineering team would like to schedule a site measurement visit at {{site_location}}. Please share a convenient date and time.',
-    variables: ['client_name', 'site_location'],
+    body: 'Salam {{client_name}}, for project {{project_no}} ({{rack_capacity}}), our engineering team would like to schedule a site measurement visit at {{site_location}}. Please share a convenient date and time.',
+    variables: ['client_name', 'project_no', 'rack_capacity', 'site_location'],
     isBuiltIn: true,
     updatedAt: '2026-01-01T00:00:00.000Z',
   },
@@ -348,8 +348,8 @@ export const PREBUILT_WHATSAPP_TEMPLATES: WhatsappQuickTemplate[] = [
     name: 'Dispatch & Delivery Update',
     category: 'dispatch',
     shortcut: '/dispatch',
-    body: 'Hello {{client_name}}, order {{order_no}} is scheduled for dispatch from our Gazipur plant on {{dispatch_date}}. We will share vehicle and driver contact details shortly.',
-    variables: ['client_name', 'order_no', 'dispatch_date'],
+    body: 'Hello {{client_name}}, project {{project_no}} (order {{order_no}}, {{rack_capacity}}) is scheduled for dispatch from our Gazipur plant on {{dispatch_date}}. Vehicle details will follow shortly.',
+    variables: ['client_name', 'project_no', 'order_no', 'rack_capacity', 'dispatch_date'],
     isBuiltIn: true,
     updatedAt: '2026-01-01T00:00:00.000Z',
   },
@@ -359,8 +359,8 @@ export const PREBUILT_WHATSAPP_TEMPLATES: WhatsappQuickTemplate[] = [
     name: 'Payment Received Ack',
     category: 'order_update',
     shortcut: '/payment',
-    body: 'Thank you {{client_name}}! We have received your payment against invoice {{invoice_no}}. Our accounts team is issuing your updated receipt shortly.',
-    variables: ['client_name', 'invoice_no'],
+    body: 'Thank you {{client_name}}! We have received your payment against invoice {{invoice_no}} for project {{project_no}}. Our accounts team is issuing your updated receipt shortly.',
+    variables: ['client_name', 'invoice_no', 'project_no'],
     isBuiltIn: true,
     updatedAt: '2026-01-01T00:00:00.000Z',
   },
@@ -370,8 +370,8 @@ export const PREBUILT_WHATSAPP_TEMPLATES: WhatsappQuickTemplate[] = [
     name: 'Inquiry Acknowledgment',
     category: 'support',
     shortcut: '/thanks',
-    body: 'Thank you for contacting MinMax Rack Industry Ltd.! We received your inquiry regarding {{product}} and our sales engineer will respond shortly.',
-    variables: ['product'],
+    body: 'Thank you {{client_name}} for contacting MinMax Rack Industry Ltd.! We received your inquiry for {{rack_capacity}} racking (Ref: {{project_no}}) and our sales engineer will respond shortly.',
+    variables: ['client_name', 'rack_capacity', 'project_no'],
     isBuiltIn: true,
     updatedAt: '2026-01-01T00:00:00.000Z',
   },
@@ -403,7 +403,11 @@ export function interpolateWhatsappTemplate(
 ): string {
   return String(body || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key) => {
     const val = values[key];
-    return typeof val === 'string' && val.trim().length > 0 ? val.trim() : match;
+    if (typeof val === 'string' && val.trim().length > 0) return val.trim();
+    if (key === 'client_company' && values.client_name?.trim()) return values.client_name.trim();
+    if (key === 'amount' && values.quote_amount?.trim()) return values.quote_amount.trim();
+    if (key === 'project_id' && values.project_no?.trim()) return values.project_no.trim();
+    return match;
   });
 }
 
